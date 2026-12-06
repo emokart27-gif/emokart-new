@@ -1,0 +1,1192 @@
+package com.example.ui.components
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import coil.compose.AsyncImage
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BakeryDining
+import androidx.compose.material.icons.rounded.Cake
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Fastfood
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Icecream
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.LocalPizza
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.location.AddressSuggestion
+import com.example.location.DetectedLocation
+import com.example.location.LocationTracker
+import com.example.model.AppNotification
+import com.example.model.Rating
+import com.example.model.SupportTicket
+import com.example.model.Vendor
+import com.example.model.VendorDietaryType
+import com.example.ui.theme.LocalEmoKartExtendedColors
+import com.example.ui.theme.ZomatoEmerald
+import com.example.ui.theme.ZomatoOnEmerald
+import com.example.util.FormatUtils
+import com.example.util.ImageUtils
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun ProductOrVendorImage(
+    imageData: String?,
+    category: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val decoded = remember(imageData) { ImageUtils.decodeBase64ToImageBitmap(imageData) }
+    if (decoded != null) {
+        Image(
+            bitmap = decoded,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        val resId = when (category.uppercase()) {
+            "BAKERY" -> R.drawable.img_cat_bakery
+            "GROCERY" -> R.drawable.img_cat_grocery
+            "VEGETABLES" -> R.drawable.img_cat_vegetables
+            else -> R.drawable.img_cat_food
+        }
+        Image(
+            painter = painterResource(resId),
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+@Composable
+fun DietaryTypeBadge(
+    foodType: String,
+    showLabel: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalEmoKartExtendedColors.current
+    val isNonVeg = foodType.equals("NON_VEG", ignoreCase = true)
+    val badgeColor = if (isNonVeg) ext.nonVegRed else ext.vegGreen
+    val label = if (isNonVeg) "Non-Veg" else "Veg"
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .border(1.5.dp, badgeColor, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isNonVeg) {
+                Canvas(modifier = Modifier.size(8.dp)) {
+                    val path = Path().apply {
+                        moveTo(size.width / 2f, 0f)
+                        lineTo(size.width, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    drawPath(path = path, color = badgeColor)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(badgeColor)
+                )
+            }
+        }
+        if (showLabel) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = badgeColor
+            )
+        }
+    }
+}
+
+val CATALOG_ICON_OPTIONS: List<Pair<String, ImageVector>> = listOf(
+    "Restaurant" to Icons.Rounded.Restaurant,
+    "Bakery" to Icons.Rounded.BakeryDining,
+    "Grocery" to Icons.Rounded.ShoppingBasket,
+    "Vegetables" to Icons.Rounded.Eco,
+    "Cafe" to Icons.Rounded.LocalCafe,
+    "Cake" to Icons.Rounded.Cake,
+    "Icecream" to Icons.Rounded.Icecream,
+    "Pizza" to Icons.Rounded.LocalPizza,
+    "Fastfood" to Icons.Rounded.Fastfood,
+    "Drinks" to Icons.Rounded.LocalDrink,
+    "Store" to Icons.Rounded.Storefront,
+    "Spa" to Icons.Rounded.Spa,
+    "Category" to Icons.Rounded.Category
+)
+
+fun catalogIconByName(name: String?): ImageVector =
+    CATALOG_ICON_OPTIONS.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
+        ?: Icons.Rounded.Category
+
+@Composable
+fun VendorDietaryBadge(
+    dietaryType: String,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalEmoKartExtendedColors.current
+    val resolved = VendorDietaryType.fromRaw(dietaryType)
+    val tint = when (resolved) {
+        VendorDietaryType.PURE_VEG, VendorDietaryType.VEG -> ext.vegGreen
+        VendorDietaryType.NON_VEG -> ext.nonVegRed
+        VendorDietaryType.BOTH -> MaterialTheme.colorScheme.tertiary
+    }
+    Surface(
+        color = tint.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.55f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (resolved != VendorDietaryType.BOTH) {
+                DietaryTypeBadge(foodType = if (resolved == VendorDietaryType.NON_VEG) "NON_VEG" else "VEG")
+            }
+            Text(
+                text = resolved.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+fun CategoryVisualAvatar(
+    imageData: String?,
+    iconName: String?,
+    categoryCode: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null
+) {
+    val decoded = remember(imageData) { ImageUtils.decodeBase64ToImageBitmap(imageData) }
+    val cleanUrl = imageUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+    if (decoded != null) {
+        Image(
+            bitmap = decoded,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else if (cleanUrl != null) {
+        AsyncImage(
+            model = cleanUrl,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        val normalizedCode = categoryCode.trim().uppercase()
+        val builtInRes = when {
+            normalizedCode == "FOOD" || normalizedCode.contains("FOOD") -> R.drawable.img_logo_food
+            normalizedCode == "GROCERY" || normalizedCode.contains("GROCER") || normalizedCode.contains("KIRANA") -> R.drawable.img_logo_grocery
+            normalizedCode == "BAKERY" || normalizedCode.contains("BAKER") -> R.drawable.img_cat_bakery
+            normalizedCode == "VEGETABLES" || normalizedCode.contains("VEG") || normalizedCode.contains("SABZI") -> R.drawable.img_cat_vegetables
+            else -> null
+        }
+        val isGenericIcon = iconName.isNullOrBlank() ||
+            iconName.equals("Category", ignoreCase = true) ||
+            iconName.equals("Storefront", ignoreCase = true) ||
+            iconName.equals("Restaurant", ignoreCase = true) ||
+            iconName.equals("ShoppingBasket", ignoreCase = true) ||
+            iconName.equals("BakeryDining", ignoreCase = true) ||
+            iconName.equals("Eco", ignoreCase = true)
+        if (builtInRes != null && isGenericIcon) {
+            Image(
+                painter = painterResource(builtInRes),
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = modifier
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = catalogIconByName(iconName),
+                        contentDescription = contentDescription,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GoogleAddressAutocompleteField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    googleMapsApiKey: String,
+    onSuggestionSelected: (DetectedLocation) -> Unit,
+    label: String = "Search Address (Google Suggestions)",
+    modifier: Modifier = Modifier,
+    testTag: String = "google_address_input"
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val tracker = remember(context) { LocationTracker(context) }
+
+    var suggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf(false) }
+    var isFocused by remember { mutableStateOf(false) }
+    var lastSelectedText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(value, googleMapsApiKey, isFocused) {
+        val trimmed = value.trim()
+        if (lastSelectedText != null && trimmed == lastSelectedText) {
+            suggestions = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        if (!isFocused || trimmed.length < 3) {
+            if (trimmed.length < 3) suggestions = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(350)
+        val fetched = tracker.searchAddressSuggestions(trimmed, googleMapsApiKey)
+        if (value.trim() == trimmed && lastSelectedText != trimmed) {
+            suggestions = fetched
+        }
+        searching = false
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                lastSelectedText = null
+                onValueChange(it)
+            },
+            label = { Text(label) },
+            supportingText = if (resolving) {
+                { Text("Fetching exact PIN code & full address…", style = MaterialTheme.typography.labelSmall) }
+            } else null,
+            leadingIcon = {
+                Icon(
+                    Icons.Rounded.LocationOn,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            trailingIcon = {
+                when {
+                    searching || resolving -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    value.isNotEmpty() -> IconButton(
+                        onClick = {
+                            lastSelectedText = null
+                            onValueChange("")
+                            suggestions = emptyList()
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear address")
+                    }
+                }
+            },
+            singleLine = false,
+            maxLines = 4,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { isFocused = it.isFocused }
+                .testTag(testTag)
+        )
+
+        if (suggestions.isNotEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().testTag("google_address_suggestions_list")
+            ) {
+                Column {
+                    suggestions.forEachIndexed { idx, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    lastSelectedText = suggestion.fullAddress.trim()
+                                    suggestions = emptyList()
+                                    // Immediately show the complete suggestion address so nothing is truncated
+                                    onValueChange(suggestion.fullAddress)
+                                    resolving = true
+                                    scope.launch {
+                                        try {
+                                            val resolved = tracker.resolveSuggestion(suggestion, googleMapsApiKey)
+                                            val bestFullAddress = resolved.fullAddress.ifBlank { suggestion.fullAddress }
+                                            lastSelectedText = bestFullAddress.trim()
+                                            onValueChange(bestFullAddress)
+                                            onSuggestionSelected(resolved.copy(fullAddress = bestFullAddress))
+                                        } finally {
+                                            resolving = false
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    suggestion.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    suggestion.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (suggestion.pinCode.length == 6) {
+                                Spacer(Modifier.width(6.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        suggestion.pinCode,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < suggestions.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ServiceableAreaCard(
+    currentPin: String,
+    currentLocality: String,
+    hasValidated: Boolean,
+    serviceableVendors: List<Vendor>,
+    allApprovedVendors: List<Vendor>,
+    onValidatePin: (String, String) -> Unit,
+    onDetectedLocation: (DetectedLocation) -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    currentFullAddress: String = "",
+    googleMapsApiKey: String = "",
+    liveGpsEnabled: Boolean = false,
+    onToggleLiveGps: ((Boolean) -> Unit)? = null,
+    onManualLocationUpdate: ((pin: String, locality: String, fullAddress: String, lat: Double?, lng: Double?) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val tracker = remember(context) { LocationTracker(context) }
+
+    var pinInput by remember { mutableStateOf(currentPin) }
+    var addressInput by remember { mutableStateOf(currentFullAddress.ifBlank { currentLocality }) }
+    var lastAutoPinFetched by remember { mutableStateOf(currentPin) }
+    var detecting by remember { mutableStateOf(false) }
+    var lookingUpPin by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentPin) {
+        if (currentPin.length == 6 && currentPin != pinInput && currentPin != lastAutoPinFetched) {
+            lastAutoPinFetched = currentPin
+            pinInput = currentPin
+        }
+    }
+
+    LaunchedEffect(currentFullAddress) {
+        if (currentFullAddress.isNotBlank() && currentFullAddress != addressInput) {
+            addressInput = currentFullAddress
+        }
+    }
+
+    fun fetchGps() {
+        detecting = true
+        scope.launch {
+            tracker.detectCurrentLocation()
+                .onSuccess { loc ->
+                    detecting = false
+                    if (loc.pinCode.length == 6) {
+                        lastAutoPinFetched = loc.pinCode
+                        pinInput = loc.pinCode
+                    } else {
+                        onError("GPS location found — please verify your 6-digit PIN code.")
+                    }
+                    addressInput = loc.fullAddress
+                    onDetectedLocation(loc)
+                }
+                .onFailure { err ->
+                    detecting = false
+                    onError(err.localizedMessage ?: "Enable GPS or enter PIN manually")
+                }
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchGps()
+            onToggleLiveGps?.invoke(true)
+        } else {
+            onError("Location permission denied. Enter your 6-digit PIN or address manually.")
+        }
+    }
+
+    // Auto-fetch locality & coordinates as soon as user manually types a new 6-digit PIN code
+    LaunchedEffect(pinInput) {
+        if (pinInput.length == 6 && pinInput.all(Char::isDigit) && pinInput != lastAutoPinFetched) {
+            lookingUpPin = true
+            tracker.lookupLocationFromPin(pinInput)
+                .onSuccess { loc ->
+                    lastAutoPinFetched = loc.pinCode
+                    addressInput = loc.fullAddress
+                    onDetectedLocation(loc)
+                }
+            lookingUpPin = false
+        }
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.LocationOn,
+                            contentDescription = "Service area",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Delivery Location & PIN", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "PIN $currentPin • ${currentFullAddress.ifBlank { currentLocality }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (tracker.hasLocationPermission()) fetchGps()
+                        else permLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    },
+                    enabled = !detecting,
+                    modifier = Modifier.testTag("gps_detect_button")
+                ) {
+                    if (detecting) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.GpsFixed, contentDescription = "Use GPS", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("GPS")
+                    }
+                }
+            }
+
+            if (onToggleLiveGps != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                Icons.Rounded.MyLocation,
+                                contentDescription = null,
+                                tint = if (liveGpsEnabled) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text("Live Device GPS Tracking", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    if (liveGpsEnabled) "Auto-updating from mobile GPS" else "Turn on for continuous GPS updates",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = liveGpsEnabled,
+                            onCheckedChange = { wantEnable ->
+                                if (wantEnable && !tracker.hasLocationPermission()) {
+                                    permLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                } else {
+                                    onToggleLiveGps(wantEnable)
+                                }
+                            },
+                            modifier = Modifier.testTag("live_gps_switch")
+                        )
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it },
+                    label = { Text("6-digit PIN (auto-fetches area)") },
+                    trailingIcon = {
+                        if (lookingUpPin) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).testTag("pincode_validator_input")
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            if (pinInput.length == 6) {
+                                lookingUpPin = true
+                                tracker.lookupLocationFromPin(pinInput)
+                                    .onSuccess { loc ->
+                                        lastAutoPinFetched = loc.pinCode
+                                        addressInput = loc.fullAddress
+                                        onDetectedLocation(loc)
+                                    }
+                                    .onFailure {
+                                        onValidatePin(pinInput, addressInput.ifBlank { "PIN $pinInput" })
+                                    }
+                                lookingUpPin = false
+                            } else {
+                                onValidatePin(pinInput, addressInput.ifBlank { "PIN $pinInput" })
+                            }
+                        }
+                    },
+                    modifier = Modifier.height(54.dp).testTag("validate_pincode_button")
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Set")
+                }
+            }
+
+            GoogleAddressAutocompleteField(
+                value = addressInput,
+                onValueChange = { addressInput = it },
+                googleMapsApiKey = googleMapsApiKey,
+                label = "Or type address manually (Google suggestions)",
+                onSuggestionSelected = { resolved ->
+                    addressInput = resolved.fullAddress
+                    if (resolved.pinCode.length == 6) {
+                        lastAutoPinFetched = resolved.pinCode
+                        pinInput = resolved.pinCode
+                    } else {
+                        onError("Full address selected — please verify your 6-digit PIN code.")
+                    }
+                    onDetectedLocation(resolved)
+                },
+                testTag = "service_area_address_autocomplete"
+            )
+
+            if (onManualLocationUpdate != null) {
+                OutlinedButton(
+                    onClick = {
+                        onManualLocationUpdate(
+                            pinInput,
+                            addressInput.substringBefore(",").ifBlank { "PIN $pinInput" },
+                            addressInput,
+                            null,
+                            null
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("save_manual_location_button")
+                ) {
+                    Text("Save Manual Address & PIN")
+                }
+            }
+
+            val knownPins = remember(allApprovedVendors) {
+                allApprovedVendors.flatMap { it.servicePinCodes + it.pinCode }
+                    .filter { it.length == 6 }
+                    .distinct()
+                    .take(5)
+            }
+            if (knownPins.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    knownPins.forEach { pin ->
+                        AssistChip(
+                            onClick = {
+                                pinInput = pin
+                                scope.launch {
+                                    tracker.lookupLocationFromPin(pin)
+                                        .onSuccess { loc ->
+                                            lastAutoPinFetched = loc.pinCode
+                                            addressInput = loc.fullAddress
+                                            onDetectedLocation(loc)
+                                        }
+                                        .onFailure { onValidatePin(pin, "PIN $pin") }
+                                }
+                            },
+                            label = { Text(pin, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+            }
+
+            if (hasValidated || allApprovedVendors.isNotEmpty()) {
+                if (serviceableVendors.isNotEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = "Serviceable",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "${serviceableVendors.size} active shop(s) delivering in PIN $currentPin!",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("coming_soon_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Storefront,
+                                contentDescription = "Coming soon",
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Service is not available in your area ($currentPin), we are coming soon!",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StarRatingBadge(rating: Double, count: Int, modifier: Modifier = Modifier) {
+    val ext = LocalEmoKartExtendedColors.current
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (count > 0) ext.ratingBadgeBg else MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (count > 0) "%.1f".format(rating) else "New",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (count > 0) ext.onRatingBadge else MaterialTheme.colorScheme.onSecondaryContainer,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(2.dp))
+            Icon(
+                Icons.Rounded.Star,
+                contentDescription = "Rating",
+                tint = if (count > 0) ext.onRatingBadge else MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun InteractiveStarRatingBar(
+    stars: Int,
+    onStarsChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        (1..5).forEach { value ->
+            IconButton(
+                onClick = { onStarsChanged(value) },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = if (value <= stars) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    contentDescription = "$value stars",
+                    tint = if (value <= stars) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RatingEditorDialog(
+    vendorName: String,
+    existingRating: Rating?,
+    onDismiss: () -> Unit,
+    onSubmit: (stars: Int, comment: String) -> Unit
+) {
+    var stars by remember(existingRating) { mutableIntStateOf(existingRating?.stars ?: 5) }
+    var comment by remember(existingRating) { mutableStateOf(existingRating?.comment ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (existingRating == null) "Rate $vendorName" else "Edit Rating for $vendorName")
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tap stars to rate:", style = MaterialTheme.typography.bodyMedium)
+                InteractiveStarRatingBar(stars = stars, onStarsChanged = { stars = it })
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it },
+                    label = { Text("Review comment (optional)") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(stars, comment) },
+                modifier = Modifier.testTag("submit_rating_button")
+            ) {
+                Text(if (existingRating == null) "Submit Rating" else "Update Rating")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun LegalDocumentDialog(
+    title: String,
+    body: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .height(280.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = body.ifBlank { "Policy details are available from EmoKart Support." },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp).testTag("legal_dialog_confirm_button")
+            ) {
+                Text("I Understand", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+fun HelpSupportDialog(
+    tickets: List<SupportTicket>,
+    onSubmitTicket: (subject: String, message: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var subject by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Help & Support")
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.height(380.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Quick FAQs", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text("• How do I check serviceable areas? Enter your 6-digit PIN or tap GPS in the header.", style = MaterialTheme.typography.bodySmall)
+                Text("• How do refunds work? Cancel before Preparing for 100% refund, or raise a ticket within 2 hours of delivery.", style = MaterialTheme.typography.bodySmall)
+                Text("• When do partners go live? Admin verifies and approves every Vendor & Delivery Partner.", style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("Start Support Chat Request", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text("Subject (e.g., Missing item)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    label = { Text("Describe your issue") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        onSubmitTicket(subject, message)
+                        subject = ""
+                        message = ""
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("submit_support_ticket_button")
+                ) {
+                    Text("Send Support Request")
+                }
+
+                if (tickets.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text("Your Support Tickets", style = MaterialTheme.typography.titleSmall)
+                    tickets.take(4).forEach { t ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text(t.subject, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(t.status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Text(t.message, style = MaterialTheme.typography.bodySmall)
+                                if (!t.adminReply.isNullOrBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("Admin: ${t.adminReply}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+fun NotificationsDialog(
+    notifications: List<AppNotification>,
+    onMarkRead: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Order Notifications")
+            }
+        },
+        text = {
+            Box(modifier = Modifier.height(320.dp)) {
+                if (notifications.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No notifications yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        notifications.forEach { n ->
+                            Surface(
+                                color = if (n.read) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (!n.read) onMarkRead(n.id) }
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                        Text(n.title, style = MaterialTheme.typography.titleSmall)
+                                        Text(FormatUtils.dateTime(n.createdAt), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(n.body, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FlagDisputeDialog(
+    orderId: String?,
+    ledgerEntryId: String?,
+    defaultDisputeType: String,
+    disputeTypes: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onSubmit: (disputeType: String, subject: String, message: String) -> Unit
+) {
+    var selectedType by remember(defaultDisputeType) { mutableStateOf(defaultDisputeType) }
+    var note by remember { mutableStateOf("") }
+    val selectedLabel = disputeTypes.firstOrNull { it.first == selectedType }?.second ?: selectedType
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(8.dp))
+                Text("Flag Financial Dispute")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!orderId.isNullOrBlank() || !ledgerEntryId.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            if (!orderId.isNullOrBlank()) {
+                                Text("Linked Order: #$orderId", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                            if (!ledgerEntryId.isNullOrBlank()) {
+                                Text("Ledger Entry: $ledgerEntryId", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+                Text("Select Dispute Category:", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    disputeTypes.forEach { (code, label) ->
+                        FilterChip(
+                            selected = selectedType == code,
+                            onClick = { selectedType = code },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Explain discrepancy (e.g., distance km, TDS, missing tip)") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth().testTag("dispute_reason_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val subject = "Dispute: $selectedLabel${if (!orderId.isNullOrBlank()) " (#${orderId.takeLast(6)})" else ""}"
+                    val msg = note.trim().ifBlank { "Requested audit on $selectedLabel." }
+                    onSubmit(selectedType, subject, msg)
+                },
+                modifier = Modifier.testTag("submit_dispute_button")
+            ) {
+                Text("Submit Dispute")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

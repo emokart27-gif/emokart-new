@@ -1,0 +1,1207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function matchesActorOrUnauth(expectedUid) {
+      return expectedUid is string && expectedUid.size() >= 1 && (!isSignedIn() || request.auth.uid == expectedUid);
+    }
+
+    function isDeveloperTestAccount(accountId) {
+      return accountId in [
+        'acc_dev_test_8093432712',
+        'acc_dev_test_8093432712_vendor',
+        'acc_dev_test_8093432712_partner'
+      ];
+    }
+
+    function isDeveloperTestAuthUid(uid) {
+      return uid in [
+        'usr_dev_test_8093432712',
+        'usr_dev_test_8093432712_vendor',
+        'usr_dev_test_8093432712_partner'
+      ];
+    }
+
+    function isDeveloperTestVendor(vendorId) {
+      return vendorId == 'ven_dev_test_8093432712';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+         request.auth.token.email in ['emokart27@gmail.com', 'debibratam@gmail.com'] &&
+         request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'email', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppSetting(settingId, data) {
+      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public', 'admin_credentials'] &&
+             data.keys().hasAll(['updatedAt']) &&
+             isValidTimestamp(data.updatedAt) &&
+             (
+               (settingId == 'legal' &&
+                 data.keys().hasAll(['termsAndConditions', 'privacyPolicy', 'refundRules', 'updatedAt']) &&
+                 data.keys().hasOnly(['termsAndConditions', 'privacyPolicy', 'refundRules', 'updatedAt']) &&
+                 data.termsAndConditions is string && data.termsAndConditions.size() <= 20000 &&
+                 data.privacyPolicy is string && data.privacyPolicy.size() <= 20000 &&
+                 data.refundRules is string && data.refundRules.size() <= 20000) ||
+               (settingId == 'refer_earn' &&
+                 data.keys().hasAll(['referEnabled', 'referrerBonus', 'refereeBonus', 'updatedAt']) &&
+                 data.keys().hasOnly(['referEnabled', 'referrerBonus', 'refereeBonus', 'updatedAt']) &&
+                 data.referEnabled is bool &&
+                 data.referrerBonus is number && data.referrerBonus >= 0 && data.referrerBonus <= 10000 &&
+                 data.refereeBonus is number && data.refereeBonus >= 0 && data.refereeBonus <= 10000) ||
+               (settingId == 'maps_config' &&
+                 data.keys().hasAll(['googleMapsApiKey', 'defaultCommissionPercent', 'updatedAt']) &&
+                 data.keys().hasOnly(['googleMapsApiKey', 'defaultCommissionPercent', 'updatedAt']) &&
+                 data.googleMapsApiKey is string && data.googleMapsApiKey.size() <= 300 &&
+                 data.defaultCommissionPercent is number && data.defaultCommissionPercent >= 0 && data.defaultCommissionPercent <= 60) ||
+               (settingId == 'upi_config' &&
+                 data.keys().hasAll(['upiEnabled', 'merchantUpiId', 'merchantPayeeName', 'merchantCode', 'transactionNotePrefix', 'updatedAt']) &&
+                 data.keys().hasOnly(['upiEnabled', 'merchantUpiId', 'merchantPayeeName', 'merchantCode', 'transactionNotePrefix', 'updatedAt']) &&
+                 data.upiEnabled is bool &&
+                 data.merchantUpiId is string && data.merchantUpiId.size() <= 120 &&
+                 data.merchantPayeeName is string && data.merchantPayeeName.size() >= 1 && data.merchantPayeeName.size() <= 120 &&
+                 data.merchantCode is string && data.merchantCode.size() <= 20 &&
+                 data.transactionNotePrefix is string && data.transactionNotePrefix.size() <= 80) ||
+               (settingId == 'delivery_settings' &&
+                 data.keys().hasAll([
+                   'enableShopWiseMinOrder', 'globalMinOrderAmount', 'freeDeliveryAmount',
+                   'baseDeliveryCharge', 'perKmCharge', 'deliveryRadiusKm', 'platformFee', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'enableShopWiseMinOrder', 'globalMinOrderAmount', 'freeDeliveryAmount',
+                   'baseDeliveryCharge', 'perKmCharge', 'deliveryRadiusKm', 'platformFee',
+                   'partnerDispatchRadiusKm', 'offerTimeoutSeconds', 'codEnabled', 'updatedAt'
+                 ]) &&
+                 data.enableShopWiseMinOrder is bool &&
+                 data.globalMinOrderAmount is number && data.globalMinOrderAmount >= 0 && data.globalMinOrderAmount <= 100000 &&
+                 data.freeDeliveryAmount is number && data.freeDeliveryAmount >= 0 && data.freeDeliveryAmount <= 100000 &&
+                 data.baseDeliveryCharge is number && data.baseDeliveryCharge >= 0 && data.baseDeliveryCharge <= 10000 &&
+                 data.perKmCharge is number && data.perKmCharge >= 0 && data.perKmCharge <= 1000 &&
+                 data.deliveryRadiusKm is number && data.deliveryRadiusKm >= 0 && data.deliveryRadiusKm <= 500 &&
+                 data.platformFee is number && data.platformFee >= 0 && data.platformFee <= 1000 &&
+                 (!('partnerDispatchRadiusKm' in data) || (data.partnerDispatchRadiusKm is number && data.partnerDispatchRadiusKm >= 1 && data.partnerDispatchRadiusKm <= 100)) &&
+                 (!('offerTimeoutSeconds' in data) || (data.offerTimeoutSeconds is int && data.offerTimeoutSeconds >= 10 && data.offerTimeoutSeconds <= 180)) &&
+                 (!('codEnabled' in data) || data.codEnabled is bool)) ||
+               (settingId == 'commission_engine' &&
+                 data.keys().hasAll([
+                   'foodCommissionPercent', 'bakeryCommissionPercent', 'groceryCommissionPercent',
+                   'vegetablesCommissionPercent', 'tieredVolumeDiscountPercent',
+                   'excludePackagingFromCommission', 'promoPlatformSharePercent',
+                   'riderBasePickupFee', 'riderPerKmRate', 'riderWaitingPayPerMin',
+                   'defaultSurgeMultiplier', 'batchOrderBonus', 'streakTargetOrders',
+                   'streakBonusAmount', 'hourlyGuaranteeAmount', 'tipPassThroughPercent',
+                   'codLimitAmount', 'gstOnCommissionPercent', 'tcsPercent',
+                   'vendorTdsPercent', 'riderTdsPercent', 'vendorSettlementCycle',
+                   'partnerSettlementCycle', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'foodCommissionPercent', 'bakeryCommissionPercent', 'groceryCommissionPercent',
+                   'vegetablesCommissionPercent', 'tieredVolumeDiscountPercent',
+                   'excludePackagingFromCommission', 'promoPlatformSharePercent',
+                   'riderBasePickupFee', 'riderPerKmRate', 'riderWaitingPayPerMin',
+                   'defaultSurgeMultiplier', 'batchOrderBonus', 'streakTargetOrders',
+                   'streakBonusAmount', 'hourlyGuaranteeAmount', 'tipPassThroughPercent',
+                   'codLimitAmount', 'gstOnCommissionPercent', 'tcsPercent',
+                   'vendorTdsPercent', 'riderTdsPercent', 'vendorSettlementCycle',
+                   'partnerSettlementCycle', 'updatedAt'
+                 ]) &&
+                 data.foodCommissionPercent is number && data.foodCommissionPercent >= 0 && data.foodCommissionPercent <= 60 &&
+                 data.bakeryCommissionPercent is number && data.bakeryCommissionPercent >= 0 && data.bakeryCommissionPercent <= 60 &&
+                 data.groceryCommissionPercent is number && data.groceryCommissionPercent >= 0 && data.groceryCommissionPercent <= 60 &&
+                 data.vegetablesCommissionPercent is number && data.vegetablesCommissionPercent >= 0 && data.vegetablesCommissionPercent <= 60 &&
+                 data.tieredVolumeDiscountPercent is number && data.tieredVolumeDiscountPercent >= 0 && data.tieredVolumeDiscountPercent <= 30 &&
+                 data.excludePackagingFromCommission is bool &&
+                 data.promoPlatformSharePercent is number && data.promoPlatformSharePercent >= 0 && data.promoPlatformSharePercent <= 100 &&
+                 data.riderBasePickupFee is number && data.riderBasePickupFee >= 0 && data.riderBasePickupFee <= 1000 &&
+                 data.riderPerKmRate is number && data.riderPerKmRate >= 0 && data.riderPerKmRate <= 500 &&
+                 data.riderWaitingPayPerMin is number && data.riderWaitingPayPerMin >= 0 && data.riderWaitingPayPerMin <= 200 &&
+                 data.defaultSurgeMultiplier is number && data.defaultSurgeMultiplier >= 1 && data.defaultSurgeMultiplier <= 5 &&
+                 data.batchOrderBonus is number && data.batchOrderBonus >= 0 && data.batchOrderBonus <= 1000 &&
+                 data.streakTargetOrders is int && data.streakTargetOrders >= 1 && data.streakTargetOrders <= 200 &&
+                 data.streakBonusAmount is number && data.streakBonusAmount >= 0 && data.streakBonusAmount <= 10000 &&
+                 data.hourlyGuaranteeAmount is number && data.hourlyGuaranteeAmount >= 0 && data.hourlyGuaranteeAmount <= 5000 &&
+                 data.tipPassThroughPercent is number && data.tipPassThroughPercent >= 0 && data.tipPassThroughPercent <= 100 &&
+                 data.codLimitAmount is number && data.codLimitAmount >= 0 && data.codLimitAmount <= 100000 &&
+                 data.gstOnCommissionPercent is number && data.gstOnCommissionPercent >= 0 && data.gstOnCommissionPercent <= 40 &&
+                 data.tcsPercent is number && data.tcsPercent >= 0 && data.tcsPercent <= 20 &&
+                 data.vendorTdsPercent is number && data.vendorTdsPercent >= 0 && data.vendorTdsPercent <= 20 &&
+                 data.riderTdsPercent is number && data.riderTdsPercent >= 0 && data.riderTdsPercent <= 20 &&
+                 data.vendorSettlementCycle in ['WEEKLY', 'BI_WEEKLY', 'INSTANT'] &&
+                 data.partnerSettlementCycle in ['DAILY', 'INSTANT']) ||
+               (settingId == 'partner_payout_config' &&
+                 data.keys().hasAll([
+                   'baseDeliveryAmount', 'baseDistanceThresholdKm', 'perKmRate',
+                   'incentivesEnabled', 'dailyTargetOrders', 'dailyTargetBonus',
+                   'peakHourBonusEnabled', 'peakHourBonusAmount', 'batchOrderBonus',
+                   'partnerCommissionEnabled', 'partnerCommissionType', 'partnerCommissionValue',
+                   'surgeEnabled', 'surgeMultiplier', 'rainSurgeFlatBonus',
+                   'waitingPayEnabled', 'waitingGraceMinutes', 'waitingChargePerMin',
+                   'tipsPassThroughEnabled', 'tipPassThroughPercent', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'baseDeliveryAmount', 'baseDistanceThresholdKm', 'perKmRate',
+                   'incentivesEnabled', 'dailyTargetOrders', 'dailyTargetBonus',
+                   'peakHourBonusEnabled', 'peakHourBonusAmount', 'batchOrderBonus',
+                   'partnerCommissionEnabled', 'partnerCommissionType', 'partnerCommissionValue',
+                   'surgeEnabled', 'surgeMultiplier', 'rainSurgeFlatBonus',
+                   'waitingPayEnabled', 'waitingGraceMinutes', 'waitingChargePerMin',
+                   'tipsPassThroughEnabled', 'tipPassThroughPercent', 'updatedAt'
+                 ]) &&
+                 data.baseDeliveryAmount is number && data.baseDeliveryAmount >= 0 &&
+                 data.baseDistanceThresholdKm is number && data.baseDistanceThresholdKm >= 0 &&
+                 data.perKmRate is number && data.perKmRate >= 0 &&
+                 data.incentivesEnabled is bool &&
+                 data.dailyTargetOrders is int && data.dailyTargetOrders >= 1 &&
+                 data.dailyTargetBonus is number && data.dailyTargetBonus >= 0 &&
+                 data.peakHourBonusEnabled is bool &&
+                 data.peakHourBonusAmount is number && data.peakHourBonusAmount >= 0 &&
+                 data.partnerCommissionEnabled is bool &&
+                 data.partnerCommissionType in ['PERCENTAGE', 'FLAT'] &&
+                 data.partnerCommissionValue is number && data.partnerCommissionValue >= 0 &&
+                 data.surgeEnabled is bool &&
+                 data.surgeMultiplier is number && data.surgeMultiplier >= 1 &&
+                 data.waitingPayEnabled is bool &&
+                 data.waitingGraceMinutes is int && data.waitingGraceMinutes >= 0 &&
+                 data.waitingChargePerMin is number && data.waitingChargePerMin >= 0 &&
+                 data.tipsPassThroughEnabled is bool &&
+                 data.tipPassThroughPercent is number && data.tipPassThroughPercent >= 0 && data.tipPassThroughPercent <= 100) ||
+               (settingId == 'vendor_commission_config' &&
+                 data.keys().hasAll([
+                   'commissionModel', 'defaultCommissionPercent', 'defaultFlatFeePerOrder',
+                   'calculationBase', 'payoutCycle', 'minPayoutThreshold', 'applyMode', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'commissionModel', 'defaultCommissionPercent', 'defaultFlatFeePerOrder',
+                   'calculationBase', 'payoutCycle', 'minPayoutThreshold', 'applyMode', 'updatedAt'
+                 ]) &&
+                 data.commissionModel in ['PERCENTAGE', 'FLAT', 'HYBRID'] &&
+                 data.defaultCommissionPercent is number && data.defaultCommissionPercent >= 0 && data.defaultCommissionPercent <= 60 &&
+                 data.defaultFlatFeePerOrder is number && data.defaultFlatFeePerOrder >= 0 && data.defaultFlatFeePerOrder <= 5000 &&
+                 data.calculationBase in ['SUBTOTAL', 'GROSS_ORDER_VALUE'] &&
+                 data.payoutCycle in ['DAILY', 'WEEKLY', 'BI_WEEKLY', 'MANUAL'] &&
+                 data.minPayoutThreshold is number && data.minPayoutThreshold >= 0 && data.minPayoutThreshold <= 100000 &&
+                 data.applyMode in ['ALL_EXISTING', 'NEW_ONLY']) ||
+               (settingId == 'customer_filters' &&
+                 data.keys().hasAll([
+                   'filtersBarEnabled', 'showSortSection', 'showDietarySection',
+                   'showPriceRangeSection', 'showRatingSection', 'showOffersOnlyToggle',
+                   'showFastDeliveryToggle', 'maxPriceSliderCap', 'customOptions', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'filtersBarEnabled', 'showSortSection', 'showDietarySection',
+                   'showPriceRangeSection', 'showRatingSection', 'showOffersOnlyToggle',
+                   'showFastDeliveryToggle', 'maxPriceSliderCap', 'customOptions', 'updatedAt'
+                 ]) &&
+                 data.filtersBarEnabled is bool &&
+                 data.showSortSection is bool &&
+                 data.showDietarySection is bool &&
+                 data.showPriceRangeSection is bool &&
+                 data.showRatingSection is bool &&
+                 data.showOffersOnlyToggle is bool &&
+                 data.showFastDeliveryToggle is bool &&
+                 data.maxPriceSliderCap is number && data.maxPriceSliderCap >= 100 && data.maxPriceSliderCap <= 50000 &&
+                 data.customOptions is list && data.customOptions.size() <= 30) ||
+               (settingId == 'payment_gateways_public' &&
+                 data.keys().hasAll([
+                   'razorpayEnabled', 'razorpayMode', 'razorpayKeyId', 'razorpayMethods',
+                   'paytmEnabled', 'paytmMode', 'paytmMerchantId', 'paytmWebsite',
+                   'paytmIndustryType', 'paytmMethods', 'primaryGateway',
+                   'allowCustomerChoice', 'paymentBackendBaseUrl', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'razorpayEnabled', 'razorpayMode', 'razorpayKeyId', 'razorpayMethods',
+                   'paytmEnabled', 'paytmMode', 'paytmMerchantId', 'paytmWebsite',
+                   'paytmIndustryType', 'paytmMethods', 'primaryGateway',
+                   'allowCustomerChoice', 'paymentBackendBaseUrl', 'updatedAt'
+                 ]) &&
+                 data.razorpayEnabled is bool &&
+                 data.razorpayMode in ['SANDBOX', 'LIVE'] &&
+                 data.razorpayKeyId is string && data.razorpayKeyId.size() <= 120 &&
+                 data.razorpayMethods is list && data.razorpayMethods.size() >= 1 && data.razorpayMethods.size() <= 8 &&
+                 data.paytmEnabled is bool &&
+                 data.paytmMode in ['SANDBOX', 'LIVE'] &&
+                 data.paytmMerchantId is string && data.paytmMerchantId.size() <= 120 &&
+                 data.paytmWebsite is string && data.paytmWebsite.size() <= 60 &&
+                 data.paytmIndustryType is string && data.paytmIndustryType.size() <= 60 &&
+                 data.paytmMethods is list && data.paytmMethods.size() >= 1 && data.paytmMethods.size() <= 8 &&
+                 data.primaryGateway in ['RAZORPAY', 'PAYTM'] &&
+                 data.allowCustomerChoice is bool &&
+                 data.paymentBackendBaseUrl is string && data.paymentBackendBaseUrl.size() <= 300) ||
+               (settingId == 'admin_credentials' &&
+                 data.keys().hasAll(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
+                 data.keys().hasOnly(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
+                 data.adminUsername is string && data.adminUsername.size() >= 3 && data.adminUsername.size() <= 100 &&
+                 data.passwordHash is string && data.passwordHash.size() >= 32 && data.passwordHash.size() <= 256 &&
+                 data.passwordSalt is string && data.passwordSalt.size() >= 8 && data.passwordSalt.size() <= 128)
+             );
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasAll([
+               'authUid', 'username', 'fullName', 'phone', 'passwordHash', 'passwordSalt',
+               'role', 'pinCode', 'approved', 'blocked', 'acceptedLegal', 'walletBalance',
+               'referralCode', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'authUid', 'username', 'fullName', 'phone', 'whatsappNumber', 'email', 'passwordHash', 'passwordSalt',
+               'role', 'pinCode', 'address', 'latitude', 'longitude', 'approved', 'blocked',
+               'online', 'deletionRequested', 'acceptedLegal', 'walletBalance', 'referralCode',
+               'referredBy', 'vehicleType', 'vehicleNumber', 'partnerCommissionRate', 'codFloatBalance',
+               'photoData', 'kycIdVerified', 'kycLicenseVerified', 'kycBankVerified',
+               'payoutUpiOrBank', 'preferredZonePin', 'shiftPreference', 'preferredNavApp',
+               'notificationsEnabled', 'emergencyContact', 'rating', 'ratingCount',
+               'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.authUid is string && data.authUid.size() >= 1 &&
+             data.username is string && data.username.size() >= 3 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
+             (!('whatsappNumber' in data) || data.whatsappNumber == null || (data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20)) &&
+             (!('preferredLanguage' in data) || data.preferredLanguage == null || (data.preferredLanguage is string && data.preferredLanguage.size() >= 2 && data.preferredLanguage.size() <= 12)) &&
+             data.role in ['CUSTOMER', 'VENDOR', 'PARTNER'] &&
+             data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
+             data.approved is bool &&
+             data.blocked is bool &&
+             data.acceptedLegal == true &&
+             data.walletBalance is number && data.walletBalance >= 0 && data.walletBalance <= 1000000 &&
+             data.referralCode is string && data.referralCode.size() >= 4 &&
+             (!('partnerCommissionRate' in data) || data.partnerCommissionRate == null || (data.partnerCommissionRate is number && data.partnerCommissionRate >= 0 && data.partnerCommissionRate <= 60)) &&
+             (!('codFloatBalance' in data) || data.codFloatBalance == null || (data.codFloatBalance is number && data.codFloatBalance >= 0 && data.codFloatBalance <= 1000000)) &&
+             (!('kycIdVerified' in data) || data.kycIdVerified is bool) &&
+             (!('kycLicenseVerified' in data) || data.kycLicenseVerified is bool) &&
+             (!('kycBankVerified' in data) || data.kycBankVerified is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPartnerPresence(data) {
+      return data.keys().hasAll([
+               'accountId', 'authUid', 'fullName', 'phone', 'vehicleType', 'vehicleNumber',
+               'pinCode', 'preferredZonePin', 'latitude', 'longitude', 'online', 'approved',
+               'blocked', 'codFloatBalance', 'rating', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'accountId', 'authUid', 'fullName', 'phone', 'vehicleType', 'vehicleNumber',
+               'pinCode', 'preferredZonePin', 'latitude', 'longitude', 'online', 'approved',
+               'blocked', 'codFloatBalance', 'rating', 'updatedAt'
+             ]) &&
+             data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128 &&
+             data.authUid is string && data.authUid.size() >= 1 && data.authUid.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
+             data.vehicleType is string && data.vehicleType.size() <= 50 &&
+             data.vehicleNumber is string && data.vehicleNumber.size() <= 30 &&
+             data.pinCode is string && data.pinCode.size() == 6 && data.pinCode.matches('^[0-9]{6}$') &&
+             data.preferredZonePin is string && data.preferredZonePin.size() <= 12 &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.online is bool &&
+             data.approved is bool &&
+             data.blocked is bool &&
+             data.codFloatBalance is number && data.codFloatBalance >= 0 && data.codFloatBalance <= 1000000 &&
+             data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll([
+               'ownerAuthUid', 'accountId', 'shopName', 'category', 'pinCode', 'servicePinCodes',
+               'locality', 'latitude', 'longitude', 'rating', 'ratingCount', 'approved',
+               'active', 'blocked', 'commissionRate', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerAuthUid', 'accountId', 'shopName', 'category', 'categories', 'dietaryType',
+               'pinCode', 'servicePinCodes', 'locality', 'latitude', 'longitude', 'rating',
+               'ratingCount', 'imageData', 'logoData', 'cuisineTags',
+               'fssaiLicenseNumber', 'fssaiVerified', 'complianceNotes',
+               'operatingHours', 'deliveryRadiusKm', 'defaultPrepTimeMinutes',
+               'ordersPaused', 'pauseReason', 'vendorStatus', 'rejectionReason',
+               'adminStatusOverride', 'requireMenuApproval',
+               'approved', 'active', 'blocked', 'commissionRate',
+               'minOrderAmount', 'packagingFee', 'merchantTier',
+               'useGlobalCommission', 'commissionModel', 'flatCommissionFee', 'calculationBase',
+               'payoutCycle', 'minPayoutThreshold', 'commissionEffectiveFromMillis',
+               'commissionEffectiveToMillis', 'payoutUpiOrBank',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.ownerAuthUid is string && data.ownerAuthUid.size() >= 1 &&
+             data.accountId is string && data.accountId.size() >= 1 &&
+             data.shopName is string && data.shopName.size() >= 2 && data.shopName.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+             (!('dietaryType' in data) || data.dietaryType == null || data.dietaryType in ['PURE_VEG', 'VEG', 'NON_VEG', 'BOTH']) &&
+             data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
+             data.servicePinCodes is list && data.servicePinCodes.size() >= 1 && data.servicePinCodes.size() <= 25 &&
+             data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 200 &&
+             data.latitude is number && data.longitude is number &&
+             data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+             data.ratingCount is int && data.ratingCount >= 0 &&
+             data.approved is bool &&
+             data.active is bool &&
+             data.blocked is bool &&
+             data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 60 &&
+             (!('vendorStatus' in data) || data.vendorStatus == null || data.vendorStatus in ['', 'PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'REJECTED']) &&
+             (!('adminStatusOverride' in data) || data.adminStatusOverride == null || data.adminStatusOverride in ['NONE', 'FORCE_OPEN', 'FORCE_CLOSED']) &&
+             (!('fssaiVerified' in data) || data.fssaiVerified is bool) &&
+             (!('ordersPaused' in data) || data.ordersPaused is bool) &&
+             (!('requireMenuApproval' in data) || data.requireMenuApproval is bool) &&
+             (!('commissionModel' in data) || data.commissionModel == null || data.commissionModel in ['PERCENTAGE', 'FLAT', 'HYBRID']) &&
+             (!('calculationBase' in data) || data.calculationBase == null || data.calculationBase in ['SUBTOTAL', 'GROSS_ORDER_VALUE']) &&
+             (!('payoutCycle' in data) || data.payoutCycle == null || data.payoutCycle in ['DAILY', 'WEEKLY', 'BI_WEEKLY', 'MANUAL']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+               'vendorId', 'vendorName', 'ownerAuthUid', 'name', 'category', 'price', 'unit',
+               'approved', 'available', 'rating', 'ratingCount', 'pinCodes', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'vendorId', 'vendorName', 'ownerAuthUid', 'name', 'category', 'subCategory',
+               'foodType', 'description', 'price', 'mrpPrice', 'discountPercent', 'offerTag', 'stockQty',
+               'unit', 'imageData', 'addons', 'pendingMenuReview', 'pendingPrice',
+               'pendingName', 'pendingChangeSummary',
+               'approved', 'available', 'rating', 'ratingCount',
+               'pinCodes', 'createdAt', 'updatedAt'
+             ]) &&
+             data.vendorId is string && data.vendorId.size() >= 1 &&
+             data.vendorName is string && data.vendorName.size() >= 1 &&
+             data.ownerAuthUid is string && data.ownerAuthUid.size() >= 1 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+             (!('foodType' in data) || data.foodType == null || data.foodType in ['VEG', 'NON_VEG']) &&
+             data.price is number && data.price > 0 && data.price <= 500000 &&
+             (!('discountPercent' in data) || data.discountPercent == null || (data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 95)) &&
+             (!('offerTag' in data) || data.offerTag == null || (data.offerTag is string && data.offerTag.size() <= 60)) &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+             (!('addons' in data) || data.addons == null || (data.addons is list && data.addons.size() <= 20)) &&
+             (!('pendingMenuReview' in data) || data.pendingMenuReview is bool) &&
+             data.approved is bool &&
+             data.available is bool &&
+             data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+             data.ratingCount is int && data.ratingCount >= 0 &&
+             data.pinCodes is list && data.pinCodes.size() >= 1 && data.pinCodes.size() <= 25 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCatalogCategory(data) {
+      return data.keys().hasAll(['code', 'name', 'iconName', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['code', 'name', 'slug', 'description', 'iconName', 'imageUrl', 'imageData', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.iconName is string && data.iconName.size() >= 2 && data.iconName.size() <= 50 &&
+             (!('slug' in data) || data.slug == null || (data.slug is string && data.slug.size() <= 80)) &&
+             (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 300)) &&
+             (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+             (!('imageData' in data) || data.imageData == null || (data.imageData is string && data.imageData.size() <= 300000)) &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCatalogSubCategory(data) {
+      return data.keys().hasAll(['categoryCode', 'categoryName', 'name', 'iconName', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['categoryId', 'categoryCode', 'categoryName', 'name', 'slug', 'description', 'iconName', 'imageUrl', 'imageData', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+             data.categoryCode is string && data.categoryCode.size() >= 2 && data.categoryCode.size() <= 40 &&
+             data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 60 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.iconName is string && data.iconName.size() >= 2 && data.iconName.size() <= 50 &&
+             (!('categoryId' in data) || data.categoryId == null || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+             (!('slug' in data) || data.slug == null || (data.slug is string && data.slug.size() <= 80)) &&
+             (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 300)) &&
+             (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+             (!('imageData' in data) || data.imageData == null || (data.imageData is string && data.imageData.size() <= 300000)) &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppBanner(data) {
+      return data.keys().hasAll(['title', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'subtitle', 'badgeText', 'targetCategoryCode', 'imageData', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 240)) &&
+             (!('badgeText' in data) || data.badgeText == null || (data.badgeText is string && data.badgeText.size() <= 40)) &&
+             (!('targetCategoryCode' in data) || data.targetCategoryCode == null || (data.targetCategoryCode is string && data.targetCategoryCode.size() <= 40)) &&
+             (!('imageData' in data) || data.imageData == null || (data.imageData is string && data.imageData.size() <= 300000)) &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 1 && data.sortOrder <= 10 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasAll([
+               'code', 'title', 'discountType', 'discountValue', 'maxDiscountAmount',
+               'minOrderAmount', 'targetLocationType', 'targetPinCodes', 'targetLocationNames',
+               'usageLimit', 'usedCount', 'active', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'code', 'title', 'description', 'badgeText', 'discountType', 'discountValue',
+               'maxDiscountAmount', 'minOrderAmount', 'targetLocationType', 'targetPinCodes',
+               'targetLocationNames', 'categoryCode', 'usageLimit', 'usedCount',
+               'validUntilMillis', 'active', 'createdAt', 'updatedAt'
+             ]) &&
+             data.code is string && data.code.size() >= 3 && data.code.size() <= 24 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 300)) &&
+             (!('badgeText' in data) || data.badgeText == null || (data.badgeText is string && data.badgeText.size() <= 40)) &&
+             data.discountType in ['PERCENTAGE', 'FLAT', 'FREE_DELIVERY'] &&
+             data.discountValue is number && data.discountValue >= 0 &&
+             (data.discountType != 'PERCENTAGE' || data.discountValue <= 100) &&
+             (data.discountType != 'FLAT' || data.discountValue <= 50000) &&
+             data.maxDiscountAmount is number && data.maxDiscountAmount >= 0 && data.maxDiscountAmount <= 50000 &&
+             data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 500000 &&
+             data.targetLocationType in ['ALL', 'PIN_CODES', 'CITY_AREA'] &&
+             data.targetPinCodes is list && data.targetPinCodes.size() <= 50 &&
+             data.targetLocationNames is list && data.targetLocationNames.size() <= 50 &&
+             (!('categoryCode' in data) || data.categoryCode == null || (data.categoryCode is string && data.categoryCode.size() <= 40)) &&
+             data.usageLimit is int && data.usageLimit >= 0 && data.usageLimit <= 1000000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= 1000000 &&
+             (!('validUntilMillis' in data) || data.validUntilMillis == null || (data.validUntilMillis is int && data.validUntilMillis >= 0)) &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+               'customerAuthUid', 'customerAccountId', 'customerName', 'customerPhone',
+               'deliveryAddress', 'pinCode', 'customerLat', 'customerLng',
+               'vendorId', 'vendorOwnerAuthUid', 'vendorName', 'vendorLat', 'vendorLng',
+               'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
+               'items', 'subtotal', 'deliveryFee', 'tipAmount', 'discountAmount', 'totalAmount',
+               'commissionPercent', 'commissionAmount', 'vendorNetAmount', 'partnerPayoutAmount',
+               'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'customerAuthUid', 'customerAccountId', 'customerName', 'customerPhone',
+               'deliveryAddress', 'pinCode', 'customerLat', 'customerLng',
+               'vendorId', 'vendorOwnerAuthUid', 'vendorName', 'vendorLat', 'vendorLng',
+               'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
+               'items', 'subtotal', 'deliveryFee', 'tipAmount', 'discountAmount',
+               'appliedCouponCode', 'appliedCouponId', 'couponDiscountAmount', 'walletDiscountAmount',
+               'totalAmount',
+               'commissionPercent', 'commissionAmount', 'vendorNetAmount',
+               'partnerCommissionPercent', 'partnerCommissionAmount', 'partnerPayoutAmount',
+               'paymentMethod', 'distanceKm', 'platformFee', 'packagingFee',
+               'surgeMultiplier', 'waitingPay', 'gstAmount', 'tcsAmount',
+               'vendorTdsAmount', 'riderTdsAmount', 'promoPlatformShare', 'promoVendorShare',
+               'platformNetRevenue', 'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm',
+               'partnerIncentiveAmount', 'partnerSurgeBonusAmount', 'partnerExtrasAmount',
+               'partnerCommissionType', 'partnerGrossPay', 'partnerWaitingMinutes',
+               'partnerPayoutSnapshot', 'codCollected',
+               'vendorCommissionModel', 'vendorFlatCommissionFee', 'vendorCalculationBase',
+               'vendorUsedCustomOverride', 'vendorRefundAmount',
+               'deliveryOtp', 'otpVerified', 'offeredPartnerAuthUid', 'offeredPartnerAccountId',
+               'offerExpiresAtMillis', 'declinedPartnerUids', 'lastDeclineReason',
+               'upiTransactionRef', 'paymentGateway', 'paymentSubMethod', 'gatewayMode',
+               'gatewayOrderId', 'gatewayPaymentId', 'paymentFailureReason',
+               'refundId', 'refundAmount', 'refundStatus', 'paymentStatus',
+               'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis', 'refundReason',
+               'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.customerAuthUid is string && data.customerAuthUid.size() >= 1 &&
+             data.vendorId is string && data.vendorId.size() >= 1 &&
+             data.vendorOwnerAuthUid is string && data.vendorOwnerAuthUid.size() >= 1 &&
+             data.partnerAuthUid is string &&
+             data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 400 &&
+             data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+             data.subtotal is number && data.subtotal >= 0 &&
+             data.deliveryFee is number && data.deliveryFee >= 0 &&
+             data.tipAmount is number && data.tipAmount >= 0 &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 60 &&
+             data.partnerPayoutAmount is number && data.partnerPayoutAmount >= 0 &&
+             (!('partnerPayoutSnapshot' in data) || data.partnerPayoutSnapshot == null || data.partnerPayoutSnapshot is map) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['ONLINE', 'UPI', 'COD', 'RAZORPAY', 'PAYTM']) &&
+             (!('paymentGateway' in data) || data.paymentGateway == null || data.paymentGateway in ['RAZORPAY', 'PAYTM', 'UPI_DIRECT', 'COD']) &&
+             (!('paymentSubMethod' in data) || data.paymentSubMethod == null || data.paymentSubMethod in ['UPI', 'CARD', 'NETBANKING', 'WALLET', 'COD']) &&
+             (!('gatewayMode' in data) || data.gatewayMode == null || data.gatewayMode in ['SANDBOX', 'LIVE']) &&
+             (!('refundAmount' in data) || data.refundAmount == null || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= 1000000)) &&
+             (!('refundStatus' in data) || data.refundStatus == null || data.refundStatus in ['NONE', 'INITIATED', 'PROCESSED', 'FAILED']) &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PENDING_COD', 'PENDING_UPI', 'PENDING_PAYMENT', 'FAILED', 'REFUNDED']) &&
+             (!('otpVerified' in data) || data.otpVerified is bool) &&
+             data.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'REFUNDED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatChannelForRole(channel, senderRole) {
+      return (channel == 'CUSTOMER_VENDOR' && senderRole in ['CUSTOMER', 'VENDOR']) ||
+             (channel == 'CUSTOMER_PARTNER' && senderRole in ['CUSTOMER', 'PARTNER']) ||
+             (channel == 'CUSTOMER_ADMIN' && (senderRole == 'CUSTOMER' || (senderRole == 'ADMIN' && isAdmin()))) ||
+             (channel == 'VENDOR_ADMIN' && (senderRole == 'VENDOR' || (senderRole == 'ADMIN' && isAdmin()))) ||
+             (channel == 'PARTNER_ADMIN' && (senderRole == 'PARTNER' || (senderRole == 'ADMIN' && isAdmin())));
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['orderId', 'participantAuthUids', 'senderAuthUid', 'senderName', 'senderRole', 'text', 'createdAt']) &&
+             data.keys().hasOnly(['orderId', 'channel', 'participantAuthUids', 'senderAuthUid', 'senderName', 'senderRole', 'text', 'createdAt']) &&
+             data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+             (!('channel' in data) || data.channel in ['CUSTOMER_VENDOR', 'CUSTOMER_PARTNER', 'CUSTOMER_ADMIN', 'VENDOR_ADMIN', 'PARTNER_ADMIN']) &&
+             data.participantAuthUids is list && data.participantAuthUids.size() >= 1 && data.participantAuthUids.size() <= 10 &&
+             data.participantAuthUids[0] is string &&
+             data.senderAuthUid is string && data.senderAuthUid.size() >= 1 && data.senderAuthUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+             data.senderRole in ['CUSTOMER', 'VENDOR', 'PARTNER', 'ADMIN'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRating(data) {
+      return data.keys().hasAll(['orderId', 'vendorId', 'productId', 'customerAuthUid', 'customerName', 'stars', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orderId', 'vendorId', 'productId', 'customerAuthUid', 'customerName', 'stars', 'comment', 'createdAt', 'updatedAt']) &&
+             data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+             data.vendorId is string && data.vendorId.size() >= 1 && data.vendorId.size() <= 128 &&
+             data.productId is string && data.productId.size() <= 128 &&
+             data.customerAuthUid is string && data.customerAuthUid.size() >= 1 && data.customerAuthUid.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+             data.stars is int && data.stars >= 1 && data.stars <= 5 &&
+             (!('comment' in data) || data.comment == null || (data.comment is string && data.comment.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['userAuthUid', 'accountId', 'type', 'amount', 'direction', 'description', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userAuthUid', 'accountId', 'vendorId', 'orderId', 'type', 'amount', 'direction', 'description', 'status', 'createdAt', 'updatedAt']) &&
+             data.userAuthUid is string && data.userAuthUid.size() >= 1 && data.userAuthUid.size() <= 128 &&
+             data.accountId is string && data.accountId.size() <= 128 &&
+             (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 128)) &&
+             (!('orderId' in data) || data.orderId == null || (data.orderId is string && data.orderId.size() <= 128)) &&
+             data.type in [
+               'ORDER_PAYMENT', 'TIP', 'COMMISSION', 'VENDOR_EARNING', 'PARTNER_EARNING',
+               'WITHDRAWAL', 'REFERRAL_BONUS', 'REFUND', 'PLATFORM_FEE', 'TAX_WITHHOLDING',
+               'COD_COLLECTED', 'COD_SETTLEMENT', 'ADJUSTMENT_CLAWBACK', 'SURGE_BONUS'
+             ] &&
+             data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
+             data.direction in ['CREDIT', 'DEBIT'] &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 300 &&
+             data.status in ['COMPLETED', 'PENDING', 'FAILED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWithdrawal(data) {
+      return data.keys().hasAll(['requesterAuthUid', 'accountId', 'requesterName', 'role', 'amount', 'upiOrBank', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['requesterAuthUid', 'accountId', 'requesterName', 'role', 'amount', 'upiOrBank', 'status', 'adminNote', 'idempotencyKey', 'settlementCycle', 'payoutReference', 'batchId', 'createdAt', 'updatedAt']) &&
+             data.requesterAuthUid is string && data.requesterAuthUid.size() >= 1 && data.requesterAuthUid.size() <= 128 &&
+             data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 120 &&
+             data.role in ['VENDOR', 'PARTNER'] &&
+             data.amount is number && data.amount > 0 && data.amount <= 500000 &&
+             data.upiOrBank is string && data.upiOrBank.size() >= 3 && data.upiOrBank.size() <= 160 &&
+             data.status in ['PENDING', 'PROCESSING', 'APPROVED', 'PAID', 'FAILED', 'REJECTED'] &&
+             (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+             (!('idempotencyKey' in data) || data.idempotencyKey == null || (data.idempotencyKey is string && data.idempotencyKey.size() <= 100)) &&
+             (!('settlementCycle' in data) || data.settlementCycle == null || (data.settlementCycle is string && data.settlementCycle.size() <= 40)) &&
+             (!('payoutReference' in data) || data.payoutReference == null || (data.payoutReference is string && data.payoutReference.size() <= 120)) &&
+             (!('batchId' in data) || data.batchId == null || (data.batchId is string && data.batchId.size() <= 100)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommissionAuditLog(data) {
+      return data.keys().hasAll(['actorAuthUid', 'actorName', 'scope', 'previousSummary', 'newSummary', 'createdAt']) &&
+             data.keys().hasOnly(['actorAuthUid', 'actorName', 'scope', 'vendorId', 'vendorName', 'previousSummary', 'newSummary', 'effectiveFromMillis', 'effectiveToMillis', 'note', 'createdAt']) &&
+             data.actorAuthUid is string && data.actorAuthUid.size() >= 1 && data.actorAuthUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+             data.scope in ['GLOBAL', 'VENDOR_OVERRIDE', 'VENDOR_RESET'] &&
+             data.previousSummary is string && data.previousSummary.size() <= 300 &&
+             data.newSummary is string && data.newSummary.size() <= 300 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['actorAuthUid', 'actorName', 'actionType', 'summary', 'createdAt']) &&
+             data.keys().hasOnly(['actorAuthUid', 'actorName', 'actionType', 'targetVendorId', 'targetVendorName', 'targetEntityId', 'summary', 'details', 'createdAt']) &&
+             data.actorAuthUid is string && data.actorAuthUid.size() >= 1 && data.actorAuthUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+             data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 60 &&
+             data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300 &&
+             (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 500)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientAuthUid', 'orderId', 'title', 'body', 'type', 'read', 'createdAt']) &&
+             data.keys().hasOnly(['recipientAuthUid', 'orderId', 'title', 'body', 'type', 'read', 'createdAt']) &&
+             data.recipientAuthUid is string && data.recipientAuthUid.size() >= 1 && data.recipientAuthUid.size() <= 128 &&
+             data.orderId is string && data.orderId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+             data.type is string && data.type.size() >= 1 && data.type.size() <= 60 &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userAuthUid', 'userName', 'userRole', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userAuthUid', 'userName', 'userRole', 'subject', 'message', 'adminReply', 'status', 'orderId', 'ledgerEntryId', 'disputeType', 'createdAt', 'updatedAt']) &&
+             data.userAuthUid is string && data.userAuthUid.size() >= 1 && data.userAuthUid.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+             data.userRole in ['CUSTOMER', 'VENDOR', 'PARTNER', 'ADMIN'] &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 1000 &&
+             (!('adminReply' in data) || data.adminReply == null || (data.adminReply is string && data.adminReply.size() <= 1000)) &&
+             data.status in ['OPEN', 'RESOLVED'] &&
+             (!('orderId' in data) || data.orderId == null || (data.orderId is string && data.orderId.size() <= 128)) &&
+             (!('ledgerEntryId' in data) || data.ledgerEntryId == null || (data.ledgerEntryId is string && data.ledgerEntryId.size() <= 128)) &&
+             (!('disputeType' in data) || data.disputeType == null || (data.disputeType is string && data.disputeType.size() <= 80)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll(['referrerAccountId', 'referrerAuthUid', 'refereeAccountId', 'refereeAuthUid', 'refereeName', 'codeUsed', 'rewardAmount', 'createdAt']) &&
+             data.keys().hasOnly(['referrerAccountId', 'referrerAuthUid', 'refereeAccountId', 'refereeAuthUid', 'refereeName', 'codeUsed', 'rewardAmount', 'createdAt']) &&
+             data.referrerAccountId is string && data.referrerAccountId.size() >= 1 && data.referrerAccountId.size() <= 128 &&
+             data.referrerAuthUid is string && data.referrerAuthUid.size() >= 1 && data.referrerAuthUid.size() <= 128 &&
+             data.refereeAccountId is string && data.refereeAccountId.size() >= 1 && data.refereeAccountId.size() <= 128 &&
+             data.refereeAuthUid is string && data.refereeAuthUid.size() >= 1 && data.refereeAuthUid.size() <= 128 &&
+             data.refereeName is string && data.refereeName.size() >= 1 && data.refereeName.size() <= 120 &&
+             data.codeUsed is string && data.codeUsed.size() >= 4 && data.codeUsed.size() <= 32 &&
+             data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 10000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidGatewaySecretVault(data) {
+      return data.keys().hasAll(['encryptionVersion', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'razorpayKeySecretEnc', 'razorpayKeySecretMask',
+               'razorpayWebhookSecretEnc', 'razorpayWebhookSecretMask',
+               'paytmMerchantKeyEnc', 'paytmMerchantKeyMask',
+               'paytmWebhookSecretEnc', 'paytmWebhookSecretMask',
+               'encryptionVersion', 'updatedAt'
+             ]) &&
+             data.encryptionVersion is string && data.encryptionVersion.size() >= 2 && data.encryptionVersion.size() <= 60 &&
+             (!('razorpayKeySecretEnc' in data) || (data.razorpayKeySecretEnc is string && data.razorpayKeySecretEnc.size() <= 2000)) &&
+             (!('razorpayKeySecretMask' in data) || (data.razorpayKeySecretMask is string && data.razorpayKeySecretMask.size() <= 40)) &&
+             (!('razorpayWebhookSecretEnc' in data) || (data.razorpayWebhookSecretEnc is string && data.razorpayWebhookSecretEnc.size() <= 2000)) &&
+             (!('razorpayWebhookSecretMask' in data) || (data.razorpayWebhookSecretMask is string && data.razorpayWebhookSecretMask.size() <= 40)) &&
+             (!('paytmMerchantKeyEnc' in data) || (data.paytmMerchantKeyEnc is string && data.paytmMerchantKeyEnc.size() <= 2000)) &&
+             (!('paytmMerchantKeyMask' in data) || (data.paytmMerchantKeyMask is string && data.paytmMerchantKeyMask.size() <= 40)) &&
+             (!('paytmWebhookSecretEnc' in data) || (data.paytmWebhookSecretEnc is string && data.paytmWebhookSecretEnc.size() <= 2000)) &&
+             (!('paytmWebhookSecretMask' in data) || (data.paytmWebhookSecretMask is string && data.paytmWebhookSecretMask.size() <= 40)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentLog(data) {
+      return data.keys().hasAll([
+               'orderId', 'customerAuthUid', 'customerName', 'vendorId', 'vendorName',
+               'gateway', 'mode', 'paymentMethod', 'status', 'amount', 'currency',
+               'gatewayOrderId', 'gatewayPaymentId', 'signatureVerified', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'orderId', 'customerAuthUid', 'customerName', 'vendorId', 'vendorName',
+               'gateway', 'mode', 'paymentMethod', 'status', 'amount', 'currency',
+               'gatewayOrderId', 'gatewayPaymentId', 'signatureVerified',
+               'failureReason', 'webhookEvent', 'refundId', 'refundAmount', 'refundReason',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+             data.customerAuthUid is string && data.customerAuthUid.size() >= 1 && data.customerAuthUid.size() <= 128 &&
+             data.customerName is string && data.customerName.size() <= 120 &&
+             data.vendorId is string && data.vendorId.size() <= 128 &&
+             data.vendorName is string && data.vendorName.size() <= 120 &&
+             data.gateway in ['RAZORPAY', 'PAYTM'] &&
+             data.mode in ['SANDBOX', 'LIVE'] &&
+             data.paymentMethod in ['UPI', 'CARD', 'NETBANKING', 'WALLET'] &&
+             data.status in ['CREATED', 'PENDING', 'CAPTURED', 'FAILED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED', 'PARTIAL_REFUND'] &&
+             data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
+             data.currency is string && data.currency.size() == 3 &&
+             data.gatewayOrderId is string && data.gatewayOrderId.size() <= 160 &&
+             data.gatewayPaymentId is string && data.gatewayPaymentId.size() <= 160 &&
+             data.signatureVerified is bool &&
+             (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 400)) &&
+             (!('webhookEvent' in data) || data.webhookEvent == null || (data.webhookEvent is string && data.webhookEvent.size() <= 100)) &&
+             (!('refundId' in data) || data.refundId == null || (data.refundId is string && data.refundId.size() <= 160)) &&
+             (!('refundAmount' in data) || data.refundAmount == null || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= 1000000)) &&
+             (!('refundReason' in data) || data.refundReason == null || (data.refundReason is string && data.refundReason.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming());
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public'] || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
+      allow update: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /admin_gateway_secrets/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() && docId == 'payment_gateways' && isValidGatewaySecretVault(incoming());
+      allow delete: if isAdmin() && docId == 'payment_gateways';
+    }
+
+    match /accounts/{accountId} {
+      allow get: if isValidId(accountId) && (
+        resource == null ||
+        isAdmin() ||
+        isDeveloperTestAccount(accountId) ||
+        matchesActorOrUnauth(existing().authUid)
+      );
+      allow list: if isAdmin() || !isSignedIn() || existing().authUid == request.auth.uid || isDeveloperTestAuthUid(existing().authUid);
+      allow create: if isValidId(accountId) && isValidAccount(incoming()) && (
+        isAdmin() || (
+          isDeveloperTestAccount(accountId) &&
+          isDeveloperTestAuthUid(incoming().authUid) &&
+          incoming().blocked == false &&
+          incoming().walletBalance == 0
+        ) || (
+          matchesActorOrUnauth(incoming().authUid) &&
+          incoming().blocked == false &&
+          incoming().walletBalance == 0 &&
+          (!('partnerCommissionRate' in incoming()) || incoming().partnerCommissionRate == 0) &&
+          (!('codFloatBalance' in incoming()) || incoming().codFloatBalance == 0) &&
+          (!('kycIdVerified' in incoming()) || incoming().kycIdVerified == false) &&
+          (!('kycLicenseVerified' in incoming()) || incoming().kycLicenseVerified == false) &&
+          (!('kycBankVerified' in incoming()) || incoming().kycBankVerified == false) &&
+          (!('totalDeliveries' in incoming()) || incoming().totalDeliveries == 0) &&
+          ((incoming().role == 'CUSTOMER' && incoming().approved == true) ||
+           (incoming().role in ['VENDOR', 'PARTNER'] && incoming().approved == false))
+        )
+      );
+      allow update: if isValidId(accountId) && isValidAccount(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            matchesActorOrUnauth(existing().authUid) &&
+            incoming().authUid == existing().authUid &&
+            incoming().role == existing().role &&
+            incoming().approved == existing().approved &&
+            incoming().blocked == existing().blocked &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'whatsappNumber', 'email', 'pinCode', 'address', 'latitude', 'longitude',
+              'online', 'deletionRequested', 'vehicleType', 'vehicleNumber',
+              'codFloatBalance', 'photoData', 'payoutUpiOrBank', 'preferredZonePin',
+              'shiftPreference', 'preferredNavApp', 'notificationsEnabled', 'emergencyContact',
+              'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
+              'passwordHash', 'passwordSalt', 'updatedAt'
+            ]) &&
+            (!('codFloatBalance' in incoming().diff(existing()).affectedKeys()) ||
+              (!('codFloatBalance' in existing()) && incoming().codFloatBalance >= 0) ||
+              (incoming().codFloatBalance >= existing().codFloatBalance)) &&
+            (!('totalDeliveries' in incoming().diff(existing()).affectedKeys()) ||
+              (!('totalDeliveries' in existing()) && incoming().totalDeliveries <= 1) ||
+              ('totalDeliveries' in existing() && incoming().totalDeliveries >= existing().totalDeliveries && incoming().totalDeliveries <= existing().totalDeliveries + 1))
+          )
+        );
+      allow delete: if isAdmin() && isValidId(accountId);
+    }
+
+    match /partner_presence/{accountId} {
+      allow get: if isValidId(accountId);
+      allow list: if true;
+      allow create, update: if isValidId(accountId) && isValidPartnerPresence(incoming()) && (
+        isAdmin() || (
+          matchesActorOrUnauth(incoming().authUid) &&
+          exists(/databases/$(database)/documents/accounts/$(accountId)) &&
+          get(/databases/$(database)/documents/accounts/$(accountId)).data.authUid == incoming().authUid &&
+          incoming().approved == get(/databases/$(database)/documents/accounts/$(accountId)).data.approved &&
+          incoming().blocked == get(/databases/$(database)/documents/accounts/$(accountId)).data.blocked
+        )
+      );
+      allow delete: if isAdmin() && isValidId(accountId);
+    }
+
+    match /vendors/{vendorId} {
+      allow get: if isValidId(vendorId) && (
+        resource == null ||
+        existing().approved == true ||
+        isAdmin() ||
+        isDeveloperTestVendor(vendorId) ||
+        matchesActorOrUnauth(existing().ownerAuthUid)
+      );
+      allow list: if existing().approved == true || isAdmin() || (!isSignedIn()) || (existing().ownerAuthUid == request.auth.uid) || isDeveloperTestAuthUid(existing().ownerAuthUid);
+      allow create: if isValidId(vendorId) && isValidVendor(incoming()) && (
+        isAdmin() || (
+          isDeveloperTestVendor(vendorId) &&
+          incoming().ownerAuthUid == 'usr_dev_test_8093432712_vendor' &&
+          incoming().blocked == false
+        ) || (
+          matchesActorOrUnauth(incoming().ownerAuthUid) &&
+          incoming().approved == false &&
+          incoming().blocked == false &&
+          (!('vendorStatus' in incoming()) || incoming().vendorStatus in ['', 'PENDING_APPROVAL']) &&
+          (!('fssaiVerified' in incoming()) || incoming().fssaiVerified == false) &&
+          (!('adminStatusOverride' in incoming()) || incoming().adminStatusOverride == 'NONE')
+        )
+      );
+      allow update: if isValidId(vendorId) && isValidVendor(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            matchesActorOrUnauth(existing().ownerAuthUid) &&
+            incoming().ownerAuthUid == existing().ownerAuthUid &&
+            incoming().approved == existing().approved &&
+            incoming().blocked == existing().blocked &&
+            incoming().commissionRate == existing().commissionRate &&
+            (!('active' in incoming().diff(existing()).affectedKeys()) ||
+              !('adminStatusOverride' in existing()) ||
+              existing().adminStatusOverride == 'NONE') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'shopName', 'category', 'categories', 'dietaryType', 'pinCode', 'servicePinCodes',
+              'locality', 'latitude', 'longitude', 'imageData', 'logoData', 'cuisineTags',
+              'fssaiLicenseNumber', 'operatingHours', 'deliveryRadiusKm', 'defaultPrepTimeMinutes',
+              'ordersPaused', 'pauseReason', 'active',
+              'minOrderAmount', 'packagingFee', 'payoutUpiOrBank', 'updatedAt'
+            ])
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'ratingCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(vendorId);
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().approved == true || isAdmin() || matchesActorOrUnauth(existing().ownerAuthUid));
+      allow list: if existing().approved == true || isAdmin() || (!isSignedIn()) || (existing().ownerAuthUid == request.auth.uid);
+      allow create: if isValidId(productId) && isValidProduct(incoming()) && (
+        isAdmin() || (
+          matchesActorOrUnauth(incoming().ownerAuthUid) &&
+          incoming().approved == false
+        )
+      );
+      allow update: if isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            matchesActorOrUnauth(existing().ownerAuthUid) &&
+            incoming().ownerAuthUid == existing().ownerAuthUid &&
+            incoming().approved == existing().approved &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'subCategory', 'foodType', 'description', 'price',
+              'mrpPrice', 'discountPercent', 'offerTag', 'stockQty', 'unit', 'imageData',
+              'addons', 'pendingMenuReview', 'pendingPrice', 'pendingName', 'pendingChangeSummary',
+              'available', 'pinCodes', 'updatedAt'
+            ])
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'ratingCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(productId) && (isAdmin() || matchesActorOrUnauth(existing().ownerAuthUid));
+    }
+
+    match /catalog_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(categoryId) && isValidCatalogCategory(incoming());
+      allow update: if isAdmin() && isValidId(categoryId) && isValidCatalogCategory(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /catalog_subcategories/{subCategoryId} {
+      allow get: if isValidId(subCategoryId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(subCategoryId) && isValidCatalogSubCategory(incoming());
+      allow update: if isAdmin() && isValidId(subCategoryId) && isValidCatalogSubCategory(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(subCategoryId);
+    }
+
+    match /app_banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(bannerId) && isValidAppBanner(incoming());
+      allow update: if isAdmin() && isValidId(bannerId) && isValidAppBanner(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(couponId) && isValidCoupon(incoming());
+      allow update: if isValidId(couponId) && isValidCoupon(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            existing().active == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']) &&
+            incoming().usedCount == existing().usedCount + 1 &&
+            (existing().usageLimit == 0 || incoming().usedCount <= existing().usageLimit)
+          )
+        );
+      allow delete: if isAdmin() && isValidId(couponId);
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        !isSignedIn() ||
+        existing().customerAuthUid == request.auth.uid ||
+        existing().vendorOwnerAuthUid == request.auth.uid ||
+        existing().partnerAuthUid == request.auth.uid ||
+        ('offeredPartnerAuthUid' in existing() && existing().offeredPartnerAuthUid == request.auth.uid) ||
+        (existing().partnerAuthUid == '' && existing().status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'])
+      );
+      allow list: if (
+        isAdmin() ||
+        !isSignedIn() ||
+        existing().customerAuthUid == request.auth.uid ||
+        existing().vendorOwnerAuthUid == request.auth.uid ||
+        existing().partnerAuthUid == request.auth.uid ||
+        ('offeredPartnerAuthUid' in existing() && existing().offeredPartnerAuthUid == request.auth.uid) ||
+        (existing().partnerAuthUid == '' && existing().status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'])
+      );
+      allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
+        matchesActorOrUnauth(incoming().customerAuthUid) &&
+        incoming().status in ['PLACED', 'PAYMENT_PENDING'];
+      allow update: if isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            existing().status != 'DELIVERED' && existing().status != 'CANCELLED' && existing().status != 'REFUNDED' && (
+              (matchesActorOrUnauth(existing().vendorOwnerAuthUid) &&
+                existing().status != 'PAYMENT_PENDING' &&
+                incoming().status in ['ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis',
+                  'offeredPartnerAuthUid', 'offeredPartnerAccountId',
+                  'offerExpiresAtMillis', 'declinedPartnerUids', 'updatedAt'
+                ])) ||
+              (((existing().partnerAuthUid != '' && matchesActorOrUnauth(existing().partnerAuthUid)) ||
+                (existing().partnerAuthUid == '' &&
+                  ((incoming().partnerAuthUid != '' && matchesActorOrUnauth(incoming().partnerAuthUid)) || incoming().status == existing().status))) &&
+                existing().status != 'PAYMENT_PENDING' &&
+                incoming().status != 'REFUNDED' &&
+                incoming().status != 'CANCELLED' &&
+                (incoming().status != 'DELIVERED' ||
+                  !('deliveryOtp' in existing()) ||
+                  existing().deliveryOtp == '' ||
+                  incoming().otpVerified == true) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
+                  'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm', 'partnerIncentiveAmount',
+                  'partnerSurgeBonusAmount', 'partnerExtrasAmount', 'partnerCommissionType',
+                  'partnerGrossPay', 'partnerWaitingMinutes', 'waitingPay',
+                  'partnerCommissionPercent', 'partnerCommissionAmount', 'partnerPayoutAmount',
+                  'riderTdsAmount', 'codCollected', 'platformNetRevenue',
+                  'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
+                  'declinedPartnerUids', 'lastDeclineReason', 'otpVerified', 'paymentStatus',
+                  'status', 'updatedAt'
+                ])) ||
+              (matchesActorOrUnauth(existing().customerAuthUid) &&
+                existing().status == 'PAYMENT_PENDING' &&
+                incoming().status in ['PAYMENT_PENDING', 'PLACED', 'CANCELLED'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'paymentMethod', 'paymentGateway', 'paymentSubMethod', 'gatewayMode',
+                  'gatewayOrderId', 'gatewayPaymentId', 'paymentFailureReason',
+                  'paymentStatus', 'status', 'updatedAt'
+                ])) ||
+              (matchesActorOrUnauth(existing().customerAuthUid) &&
+                incoming().status == 'CANCELLED' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(orderId);
+
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId) && isValidId(messageId) && (
+          isAdmin() || !isSignedIn() || request.auth.uid in existing().participantAuthUids
+        );
+        allow list: if (
+          isAdmin() || !isSignedIn() || request.auth.uid in existing().participantAuthUids
+        );
+        allow create: if isValidId(orderId) && isValidId(messageId) &&
+          exists(/databases/$(database)/documents/orders/$(orderId)) &&
+          isValidChatMessage(incoming()) &&
+          incoming().orderId == orderId &&
+          matchesActorOrUnauth(incoming().senderAuthUid) &&
+          (incoming().senderRole != 'ADMIN' || isAdmin()) &&
+          (!('channel' in incoming()) || isValidChatChannelForRole(incoming().channel, incoming().senderRole)) &&
+          (incoming().senderAuthUid in incoming().participantAuthUids || isAdmin());
+        allow update: if isValidId(orderId) && isValidId(messageId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          (isAdmin() ||
+            !isSignedIn() ||
+            request.auth.uid in existing().participantAuthUids ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['participantAuthUids']) &&
+             get(/databases/$(database)/documents/orders/$(orderId)).data.partnerAuthUid == request.auth.uid));
+        allow delete: if isAdmin() && isValidId(orderId) && isValidId(messageId);
+      }
+    }
+
+    match /ratings/{ratingId} {
+      allow get: if isValidId(ratingId) && (
+        isAdmin() || !isSignedIn() || existing().customerAuthUid == request.auth.uid || existing().vendorId != ''
+      );
+      allow list: if (
+        isAdmin() || !isSignedIn() || existing().customerAuthUid == request.auth.uid || existing().vendorId != ''
+      );
+      allow create: if isValidId(ratingId) && isValidRating(incoming()) &&
+        matchesActorOrUnauth(incoming().customerAuthUid);
+      allow update: if isValidId(ratingId) && isValidRating(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            matchesActorOrUnauth(existing().customerAuthUid) &&
+            incoming().customerAuthUid == existing().customerAuthUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'comment', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(ratingId);
+    }
+
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || matchesActorOrUnauth(existing().userAuthUid));
+      allow list: if isAdmin() || !isSignedIn() || existing().userAuthUid == request.auth.uid;
+      allow create: if isValidId(txId) && isValidTransaction(incoming()) && (
+        isAdmin() ||
+        matchesActorOrUnauth(incoming().userAuthUid) ||
+        (incoming().orderId is string && incoming().orderId.size() > 0 &&
+         exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+         matchesActorOrUnauth(get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.partnerAuthUid) &&
+         incoming().type in ['VENDOR_EARNING', 'COMMISSION', 'PLATFORM_FEE', 'TAX_WITHHOLDING', 'COD_COLLECTED'])
+      );
+      allow update: if isAdmin() && isValidId(txId) && isValidTransaction(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && (isAdmin() || matchesActorOrUnauth(existing().requesterAuthUid));
+      allow list: if isAdmin() || !isSignedIn() || existing().requesterAuthUid == request.auth.uid;
+      allow create: if isValidId(withdrawalId) && isValidWithdrawal(incoming()) &&
+        matchesActorOrUnauth(incoming().requesterAuthUid) &&
+        incoming().status == 'PENDING';
+      allow update: if isAdmin() && isValidId(withdrawalId) && isValidWithdrawal(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(withdrawalId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isAdmin() || matchesActorOrUnauth(existing().recipientAuthUid));
+      allow list: if isAdmin() || !isSignedIn() || existing().recipientAuthUid == request.auth.uid;
+      allow create: if isValidId(notificationId) && isValidNotification(incoming());
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) && (
+        isAdmin() || (
+          matchesActorOrUnauth(existing().recipientAuthUid) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || matchesActorOrUnauth(existing().userAuthUid));
+      allow list: if isAdmin() || !isSignedIn() || existing().userAuthUid == request.auth.uid;
+      allow create: if isValidId(ticketId) && isValidSupportTicket(incoming()) &&
+        matchesActorOrUnauth(incoming().userAuthUid) &&
+        incoming().status == 'OPEN';
+      allow update: if isAdmin() && isValidId(ticketId) && isValidSupportTicket(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && (
+        isAdmin() ||
+        !isSignedIn() ||
+        existing().referrerAuthUid == request.auth.uid ||
+        existing().refereeAuthUid == request.auth.uid
+      );
+      allow list: if (
+        isAdmin() ||
+        !isSignedIn() ||
+        existing().referrerAuthUid == request.auth.uid ||
+        existing().refereeAuthUid == request.auth.uid
+      );
+      allow create: if isValidId(referralId) && isValidReferral(incoming()) &&
+        (isAdmin() || matchesActorOrUnauth(incoming().refereeAuthUid));
+      allow update, delete: if isAdmin() && isValidId(referralId);
+    }
+
+    match /commission_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidCommissionAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAdminAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /payment_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || !isSignedIn() || existing().customerAuthUid == request.auth.uid);
+      allow list: if isAdmin() || !isSignedIn() || existing().customerAuthUid == request.auth.uid;
+      allow create: if isValidId(logId) && isValidPaymentLog(incoming()) && (
+        isAdmin() || (
+          matchesActorOrUnauth(incoming().customerAuthUid) &&
+          incoming().status in ['CREATED', 'PENDING'] &&
+          incoming().signatureVerified == false &&
+          (!('refundAmount' in incoming()) || incoming().refundAmount == 0)
+        )
+      );
+      allow update: if isValidId(logId) && isValidPaymentLog(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            matchesActorOrUnauth(existing().customerAuthUid) &&
+            incoming().customerAuthUid == existing().customerAuthUid &&
+            incoming().orderId == existing().orderId &&
+            incoming().amount == existing().amount &&
+            incoming().status in ['PENDING', 'CAPTURED', 'FAILED', 'CANCELLED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'gateway', 'mode', 'paymentMethod', 'status',
+              'gatewayOrderId', 'gatewayPaymentId', 'signatureVerified',
+              'failureReason', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "EmoKart",
+  "description": "Indian food, grocery, and fresh vegetable delivery app with Customer, Vendor, Delivery Partner, and Admin portals, live tracking, 3-way chat, and payouts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

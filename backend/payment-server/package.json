@@ -1,0 +1,14 @@
+{
+  "name": "emokart-payment-server",
+  "version": "1.0.0",
+  "description": "Server-side multi-gateway payment order creator, signature verifier, refund processor, and webhook handler for Razorpay and Paytm.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "firebase-admin": "^12.6.0",
+    "paytmchecksum": "^1.5.1"
+  }
+}
