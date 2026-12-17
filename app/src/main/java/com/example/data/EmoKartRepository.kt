@@ -99,7 +99,11 @@ class EmoKartRepository(
     private fun newId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(16)}"
 
-    private fun <T> Flow<T>.handleStreamErrors(path: String, expectedUid: String? = null): Flow<T> =
+    private fun <T> Flow<T>.handleStreamErrors(
+        path: String,
+        expectedUid: String? = null,
+        operationType: OperationType = OperationType.LIST
+    ): Flow<T> =
         catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -107,7 +111,7 @@ class EmoKartRepository(
             if (firestoreError == null && error is CancellationException) throw error
             val toLog = firestoreError ?: (error as? Exception)
             if (toLog != null && (expectedUid == null || auth.currentUser?.uid == expectedUid)) {
-                handleFirestoreError(toLog, OperationType.LIST, path)
+                handleFirestoreError(toLog, operationType, path)
             }
             throw error
         }
@@ -124,7 +128,7 @@ class EmoKartRepository(
                     refundRules = snap.getString("refundRules") ?: LegalSettings.DEFAULT_REFUND
                 )
             }
-            .handleStreamErrors("app_settings/legal")
+            .handleStreamErrors("app_settings/legal", operationType = OperationType.GET)
 
     fun observeReferEarnSettings(): Flow<ReferEarnSettings> =
         db.collection("app_settings").document("refer_earn")
@@ -137,7 +141,7 @@ class EmoKartRepository(
                     refereeBonus = snap.getDouble("refereeBonus") ?: 30.0
                 )
             }
-            .handleStreamErrors("app_settings/refer_earn")
+            .handleStreamErrors("app_settings/refer_earn", operationType = OperationType.GET)
 
     fun observeMapsConfigSettings(): Flow<MapsConfigSettings> =
         db.collection("app_settings").document("maps_config")
@@ -149,7 +153,7 @@ class EmoKartRepository(
                     defaultCommissionPercent = snap.getDouble("defaultCommissionPercent") ?: 12.0
                 )
             }
-            .handleStreamErrors("app_settings/maps_config")
+            .handleStreamErrors("app_settings/maps_config", operationType = OperationType.GET)
 
     fun observeDeliverySettings(): Flow<DeliverySettings> =
         db.collection("app_settings").document("delivery_settings")
@@ -170,7 +174,7 @@ class EmoKartRepository(
                     codEnabled = snap.getBoolean("codEnabled") ?: true
                 )
             }
-            .handleStreamErrors("app_settings/delivery_settings")
+            .handleStreamErrors("app_settings/delivery_settings", operationType = OperationType.GET)
 
     fun observeCancellationFeePolicy(): Flow<CancellationFeePolicy> =
         db.collection("app_settings").document("cancellation_policy")
@@ -189,7 +193,7 @@ class EmoKartRepository(
                     notifyRiderOnSuspiciousCancel = snap.getBoolean("notifyRiderOnSuspiciousCancel") ?: true
                 )
             }
-            .handleStreamErrors("app_settings/cancellation_policy")
+            .handleStreamErrors("app_settings/cancellation_policy", operationType = OperationType.GET)
 
     fun observeUpiConfigSettings(): Flow<UpiConfigSettings> =
         db.collection("app_settings").document("upi_config")
@@ -204,7 +208,7 @@ class EmoKartRepository(
                     transactionNotePrefix = snap.getString("transactionNotePrefix") ?: "EmoKart Order"
                 )
             }
-            .handleStreamErrors("app_settings/upi_config")
+            .handleStreamErrors("app_settings/upi_config", operationType = OperationType.GET)
 
     suspend fun getCurrentFirebaseIdToken(): String? = try {
         auth.currentUser?.getIdToken(false)?.await()?.token
@@ -248,7 +252,7 @@ class EmoKartRepository(
                     )
                 }
             }
-            .handleStreamErrors("app_settings/payment_gateways_public")
+            .handleStreamErrors("app_settings/payment_gateways_public", operationType = OperationType.GET)
 
     fun observePaymentGatewaySecretVault(): Flow<PaymentGatewaySecretVault> =
         db.collection("admin_gateway_secrets").document("payment_gateways")
@@ -268,7 +272,7 @@ class EmoKartRepository(
                     updatedAt = snap.getTimestamp("updatedAt", ServerTimestampBehavior.ESTIMATE)
                 )
             }
-            .handleStreamErrors("admin_gateway_secrets/payment_gateways")
+            .handleStreamErrors("admin_gateway_secrets/payment_gateways", operationType = OperationType.GET)
 
     fun observeAllPaymentLogsForAdmin(): Flow<List<PaymentTransactionLog>> =
         db.collection("payment_logs")
@@ -313,7 +317,7 @@ class EmoKartRepository(
                     partnerSettlementCycle = snap.getString("partnerSettlementCycle") ?: "DAILY"
                 )
             }
-            .handleStreamErrors("app_settings/commission_engine")
+            .handleStreamErrors("app_settings/commission_engine", operationType = OperationType.GET)
 
     fun observePartnerPayoutSettings(): Flow<PartnerPayoutSettings> =
         db.collection("app_settings").document("partner_payout_config")
@@ -343,7 +347,7 @@ class EmoKartRepository(
                     tipPassThroughPercent = snap.getDouble("tipPassThroughPercent") ?: 100.0
                 )
             }
-            .handleStreamErrors("app_settings/partner_payout_config")
+            .handleStreamErrors("app_settings/partner_payout_config", operationType = OperationType.GET)
 
     fun observeCustomerFilterConfig(): Flow<CustomerFilterConfig> =
         db.collection("app_settings").document("customer_filters")
@@ -368,7 +372,7 @@ class EmoKartRepository(
                     )
                 }
             }
-            .handleStreamErrors("app_settings/customer_filters")
+            .handleStreamErrors("app_settings/customer_filters", operationType = OperationType.GET)
 
     // --- ACCOUNTS ---
     fun observeMyAccounts(uid: String): Flow<List<Account>> = flow {
@@ -4327,7 +4331,7 @@ class EmoKartRepository(
                     applyMode = snap.getString("applyMode") ?: "NEW_ONLY"
                 )
             }
-            .handleStreamErrors("app_settings/vendor_commission_config")
+            .handleStreamErrors("app_settings/vendor_commission_config", operationType = OperationType.GET)
 
     suspend fun saveVendorCommissionConfig(
         config: VendorCommissionConfig,

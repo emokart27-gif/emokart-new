@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // --- GLOBAL HELPERS ---
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -731,6 +731,65 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidOrderUpdateByParticipant(inc, ex) {
+      let changed = inc.diff(ex).affectedKeys();
+      return (
+        // 1. Vendor status progression & partner offer dispatch (never on PAYMENT_PENDING, never DELIVERED/REFUNDED)
+        matchesActorOrUnauth(ex.vendorOwnerAuthUid) &&
+        ex.status != 'PAYMENT_PENDING' &&
+        changed.hasOnly([
+          'status', 'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis',
+          'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis', 'updatedAt'
+        ]) &&
+        (!('status' in changed) || inc.status in ['ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED'])
+      ) || (
+        // 2. Customer cancellation
+        matchesActorOrUnauth(ex.customerAuthUid) &&
+        changed.hasOnly(['status', 'cancellationFeeAmount', 'updatedAt']) &&
+        inc.status == 'CANCELLED' &&
+        ex.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED']
+      ) || (
+        // 3. Customer payment gateway retry / confirmation while PAYMENT_PENDING
+        matchesActorOrUnauth(ex.customerAuthUid) &&
+        ex.status == 'PAYMENT_PENDING' &&
+        changed.hasOnly([
+          'status', 'paymentStatus', 'paymentMethod', 'paymentGateway', 'paymentSubMethod',
+          'gatewayMode', 'gatewayOrderId', 'gatewayPaymentId', 'upiTransactionRef',
+          'paymentFailureReason', 'updatedAt'
+        ]) &&
+        inc.status in ['PAYMENT_PENDING', 'PLACED']
+      ) || (
+        // 4. Unassigned partner decline / timeout
+        ex.partnerAuthUid == '' &&
+        ex.status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'] &&
+        changed.hasOnly([
+          'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
+          'declinedPartnerUids', 'lastDeclineReason', 'updatedAt'
+        ])
+      ) || (
+        // 5. Delivery partner accept, live GPS, itemized payout completion, and OTP-gated delivery
+        ex.status != 'PAYMENT_PENDING' &&
+        ex.status != 'CANCELLED' &&
+        ex.status != 'REFUNDED' &&
+        (
+          (ex.partnerAuthUid == '' && inc.partnerAuthUid != '' && matchesActorOrUnauth(inc.partnerAuthUid)) ||
+          (ex.partnerAuthUid != '' && matchesActorOrUnauth(ex.partnerAuthUid) && inc.partnerAuthUid == ex.partnerAuthUid)
+        ) &&
+        changed.hasOnly([
+          'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
+          'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm', 'partnerIncentiveAmount',
+          'partnerSurgeBonusAmount', 'partnerExtrasAmount', 'partnerCommissionType',
+          'partnerGrossPay', 'partnerCommissionPercent', 'partnerCommissionAmount',
+          'riderTdsAmount', 'partnerPayoutAmount', 'platformNetRevenue',
+          'partnerWaitingMinutes', 'waitingPay',
+          'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
+          'status', 'codCollected', 'paymentStatus', 'otpVerified', 'updatedAt'
+        ]) &&
+        (!('status' in changed) || inc.status in ['DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED']) &&
+        (inc.status != 'DELIVERED' || !('deliveryOtp' in ex) || ex.deliveryOtp == null || ex.deliveryOtp == '' || ('otpVerified' in inc && inc.otpVerified == true))
+      );
+    }
+
     function isValidChatChannelForRole(channel, senderRole) {
       return (channel == 'CUSTOMER_VENDOR' && senderRole in ['CUSTOMER', 'VENDOR']) ||
              (channel == 'CUSTOMER_PARTNER' && senderRole in ['CUSTOMER', 'PARTNER']) ||
@@ -1077,7 +1136,7 @@ service cloud.firestore {
     }
 
     match /products/{productId} {
-      allow get: if isValidId(productId) && (existing().approved == true || isAdmin() || matchesActorOrUnauth(existing().ownerAuthUid));
+      allow get: if isValidId(productId) && (resource == null || existing().approved == true || isAdmin() || matchesActorOrUnauth(existing().ownerAuthUid));
       allow list: if existing().approved == true || isAdmin() || (!isSignedIn()) || (existing().ownerAuthUid == request.auth.uid);
       allow create: if isValidId(productId) && isValidProduct(incoming()) && (
         isAdmin() || (
@@ -1101,11 +1160,11 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'ratingCount', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(productId) && (isAdmin() || matchesActorOrUnauth(existing().ownerAuthUid));
+      allow delete: if isAdmin() && isValidId(productId) || (isValidId(productId) && matchesActorOrUnauth(existing().ownerAuthUid));
     }
 
     match /catalog_categories/{categoryId} {
-      allow get: if isValidId(categoryId) && (existing().active == true || isAdmin());
+      allow get: if isValidId(categoryId) && (resource == null || existing().active == true || isAdmin());
       allow list: if existing().active == true || isAdmin();
       allow create: if isAdmin() && isValidId(categoryId) && isValidCatalogCategory(incoming());
       allow update: if isAdmin() && isValidId(categoryId) && isValidCatalogCategory(incoming()) && incoming().createdAt == existing().createdAt;
@@ -1113,7 +1172,7 @@ service cloud.firestore {
     }
 
     match /catalog_subcategories/{subCategoryId} {
-      allow get: if isValidId(subCategoryId) && (existing().active == true || isAdmin());
+      allow get: if isValidId(subCategoryId) && (resource == null || existing().active == true || isAdmin());
       allow list: if existing().active == true || isAdmin();
       allow create: if isAdmin() && isValidId(subCategoryId) && isValidCatalogSubCategory(incoming());
       allow update: if isAdmin() && isValidId(subCategoryId) && isValidCatalogSubCategory(incoming()) && incoming().createdAt == existing().createdAt;
@@ -1121,7 +1180,7 @@ service cloud.firestore {
     }
 
     match /app_banners/{bannerId} {
-      allow get: if isValidId(bannerId) && (existing().active == true || isAdmin());
+      allow get: if isValidId(bannerId) && (resource == null || existing().active == true || isAdmin());
       allow list: if existing().active == true || isAdmin();
       allow create: if isAdmin() && isValidId(bannerId) && isValidAppBanner(incoming());
       allow update: if isAdmin() && isValidId(bannerId) && isValidAppBanner(incoming()) && incoming().createdAt == existing().createdAt;
@@ -1129,7 +1188,7 @@ service cloud.firestore {
     }
 
     match /coupons/{couponId} {
-      allow get: if isValidId(couponId) && (existing().active == true || isAdmin());
+      allow get: if isValidId(couponId) && (resource == null || existing().active == true || isAdmin());
       allow list: if existing().active == true || isAdmin();
       allow create: if isAdmin() && isValidId(couponId) && isValidCoupon(incoming());
       allow update: if isValidId(couponId) && isValidCoupon(incoming()) &&
@@ -1169,50 +1228,7 @@ service cloud.firestore {
         (isAdmin() || isCustomerNotAbuseBlocked(incoming().customerAccountId, incoming()));
       allow update: if isValidId(orderId) &&
         incoming().createdAt == existing().createdAt && (
-          isAdmin() || (
-            existing().status != 'DELIVERED' && existing().status != 'CANCELLED' && existing().status != 'REFUNDED' && (
-              (matchesActorOrUnauth(existing().vendorOwnerAuthUid) &&
-                existing().status != 'PAYMENT_PENDING' &&
-                incoming().status in ['ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED'] &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status', 'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis',
-                  'offeredPartnerAuthUid', 'offeredPartnerAccountId',
-                  'offerExpiresAtMillis', 'declinedPartnerUids', 'updatedAt'
-                ])) ||
-              (((existing().partnerAuthUid != '' && matchesActorOrUnauth(existing().partnerAuthUid)) ||
-                (existing().partnerAuthUid == '' &&
-                  ((incoming().partnerAuthUid != '' && matchesActorOrUnauth(incoming().partnerAuthUid)) || incoming().status == existing().status))) &&
-                existing().status != 'PAYMENT_PENDING' &&
-                incoming().status != 'REFUNDED' &&
-                incoming().status != 'CANCELLED' &&
-                (incoming().status != 'DELIVERED' ||
-                  !('deliveryOtp' in existing()) ||
-                  existing().deliveryOtp == '' ||
-                  incoming().otpVerified == true) &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
-                  'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm', 'partnerIncentiveAmount',
-                  'partnerSurgeBonusAmount', 'partnerExtrasAmount', 'partnerCommissionType',
-                  'partnerGrossPay', 'partnerWaitingMinutes', 'waitingPay',
-                  'partnerCommissionPercent', 'partnerCommissionAmount', 'partnerPayoutAmount',
-                  'riderTdsAmount', 'codCollected', 'platformNetRevenue',
-                  'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
-                  'declinedPartnerUids', 'lastDeclineReason', 'otpVerified', 'paymentStatus',
-                  'status', 'updatedAt'
-                ])) ||
-              (matchesActorOrUnauth(existing().customerAuthUid) &&
-                existing().status == 'PAYMENT_PENDING' &&
-                incoming().status in ['PAYMENT_PENDING', 'PLACED', 'CANCELLED'] &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'paymentMethod', 'paymentGateway', 'paymentSubMethod', 'gatewayMode',
-                  'gatewayOrderId', 'gatewayPaymentId', 'paymentFailureReason',
-                  'paymentStatus', 'status', 'updatedAt'
-                ])) ||
-              (matchesActorOrUnauth(existing().customerAuthUid) &&
-                incoming().status == 'CANCELLED' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationFeeAmount', 'updatedAt']))
-            )
-          )
+          isAdmin() || isValidOrderUpdateByParticipant(incoming(), existing())
         ) && isValidOrder(incoming());
       allow delete: if isAdmin() && isValidId(orderId);
 

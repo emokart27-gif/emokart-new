@@ -2736,6 +2736,37 @@ test("Stage-based cancellation policy, tamper-proof pendingCancellationFee settl
   );
 });
 
+test("Startup public app_settings gets and filtered catalog lists succeed unauthenticated", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const publicSettings = [
+    "commission_engine",
+    "payment_gateways_public",
+    "refer_earn",
+    "maps_config",
+    "customer_filters",
+    "legal",
+    "delivery_settings",
+    "cancellation_policy",
+    "upi_config",
+    "partner_payout_config",
+    "vendor_commission_config",
+  ];
+  for (const settingId of publicSettings) {
+    await assertSucceeds(unauth.collection("app_settings").doc(settingId).get());
+  }
+  await assertSucceeds(unauth.collection("products").where("approved", "==", true).get());
+  await assertSucceeds(unauth.collection("catalog_categories").where("active", "==", true).get());
+  await assertSucceeds(unauth.collection("catalog_subcategories").where("active", "==", true).get());
+  await assertSucceeds(unauth.collection("vendors").where("approved", "==", true).get());
+  await assertSucceeds(unauth.collection("app_banners").where("active", "==", true).get());
+  await assertSucceeds(unauth.collection("coupons").where("active", "==", true).get());
+  // Missing public catalog doc get should return exists == false cleanly (not PERMISSION_DENIED)
+  await assertSucceeds(unauth.collection("products").doc("nonexistent_prod").get());
+  await assertSucceeds(unauth.collection("catalog_categories").doc("nonexistent_cat").get());
+  await assertSucceeds(unauth.collection("app_banners").doc("nonexistent_banner").get());
+});
+
+
 
 
 
