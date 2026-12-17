@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#E54B4B" />
-  <title>EmoKart Admin — Web Portal</title>
+  <title>EmoKart Admin — Full Web Console</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -15,11 +15,12 @@
         <div class="brand-badge" aria-hidden="true">EK</div>
         <div>
           <h1 class="brand-title">EmoKart Admin</h1>
-          <p class="brand-subtitle">Cross-Device Web Console</p>
+          <p id="headerLiveSummary" class="brand-subtitle">Full Cross-Device Web Console</p>
         </div>
       </div>
       <div class="topbar-actions">
-        <button id="themeToggleBtn" type="button" class="btn btn-ghost" aria-label="Toggle Day and Night mode">
+        <span id="syncStatusPill" class="sync-pill hidden">Live Sync</span>
+        <button id="themeToggleBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Toggle Day and Night mode">
           Night Mode
         </button>
         <div id="userChip" class="user-chip hidden">
@@ -35,8 +36,8 @@
         <div class="pill-badge">Authorized Admin Access Only</div>
         <h2 id="loginHeading" class="login-title">Sign in to EmoKart Admin</h2>
         <p class="muted">
-          Manage live orders, vendors, delivery partners, platform fees, GST, cancellation abuse flags,
-          and support tickets from any phone, tablet, or computer.
+          Full access to Orders, Vendors, Users, Delivery Partners, Products, Categories, Banners,
+          Coupons, Payment Gateways, Commissions, Payouts, Flagged Users, Support &amp; Settings.
         </p>
 
         <div id="loginStatusBanner" class="banner hidden" role="alert"></div>
@@ -53,60 +54,301 @@
     </main>
 
     <!-- Main Dashboard View -->
-    <div id="dashboardView" class="dashboard-layout hidden">
-      <nav class="tab-nav" aria-label="Admin sections">
+    <div id="dashboardView" class="dashboard-shell hidden">
+      <nav id="tabNav" class="tab-nav" aria-label="Admin sections">
         <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
-        <button type="button" class="tab-btn" data-tab="orders">Live Orders</button>
-        <button type="button" class="tab-btn" data-tab="vendors">Vendors</button>
-        <button type="button" class="tab-btn" data-tab="flagged">Flagged Users</button>
-        <button type="button" class="tab-btn" data-tab="fees">Fees &amp; GST</button>
-        <button type="button" class="tab-btn" data-tab="support">Support</button>
+        <button type="button" class="tab-btn" data-tab="orders">Orders <span class="tab-count" data-count="orders">0</span></button>
+        <button type="button" class="tab-btn" data-tab="vendors">Vendors <span class="tab-count" data-count="vendors">0</span></button>
+        <button type="button" class="tab-btn" data-tab="users">Users &amp; Approvals <span class="tab-count" data-count="users">0</span></button>
+        <button type="button" class="tab-btn" data-tab="partners">Delivery Partners <span class="tab-count" data-count="partners">0</span></button>
+        <button type="button" class="tab-btn" data-tab="products">Product Queue <span class="tab-count" data-count="products">0</span></button>
+        <button type="button" class="tab-btn" data-tab="catalog">Categories &amp; Banners <span class="tab-count" data-count="catalog">0</span></button>
+        <button type="button" class="tab-btn" data-tab="coupons">Coupons &amp; Offers <span class="tab-count" data-count="coupons">0</span></button>
+        <button type="button" class="tab-btn" data-tab="flagged">Flagged Users <span class="tab-count" data-count="flagged">0</span></button>
+        <button type="button" class="tab-btn" data-tab="fees">Fees, GST &amp; UPI</button>
+        <button type="button" class="tab-btn" data-tab="gateways">Payment Gateways <span class="tab-count" data-count="payment_logs">0</span></button>
+        <button type="button" class="tab-btn" data-tab="commissions">Commissions &amp; Payouts</button>
+        <button type="button" class="tab-btn" data-tab="ledger">Withdrawals &amp; Ledger <span class="tab-count" data-count="withdrawals">0</span></button>
+        <button type="button" class="tab-btn" data-tab="support">Support &amp; Settings <span class="tab-count" data-count="tickets">0</span></button>
       </nav>
 
       <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
 
       <main class="content-area">
-        <!-- Overview Tab -->
+        <div id="syncErrorBanner" class="banner hidden" role="alert"></div>
+
+        <!-- 1. Overview Tab -->
         <section id="tab-overview" class="tab-panel active">
           <div class="section-header">
             <h2>Live Operations Overview</h2>
-            <button id="refreshAllBtn" type="button" class="btn btn-outline btn-sm">Refresh</button>
+            <button id="refreshAllBtn" type="button" class="btn btn-outline btn-sm">Re-sync All</button>
           </div>
           <div id="kpiGrid" class="kpi-grid"></div>
-          <div class="card">
-            <h3 class="card-title">Recent Orders</h3>
-            <div id="recentOrdersList" class="stack-list"></div>
+          <div class="two-col-grid">
+            <div class="card">
+              <h3 class="card-title">Pending Approvals &amp; Alerts</h3>
+              <div id="pendingAlertsList" class="stack-list"></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Recent Orders</h3>
+              <div id="recentOrdersList" class="stack-list"></div>
+            </div>
           </div>
         </section>
 
-        <!-- Orders Tab -->
+        <!-- 2. Live Orders Tab -->
         <section id="tab-orders" class="tab-panel hidden">
           <div class="section-header">
             <h2>Live Orders</h2>
-            <select id="orderStatusFilter" class="input select-sm" aria-label="Filter orders by status">
-              <option value="ALL">All Statuses</option>
-              <option value="PLACED">Placed</option>
-              <option value="ACCEPTED">Accepted</option>
-              <option value="PREPARING">Preparing</option>
-              <option value="READY_FOR_PICKUP">Ready for Pickup</option>
-              <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
-              <option value="DELIVERED">Delivered</option>
-              <option value="CANCELLED">Cancelled</option>
-              <option value="REFUNDED">Refunded</option>
-            </select>
+            <div class="filter-bar">
+              <input id="orderSearchInput" type="search" class="input input-sm" placeholder="Search order, shop, customer..." />
+              <select id="orderStatusFilter" class="input select-sm" aria-label="Filter orders by status">
+                <option value="ALL">All Statuses</option>
+                <option value="PAYMENT_PENDING">Payment Pending</option>
+                <option value="PLACED">Placed</option>
+                <option value="ACCEPTED">Accepted</option>
+                <option value="PREPARING">Preparing</option>
+                <option value="READY_FOR_PICKUP">Ready for Pickup</option>
+                <option value="DRIVER_ASSIGNED">Driver Assigned</option>
+                <option value="REACHED_SHOP">Reached Shop</option>
+                <option value="PICKED_UP">Picked Up</option>
+                <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
+                <option value="DELIVERED">Delivered</option>
+                <option value="CANCELLED">Cancelled</option>
+                <option value="REFUNDED">Refunded</option>
+              </select>
+            </div>
           </div>
           <div id="ordersList" class="stack-list"></div>
         </section>
 
-        <!-- Vendors Tab -->
+        <!-- 3. Vendors Directory Tab -->
         <section id="tab-vendors" class="tab-panel hidden">
           <div class="section-header">
-            <h2>Vendors &amp; Store Approvals</h2>
+            <h2>Vendor Directory &amp; Store Approvals</h2>
+            <div class="filter-bar">
+              <input id="vendorSearchInput" type="search" class="input input-sm" placeholder="Search shop, PIN, category..." />
+              <select id="vendorStatusFilter" class="input select-sm" aria-label="Filter vendors">
+                <option value="ALL">All Stores</option>
+                <option value="PENDING">Pending Approval</option>
+                <option value="APPROVED">Approved</option>
+                <option value="SUSPENDED">Suspended</option>
+              </select>
+            </div>
           </div>
           <div id="vendorsList" class="stack-list"></div>
         </section>
 
-        <!-- Flagged Users Tab -->
+        <!-- 4. Users & Approvals Tab -->
+        <section id="tab-users" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>All Users &amp; Role Approvals</h2>
+            <div class="filter-bar">
+              <input id="userSearchInput" type="search" class="input input-sm" placeholder="Search name, username, phone..." />
+              <select id="userRoleFilter" class="input select-sm" aria-label="Filter users by role">
+                <option value="ALL">All Roles</option>
+                <option value="CUSTOMER">Customers</option>
+                <option value="VENDOR">Vendors</option>
+                <option value="PARTNER">Delivery Partners</option>
+                <option value="PENDING">Pending Approval</option>
+              </select>
+            </div>
+          </div>
+          <div id="usersList" class="stack-list"></div>
+        </section>
+
+        <!-- 5. Delivery Partners Tab -->
+        <section id="tab-partners" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Delivery Partners, KYC &amp; Live Presence</h2>
+            <div class="filter-bar">
+              <input id="partnerSearchInput" type="search" class="input input-sm" placeholder="Search partner, phone, PIN..." />
+              <select id="partnerStatusFilter" class="input select-sm" aria-label="Filter delivery partners">
+                <option value="ALL">All Partners</option>
+                <option value="ONLINE">Online Now</option>
+                <option value="PENDING">Pending Approval</option>
+                <option value="KYC_INCOMPLETE">KYC Incomplete</option>
+              </select>
+            </div>
+          </div>
+          <div id="partnersList" class="stack-list"></div>
+        </section>
+
+        <!-- 6. Product Queue & Catalog Tab -->
+        <section id="tab-products" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Product Queue &amp; Menu Approvals</h2>
+            <div class="filter-bar">
+              <input id="productSearchInput" type="search" class="input input-sm" placeholder="Search product, shop, category..." />
+              <select id="productStatusFilter" class="input select-sm" aria-label="Filter products">
+                <option value="ALL">All Products</option>
+                <option value="PENDING">Pending Approval / Review</option>
+                <option value="APPROVED">Approved</option>
+                <option value="UNAVAILABLE">Out of Stock</option>
+              </select>
+            </div>
+          </div>
+          <div id="productsList" class="stack-list"></div>
+        </section>
+
+        <!-- 7. Categories, Sub-Categories & Promo Banners Tab -->
+        <section id="tab-catalog" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Categories, Sub-Categories &amp; Promo Banners</h2>
+          </div>
+
+          <div class="two-col-grid">
+            <form id="addCategoryForm" class="card form-stack">
+              <h3 class="card-title">Add Category</h3>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Code (e.g. FOOD)</span>
+                  <input id="catCode" type="text" class="input" placeholder="FOOD" required />
+                </label>
+                <label class="field">
+                  <span>Display Name</span>
+                  <input id="catName" type="text" class="input" placeholder="Food &amp; Dining" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Icon Name</span>
+                  <input id="catIcon" type="text" class="input" value="restaurant" required />
+                </label>
+                <label class="field">
+                  <span>Sort Order</span>
+                  <input id="catSort" type="number" min="0" max="1000" class="input" value="1" required />
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary">Create Category</button>
+            </form>
+
+            <form id="addSubCategoryForm" class="card form-stack">
+              <h3 class="card-title">Add Sub-Category</h3>
+              <label class="field">
+                <span>Parent Category</span>
+                <select id="subParentCategory" class="input" required></select>
+              </label>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Sub-Category Name</span>
+                  <input id="subName" type="text" class="input" placeholder="Biryani" required />
+                </label>
+                <label class="field">
+                  <span>Sort Order</span>
+                  <input id="subSort" type="number" min="0" max="1000" class="input" value="1" required />
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary">Create Sub-Category</button>
+            </form>
+          </div>
+
+          <div class="card section-spacer">
+            <h3 class="card-title">Categories List</h3>
+            <div id="categoriesList" class="stack-list"></div>
+          </div>
+
+          <div class="card section-spacer">
+            <h3 class="card-title">Sub-Categories List</h3>
+            <div id="subCategoriesList" class="stack-list"></div>
+          </div>
+
+          <div class="two-col-grid section-spacer">
+            <form id="addBannerForm" class="card form-stack">
+              <h3 class="card-title">Add App Promo Banner</h3>
+              <label class="field">
+                <span>Banner Title</span>
+                <input id="bannerTitle" type="text" class="input" placeholder="Flat 30% Off First Order!" required />
+              </label>
+              <label class="field">
+                <span>Subtitle</span>
+                <input id="bannerSubtitle" type="text" class="input" placeholder="Fresh local food &amp; groceries delivered fast" />
+              </label>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Badge Text</span>
+                  <input id="bannerBadge" type="text" class="input" placeholder="LIMITED OFFER" />
+                </label>
+                <label class="field">
+                  <span>Sort Order (1–10)</span>
+                  <input id="bannerSort" type="number" min="1" max="10" class="input" value="1" required />
+                </label>
+              </div>
+              <label class="field">
+                <span>Target Category Code (Optional)</span>
+                <input id="bannerTargetCat" type="text" class="input" placeholder="FOOD" />
+              </label>
+              <button type="submit" class="btn btn-primary">Publish Banner</button>
+            </form>
+
+            <div class="card">
+              <h3 class="card-title">Active &amp; Inactive Banners</h3>
+              <div id="bannersList" class="stack-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. Coupons & Offers Tab -->
+        <section id="tab-coupons" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Coupons &amp; Location-Targeted Offers</h2>
+          </div>
+          <div class="two-col-grid">
+            <form id="addCouponForm" class="card form-stack">
+              <h3 class="card-title">Create New Coupon</h3>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Coupon Code</span>
+                  <input id="cpnCode" type="text" class="input" placeholder="WELCOME50" required />
+                </label>
+                <label class="field">
+                  <span>Discount Type</span>
+                  <select id="cpnType" class="input">
+                    <option value="PERCENTAGE">Percentage (%)</option>
+                    <option value="FLAT">Flat Amount (₹)</option>
+                    <option value="FREE_DELIVERY">Free Delivery</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field">
+                <span>Offer Title</span>
+                <input id="cpnTitle" type="text" class="input" placeholder="Flat ₹50 Off on Orders above ₹199" required />
+              </label>
+              <div class="grid-3">
+                <label class="field">
+                  <span>Discount Value</span>
+                  <input id="cpnValue" type="number" step="0.5" min="0" class="input" value="20" required />
+                </label>
+                <label class="field">
+                  <span>Max Discount (₹)</span>
+                  <input id="cpnMaxDiscount" type="number" step="1" min="0" class="input" value="100" required />
+                </label>
+                <label class="field">
+                  <span>Min Order (₹)</span>
+                  <input id="cpnMinOrder" type="number" step="1" min="0" class="input" value="149" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Target PIN Codes (comma-separated, blank = All)</span>
+                  <input id="cpnPinCodes" type="text" class="input" placeholder="751001, 751002" />
+                </label>
+                <label class="field">
+                  <span>Usage Limit (0 = Unlimited)</span>
+                  <input id="cpnUsageLimit" type="number" min="0" class="input" value="0" required />
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary">Create Coupon</button>
+            </form>
+
+            <div class="card">
+              <h3 class="card-title">Existing Coupons</h3>
+              <div id="couponsList" class="stack-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. Flagged Users Tab -->
         <section id="tab-flagged" class="tab-panel hidden">
           <div class="section-header">
             <h2>Flagged &amp; Blocked Users (Abuse Protection)</h2>
@@ -114,44 +356,67 @@
           <div id="flaggedUsersList" class="stack-list"></div>
         </section>
 
-        <!-- Fees, GST & Cancellation Policy Tab -->
+        <!-- 10. Fees, GST, Delivery, UPI & Cancellation Policy Tab -->
         <section id="tab-fees" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Platform Fee, GST, Delivery, UPI &amp; Cancellation Policy</h2>
+          </div>
           <div class="two-col-grid">
             <form id="deliverySettingsForm" class="card form-stack">
               <h3 class="card-title">Platform Fee, GST &amp; Delivery Settings</h3>
-              <label class="field">
-                <span>Platform Fee (₹)</span>
-                <input id="inputPlatformFee" type="number" step="0.5" min="0" max="1000" class="input" required />
-              </label>
-              <label class="field">
-                <span>Order GST (%)</span>
-                <input id="inputOrderGst" type="number" step="0.5" min="0" max="28" class="input" required />
-              </label>
-              <label class="field">
-                <span>Base Delivery Charge (₹)</span>
-                <input id="inputBaseDelivery" type="number" step="1" min="0" max="10000" class="input" required />
-              </label>
-              <label class="field">
-                <span>Per-Km Delivery Charge (₹)</span>
-                <input id="inputPerKm" type="number" step="0.5" min="0" max="1000" class="input" required />
-              </label>
-              <label class="field">
-                <span>Free Delivery Above (₹)</span>
-                <input id="inputFreeDelivery" type="number" step="1" min="0" max="100000" class="input" required />
-              </label>
-              <label class="field">
-                <span>Global Min Order Amount (₹)</span>
-                <input id="inputGlobalMinOrder" type="number" step="1" min="0" max="100000" class="input" required />
-              </label>
-              <label class="field">
-                <span>Delivery Radius (km)</span>
-                <input id="inputDeliveryRadius" type="number" step="0.5" min="0" max="500" class="input" required />
+              <div class="grid-2">
+                <label class="field">
+                  <span>Platform Fee (₹)</span>
+                  <input id="inputPlatformFee" type="number" step="0.5" min="0" max="1000" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Order GST (%)</span>
+                  <input id="inputOrderGst" type="number" step="0.5" min="0" max="28" class="input" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Base Delivery Charge (₹)</span>
+                  <input id="inputBaseDelivery" type="number" step="1" min="0" max="10000" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Per-Km Delivery Charge (₹)</span>
+                  <input id="inputPerKm" type="number" step="0.5" min="0" max="1000" class="input" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Free Delivery Above (₹)</span>
+                  <input id="inputFreeDelivery" type="number" step="1" min="0" max="100000" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Global Min Order (₹)</span>
+                  <input id="inputGlobalMinOrder" type="number" step="1" min="0" max="100000" class="input" required />
+                </label>
+              </div>
+              <div class="grid-3">
+                <label class="field">
+                  <span>Delivery Radius (km)</span>
+                  <input id="inputDeliveryRadius" type="number" step="0.5" min="0" max="500" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Dispatch Radius (km)</span>
+                  <input id="inputDispatchRadius" type="number" step="0.5" min="1" max="100" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Offer Timeout (s)</span>
+                  <input id="inputOfferTimeout" type="number" step="1" min="10" max="180" class="input" required />
+                </label>
+              </div>
+              <label class="checkbox-field">
+                <input id="inputShopWiseMinOrder" type="checkbox" />
+                <span>Use shop-wise minimum order amounts</span>
               </label>
               <label class="checkbox-field">
                 <input id="inputCodEnabled" type="checkbox" />
                 <span>Enable Cash on Delivery (COD) globally</span>
               </label>
-              <button type="submit" class="btn btn-primary full-width">Save Platform Fee &amp; GST</button>
+              <button type="submit" class="btn btn-primary full-width">Save Platform Fee &amp; Delivery Settings</button>
             </form>
 
             <form id="cancellationPolicyForm" class="card form-stack">
@@ -164,26 +429,30 @@
                 <input id="inputFreeBeforeAccept" type="checkbox" />
                 <span>Free cancellation before vendor accepts</span>
               </label>
-              <label class="field">
-                <span>After Vendor Accepts (%)</span>
-                <input id="inputAfterAcceptPct" type="number" step="1" min="0" max="100" class="input" required />
-              </label>
-              <label class="field">
-                <span>During Preparation (%)</span>
-                <input id="inputAfterPrepPct" type="number" step="1" min="0" max="100" class="input" required />
-              </label>
-              <label class="field">
-                <span>After Ready / Picked Up (%)</span>
-                <input id="inputAfterReadyPct" type="number" step="1" min="0" max="100" class="input" required />
-              </label>
-              <label class="field">
-                <span>Minimum Fee (₹)</span>
-                <input id="inputFlatMinFee" type="number" step="1" min="0" max="500" class="input" required />
-              </label>
-              <label class="field">
-                <span>Maximum Penalty Cap (₹)</span>
-                <input id="inputMaxPenaltyCap" type="number" step="1" min="0" max="5000" class="input" required />
-              </label>
+              <div class="grid-3">
+                <label class="field">
+                  <span>After Accept (%)</span>
+                  <input id="inputAfterAcceptPct" type="number" step="1" min="0" max="100" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Preparing (%)</span>
+                  <input id="inputAfterPrepPct" type="number" step="1" min="0" max="100" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Ready/Picked (%)</span>
+                  <input id="inputAfterReadyPct" type="number" step="1" min="0" max="100" class="input" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Minimum Fee (₹)</span>
+                  <input id="inputFlatMinFee" type="number" step="1" min="0" max="500" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Maximum Cap (₹)</span>
+                  <input id="inputMaxPenaltyCap" type="number" step="1" min="0" max="5000" class="input" required />
+                </label>
+              </div>
               <label class="checkbox-field">
                 <input id="inputNotifyVendor" type="checkbox" />
                 <span>Auto-alert Vendor on suspicious cancel</span>
@@ -195,14 +464,419 @@
               <button type="submit" class="btn btn-primary full-width">Save Cancellation Policy</button>
             </form>
           </div>
+
+          <form id="upiConfigForm" class="card form-stack section-spacer">
+            <h3 class="card-title">Direct UPI Merchant Configuration</h3>
+            <label class="checkbox-field">
+              <input id="inputUpiEnabled" type="checkbox" />
+              <span>Enable Direct UPI Checkout</span>
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>Merchant UPI ID (VPA)</span>
+                <input id="inputMerchantUpiId" type="text" class="input" placeholder="emokart@okaxis" />
+              </label>
+              <label class="field">
+                <span>Merchant Payee Name</span>
+                <input id="inputMerchantPayeeName" type="text" class="input" placeholder="EmoKart Marketplace" required />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Merchant Category Code (MCC)</span>
+                <input id="inputMerchantCode" type="text" class="input" placeholder="5411" />
+              </label>
+              <label class="field">
+                <span>Transaction Note Prefix</span>
+                <input id="inputTxNotePrefix" type="text" class="input" placeholder="EmoKart Order" />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary">Save UPI Settings</button>
+          </form>
         </section>
 
-        <!-- Support Tickets Tab -->
+        <!-- 11. Payment Gateways & Logs Tab -->
+        <section id="tab-gateways" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Payment Gateways (Razorpay / Paytm) &amp; Transaction Logs</h2>
+          </div>
+          <form id="paymentGatewayForm" class="card form-stack">
+            <h3 class="card-title">Public Gateway Configuration</h3>
+            <div class="two-col-grid">
+              <div class="subcard form-stack">
+                <h4 class="subcard-title">Razorpay</h4>
+                <label class="checkbox-field">
+                  <input id="gwRzpEnabled" type="checkbox" />
+                  <span>Enable Razorpay</span>
+                </label>
+                <label class="field">
+                  <span>Environment</span>
+                  <select id="gwRzpMode" class="input">
+                    <option value="SANDBOX">SANDBOX (Test)</option>
+                    <option value="LIVE">LIVE (Production)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Razorpay Key ID</span>
+                  <input id="gwRzpKeyId" type="text" class="input" placeholder="rzp_test_..." />
+                </label>
+              </div>
+              <div class="subcard form-stack">
+                <h4 class="subcard-title">Paytm</h4>
+                <label class="checkbox-field">
+                  <input id="gwPtmEnabled" type="checkbox" />
+                  <span>Enable Paytm</span>
+                </label>
+                <label class="field">
+                  <span>Environment</span>
+                  <select id="gwPtmMode" class="input">
+                    <option value="SANDBOX">SANDBOX (Staging)</option>
+                    <option value="LIVE">LIVE (Production)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Paytm Merchant ID (MID)</span>
+                  <input id="gwPtmMid" type="text" class="input" placeholder="MID..." />
+                </label>
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Website</span>
+                    <input id="gwPtmWebsite" type="text" class="input" value="WEBSTAGING" />
+                  </label>
+                  <label class="field">
+                    <span>Industry Type</span>
+                    <input id="gwPtmIndustry" type="text" class="input" value="Retail" />
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Primary Gateway</span>
+                <select id="gwPrimary" class="input">
+                  <option value="RAZORPAY">RAZORPAY</option>
+                  <option value="PAYTM">PAYTM</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Payment Backend Server URL</span>
+                <input id="gwBackendUrl" type="url" class="input" placeholder="https://your-payment-server.run.app" />
+              </label>
+            </div>
+            <label class="checkbox-field">
+              <input id="gwAllowChoice" type="checkbox" />
+              <span>Allow customers to choose between enabled gateways</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Save Payment Gateway Config</button>
+          </form>
+
+          <div class="card section-spacer">
+            <h3 class="card-title">Payment Gateway Logs</h3>
+            <div id="paymentLogsList" class="stack-list"></div>
+          </div>
+        </section>
+
+        <!-- 12. Commissions & Partner Payout Engine Tab -->
+        <section id="tab-commissions" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Vendor Commissions, Commission Engine &amp; Partner Payouts</h2>
+          </div>
+
+          <div class="two-col-grid">
+            <form id="vendorCommissionForm" class="card form-stack">
+              <h3 class="card-title">Global Vendor Commission Config</h3>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Commission Model</span>
+                  <select id="vcModel" class="input">
+                    <option value="PERCENTAGE">PERCENTAGE</option>
+                    <option value="FLAT">FLAT</option>
+                    <option value="HYBRID">HYBRID</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Calculation Base</span>
+                  <select id="vcBase" class="input">
+                    <option value="SUBTOTAL">SUBTOTAL</option>
+                    <option value="GROSS_ORDER_VALUE">GROSS_ORDER_VALUE</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Default Commission (%)</span>
+                  <input id="vcPercent" type="number" step="0.5" min="0" max="60" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Flat Fee / Order (₹)</span>
+                  <input id="vcFlatFee" type="number" step="1" min="0" max="5000" class="input" required />
+                </label>
+              </div>
+              <div class="grid-3">
+                <label class="field">
+                  <span>Payout Cycle</span>
+                  <select id="vcCycle" class="input">
+                    <option value="DAILY">DAILY</option>
+                    <option value="WEEKLY">WEEKLY</option>
+                    <option value="BI_WEEKLY">BI_WEEKLY</option>
+                    <option value="MANUAL">MANUAL</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Min Payout (₹)</span>
+                  <input id="vcMinPayout" type="number" step="1" min="0" max="100000" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Apply Mode</span>
+                  <select id="vcApplyMode" class="input">
+                    <option value="NEW_ONLY">NEW_ONLY</option>
+                    <option value="ALL_EXISTING">ALL_EXISTING</option>
+                  </select>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary full-width">Save Vendor Commission Config</button>
+            </form>
+
+            <form id="commissionEngineForm" class="card form-stack">
+              <h3 class="card-title">Category Rates, Tax &amp; Rider Limits</h3>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Food Comm (%)</span>
+                  <input id="ceFood" type="number" step="0.5" min="0" max="60" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Bakery Comm (%)</span>
+                  <input id="ceBakery" type="number" step="0.5" min="0" max="60" class="input" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Grocery Comm (%)</span>
+                  <input id="ceGrocery" type="number" step="0.5" min="0" max="60" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Vegetables Comm (%)</span>
+                  <input id="ceVeg" type="number" step="0.5" min="0" max="60" class="input" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="field">
+                  <span>GST on Comm (%)</span>
+                  <input id="ceGst" type="number" step="0.5" min="0" max="40" class="input" required />
+                </label>
+                <label class="field">
+                  <span>TCS (%)</span>
+                  <input id="ceTcs" type="number" step="0.1" min="0" max="20" class="input" required />
+                </label>
+              </div>
+              <div class="grid-3">
+                <label class="field">
+                  <span>Vendor TDS (%)</span>
+                  <input id="ceVendorTds" type="number" step="0.1" min="0" max="20" class="input" required />
+                </label>
+                <label class="field">
+                  <span>Rider TDS (%)</span>
+                  <input id="ceRiderTds" type="number" step="0.1" min="0" max="20" class="input" required />
+                </label>
+                <label class="field">
+                  <span>COD Limit (₹)</span>
+                  <input id="ceCodLimit" type="number" step="50" min="0" max="100000" class="input" required />
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary full-width">Save Commission Engine</button>
+            </form>
+          </div>
+
+          <form id="partnerPayoutForm" class="card form-stack section-spacer">
+            <h3 class="card-title">Delivery Partner Payout &amp; Incentives Config</h3>
+            <div class="grid-3">
+              <label class="field">
+                <span>Base Delivery Pay (₹)</span>
+                <input id="ppBase" type="number" step="1" min="0" class="input" required />
+              </label>
+              <label class="field">
+                <span>Base Distance (km)</span>
+                <input id="ppBaseKm" type="number" step="0.5" min="0" class="input" required />
+              </label>
+              <label class="field">
+                <span>Per-Km Rate (₹)</span>
+                <input id="ppPerKm" type="number" step="0.5" min="0" class="input" required />
+              </label>
+            </div>
+            <div class="grid-3">
+              <label class="field">
+                <span>Daily Target Orders</span>
+                <input id="ppDailyOrders" type="number" step="1" min="1" class="input" required />
+              </label>
+              <label class="field">
+                <span>Daily Target Bonus (₹)</span>
+                <input id="ppDailyBonus" type="number" step="5" min="0" class="input" required />
+              </label>
+              <label class="field">
+                <span>Batch Order Bonus (₹)</span>
+                <input id="ppBatchBonus" type="number" step="1" min="0" class="input" required />
+              </label>
+            </div>
+            <div class="grid-3">
+              <label class="field">
+                <span>Partner Comm Type</span>
+                <select id="ppCommType" class="input">
+                  <option value="PERCENTAGE">PERCENTAGE</option>
+                  <option value="FLAT">FLAT</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Partner Comm Value</span>
+                <input id="ppCommVal" type="number" step="0.5" min="0" class="input" required />
+              </label>
+              <label class="field">
+                <span>Surge Multiplier</span>
+                <input id="ppSurgeMult" type="number" step="0.1" min="1" max="5" class="input" required />
+              </label>
+            </div>
+            <div class="grid-3">
+              <label class="field">
+                <span>Waiting Grace (min)</span>
+                <input id="ppWaitGrace" type="number" step="1" min="0" class="input" required />
+              </label>
+              <label class="field">
+                <span>Waiting Pay / min (₹)</span>
+                <input id="ppWaitRate" type="number" step="0.5" min="0" class="input" required />
+              </label>
+              <label class="field">
+                <span>Tip Pass-Through (%)</span>
+                <input id="ppTipPct" type="number" step="1" min="0" max="100" class="input" required />
+              </label>
+            </div>
+            <div class="checkbox-row">
+              <label class="checkbox-field"><input id="ppIncentivesOn" type="checkbox" /><span>Incentives</span></label>
+              <label class="checkbox-field"><input id="ppPeakOn" type="checkbox" /><span>Peak Bonus</span></label>
+              <label class="checkbox-field"><input id="ppCommOn" type="checkbox" /><span>Partner Comm</span></label>
+              <label class="checkbox-field"><input id="ppSurgeOn" type="checkbox" /><span>Surge</span></label>
+              <label class="checkbox-field"><input id="ppWaitOn" type="checkbox" /><span>Waiting Pay</span></label>
+              <label class="checkbox-field"><input id="ppTipsOn" type="checkbox" /><span>Tip Pass-Through</span></label>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Partner Payout Config</button>
+          </form>
+        </section>
+
+        <!-- 13. Withdrawals, Financial Ledger & Audit Logs Tab -->
+        <section id="tab-ledger" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Payout Withdrawals, Financial Ledger &amp; Audit Trail</h2>
+          </div>
+          <div class="card">
+            <h3 class="card-title">Withdrawal / Payout Requests</h3>
+            <div id="withdrawalsList" class="stack-list"></div>
+          </div>
+          <div class="card section-spacer">
+            <div class="section-header">
+              <h3 class="card-title">Financial Transactions Ledger</h3>
+              <select id="txTypeFilter" class="input select-sm" aria-label="Filter transactions by type">
+                <option value="ALL">All Types</option>
+                <option value="ORDER_PAYMENT">Order Payment</option>
+                <option value="VENDOR_EARNING">Vendor Earning</option>
+                <option value="PARTNER_EARNING">Partner Earning</option>
+                <option value="COMMISSION">Commission</option>
+                <option value="PLATFORM_FEE">Platform Fee</option>
+                <option value="WITHDRAWAL">Withdrawal</option>
+                <option value="REFUND">Refund</option>
+                <option value="CANCELLATION_FEE">Cancellation Fee</option>
+                <option value="COD_COLLECTED">COD Collected</option>
+              </select>
+            </div>
+            <div id="transactionsList" class="stack-list"></div>
+          </div>
+          <div class="card section-spacer">
+            <h3 class="card-title">Admin &amp; Commission Audit Logs</h3>
+            <div id="auditLogsList" class="stack-list"></div>
+          </div>
+        </section>
+
+        <!-- 14. Support Tickets, Customer Filters, Refer & Earn, Maps & Legal Tab -->
         <section id="tab-support" class="tab-panel hidden">
           <div class="section-header">
-            <h2>Support Tickets &amp; Disputes</h2>
+            <h2>Support Tickets, Customer Filters, Refer &amp; Earn, Maps &amp; Legal</h2>
           </div>
-          <div id="supportTicketsList" class="stack-list"></div>
+
+          <div class="card">
+            <h3 class="card-title">Support Tickets &amp; Disputes</h3>
+            <div id="supportTicketsList" class="stack-list"></div>
+          </div>
+
+          <div class="two-col-grid section-spacer">
+            <form id="customerFiltersForm" class="card form-stack">
+              <h3 class="card-title">Customer Discovery Filters</h3>
+              <label class="checkbox-field"><input id="cfBarEnabled" type="checkbox" /><span>Enable Customer Filters Bar</span></label>
+              <label class="checkbox-field"><input id="cfShowSort" type="checkbox" /><span>Show Sort Section</span></label>
+              <label class="checkbox-field"><input id="cfShowDietary" type="checkbox" /><span>Show Veg / Non-Veg Section</span></label>
+              <label class="checkbox-field"><input id="cfShowPrice" type="checkbox" /><span>Show Price Range Slider</span></label>
+              <label class="checkbox-field"><input id="cfShowRating" type="checkbox" /><span>Show Rating Filter</span></label>
+              <label class="checkbox-field"><input id="cfShowOffers" type="checkbox" /><span>Show Offers Only Toggle</span></label>
+              <label class="checkbox-field"><input id="cfShowFast" type="checkbox" /><span>Show Fast Delivery Toggle</span></label>
+              <label class="field">
+                <span>Max Price Slider Cap (₹)</span>
+                <input id="cfMaxPrice" type="number" step="50" min="100" max="50000" class="input" required />
+              </label>
+              <button type="submit" class="btn btn-primary full-width">Save Customer Filters</button>
+            </form>
+
+            <div class="form-stack">
+              <form id="referEarnForm" class="card form-stack">
+                <h3 class="card-title">Refer &amp; Earn Program</h3>
+                <label class="checkbox-field">
+                  <input id="reEnabled" type="checkbox" />
+                  <span>Enable Refer &amp; Earn Rewards</span>
+                </label>
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Referrer Bonus (₹)</span>
+                    <input id="reReferrerBonus" type="number" step="5" min="0" max="10000" class="input" required />
+                  </label>
+                  <label class="field">
+                    <span>New User Bonus (₹)</span>
+                    <input id="reRefereeBonus" type="number" step="5" min="0" max="10000" class="input" required />
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-primary full-width">Save Refer &amp; Earn</button>
+              </form>
+
+              <form id="mapsConfigForm" class="card form-stack">
+                <h3 class="card-title">Google Maps &amp; Default Commission</h3>
+                <label class="field">
+                  <span>Google Maps API Key</span>
+                  <input id="mcApiKey" type="text" class="input" placeholder="AIza..." />
+                </label>
+                <label class="field">
+                  <span>Default Commission (%)</span>
+                  <input id="mcDefaultComm" type="number" step="0.5" min="0" max="60" class="input" required />
+                </label>
+                <button type="submit" class="btn btn-primary full-width">Save Maps Config</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card section-spacer">
+            <h3 class="card-title">Referral History</h3>
+            <div id="referralsList" class="stack-list"></div>
+          </div>
+
+          <form id="legalSettingsForm" class="card form-stack section-spacer">
+            <h3 class="card-title">Legal Rules (Terms, Privacy Policy &amp; Refund Policy)</h3>
+            <label class="field">
+              <span>Terms &amp; Conditions</span>
+              <textarea id="legalTerms" rows="4" class="input textarea"></textarea>
+            </label>
+            <label class="field">
+              <span>Privacy Policy</span>
+              <textarea id="legalPrivacy" rows="4" class="input textarea"></textarea>
+            </label>
+            <label class="field">
+              <span>Refund &amp; Cancellation Rules</span>
+              <textarea id="legalRefund" rows="4" class="input textarea"></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Save Legal Policies</button>
+          </form>
         </section>
       </main>
     </div>
