@@ -84,6 +84,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.CommissionEngineSettings
@@ -94,6 +95,7 @@ import com.example.ui.components.IndianLanguagePickerDialog
 import com.example.ui.components.IndianSosDialog
 import com.example.ui.components.LanguagePickerIconButton
 import com.example.ui.components.NotificationsDialog
+import com.example.ui.components.SuspiciousCancelAlertBanner
 import com.example.ui.components.OrderChatDialog
 import com.example.ui.components.OrderStatusTimeline
 import com.example.ui.components.SosEmergencyPillButton
@@ -228,10 +230,13 @@ fun PartnerPortalScreen(
         }
     }
 
-    LaunchedEffect(liveGpsEnabled, activeDeliveries.isNotEmpty(), liveLocationReady) {
+    val foregroundLifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(foregroundLifecycleOwner, liveGpsEnabled, activeDeliveries.isNotEmpty(), liveLocationReady) {
         if ((liveGpsEnabled || activeDeliveries.isNotEmpty()) && liveLocationReady) {
-            tracker.observeLiveLocationUpdates(6_000L).collect { loc ->
-                vm.applyDetectedLocation(loc)
+            foregroundLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                tracker.observeLiveLocationUpdates(6_000L).collect { loc ->
+                    vm.applyDetectedLocation(loc)
+                }
             }
         }
     }
@@ -350,6 +355,16 @@ fun PartnerPortalScreen(
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when (selectedTab) {
                 0 -> LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val unreadSuspiciousAlerts = notifications.filter { !it.read && it.type == "SUSPICIOUS_CANCEL_ALERT" }
+                    if (unreadSuspiciousAlerts.isNotEmpty()) {
+                        item(key = "partner_suspicious_cancel_alert_banner") {
+                            SuspiciousCancelAlertBanner(
+                                alerts = unreadSuspiciousAlerts,
+                                onAcknowledge = { vm.markNotificationRead(it) },
+                                onOpenAll = { showNotifications = true }
+                            )
+                        }
+                    }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Mandatory Live Device GPS Enforcement Banner

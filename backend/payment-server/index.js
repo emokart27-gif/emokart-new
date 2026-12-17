@@ -15,6 +15,7 @@
  */
 
 const crypto = require("crypto");
+const path = require("path");
 const express = require("express");
 const admin = require("firebase-admin");
 const PaytmChecksum = require("paytmchecksum");
@@ -481,7 +482,33 @@ app.post("/webhooks/paytm", async (req, res) => {
   }
 });
 
+/**
+ * 6. Cross-device Web Admin Portal (/admin)
+ * Serves static web-admin files and public Firebase Web config from environment variables.
+ */
+const webAdminDir = path.resolve(__dirname, "../../web-admin");
+
+app.get("/admin/firebase-config.json", (_req, res) => {
+  const apiKey = (process.env.FIREBASE_WEB_API_KEY || "").trim();
+  const projectId = (process.env.FIREBASE_PROJECT_ID || "gen-lang-client-0185568464").trim();
+  if (!apiKey) {
+    return res.status(503).json({
+      error: "FIREBASE_WEB_API_KEY is not configured on this backend server.",
+    });
+  }
+  return res.json({
+    apiKey,
+    authDomain: `${projectId}.firebaseapp.com`,
+    projectId,
+    storageBucket: `${projectId}.firebasestorage.app`,
+    messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || "302661995102").trim(),
+    appId: (process.env.FIREBASE_WEB_APP_ID || "").trim() || undefined,
+  });
+});
+
+app.use("/admin", express.static(webAdminDir, { index: "index.html" }));
+
 const port = process.env.PORT || 8080;
 app.listen(port, () => {
-  console.log(`EmoKart Payment Server listening on port ${port}`);
+  console.log(`EmoKart Payment & Admin Web Server listening on port ${port}`);
 });

@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.CommissionAuditLog
 import com.example.model.CommissionEngineSettings
+import com.example.model.DeliverySettings
 import com.example.model.Order
 import com.example.model.Vendor
 import com.example.model.VendorCommissionCalculator
@@ -88,7 +89,8 @@ fun AdminVendorCommissionTab(
     vendors: List<Vendor>,
     orders: List<Order>,
     withdrawals: List<WithdrawalRequest>,
-    auditLogs: List<CommissionAuditLog>
+    auditLogs: List<CommissionAuditLog>,
+    deliverySettings: DeliverySettings = DeliverySettings()
 ) {
     val context = LocalContext.current
     var activeSection by remember { mutableStateOf("GLOBAL") } // GLOBAL, VENDORS, PAYOUTS, AUDIT
@@ -151,7 +153,8 @@ fun AdminVendorCommissionTab(
                         vm = vm,
                         config = config,
                         commissionEngine = commissionEngine,
-                        vendorCount = vendors.size
+                        vendorCount = vendors.size,
+                        livePlatformFee = deliverySettings.platformFee
                     )
                 }
             }
@@ -241,7 +244,8 @@ private fun GlobalVendorCommissionCard(
     vm: EmoKartViewModel,
     config: VendorCommissionConfig,
     commissionEngine: CommissionEngineSettings,
-    vendorCount: Int
+    vendorCount: Int,
+    livePlatformFee: Double = 5.0
 ) {
     var model by remember(config) { mutableStateOf(config.commissionModel) }
     var pctText by remember(config) { mutableStateOf(config.defaultCommissionPercent.toString()) }
@@ -260,14 +264,14 @@ private fun GlobalVendorCommissionCard(
         minPayoutThreshold = minThresholdText.toDoubleOrNull() ?: 0.0,
         applyMode = if (applyAllExisting) "ALL_EXISTING" else "NEW_ONLY"
     )
-    val preview = remember(draftConfig, commissionEngine) {
+    val preview = remember(draftConfig, commissionEngine, livePlatformFee) {
         VendorCommissionCalculator.calculate(
             vendor = Vendor(useGlobalCommission = true),
             globalConfig = draftConfig,
             subtotal = 500.0,
             packagingFee = 20.0,
             deliveryFee = 35.0,
-            platformFee = 10.0,
+            platformFee = livePlatformFee,
             engine = commissionEngine
         )
     }

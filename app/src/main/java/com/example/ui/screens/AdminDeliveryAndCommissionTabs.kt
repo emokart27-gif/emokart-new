@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -63,6 +64,319 @@ import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
 import com.example.viewmodel.EmoKartViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdminPlatformFeeSetupCard(
+    vm: EmoKartViewModel,
+    settings: DeliverySettings
+) {
+    val isFeeActive = settings.platformFee > 0.0
+    var lastPositiveFee by remember {
+        mutableStateOf(if (settings.platformFee > 0.0) settings.platformFee else 5.0)
+    }
+    var feeInput by remember(settings.platformFee) {
+        mutableStateOf(
+            if (settings.platformFee % 1.0 == 0.0) settings.platformFee.toInt().toString()
+            else String.format(java.util.Locale.US, "%.2f", settings.platformFee)
+        )
+    }
+    if (settings.platformFee > 0.0) {
+        lastPositiveFee = settings.platformFee
+    }
+
+    val parsedInput = feeInput.toDoubleOrNull()
+    val isValidInput = parsedInput != null && parsedInput in 0.0..1000.0
+    val presets = listOf(0.0, 5.0, 10.0, 15.0, 20.0, 25.0)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (isFeeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("admin_platform_fee_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Rounded.AccountBalance,
+                        contentDescription = null,
+                        tint = if (isFeeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column {
+                        Text(
+                            "Platform Fee Setup",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Applied live to every customer order at checkout (₹0 – ₹1,000)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = isFeeActive,
+                    onCheckedChange = { enabled ->
+                        val nextFee = if (enabled) lastPositiveFee.coerceAtLeast(1.0) else 0.0
+                        feeInput = if (nextFee % 1.0 == 0.0) nextFee.toInt().toString()
+                        else String.format(java.util.Locale.US, "%.2f", nextFee)
+                        vm.adminSetPlatformFee(nextFee)
+                    },
+                    modifier = Modifier.testTag("admin_platform_fee_switch")
+                )
+            }
+
+            Surface(
+                color = if (isFeeActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isFeeActive) {
+                        "Active Platform Fee: ${FormatUtils.inr(settings.platformFee)} per order"
+                    } else {
+                        "Platform Fee: OFF (₹0.00 — Waived at checkout)"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isFeeActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            Text(
+                "Quick Presets",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    val isSelected = parsedInput != null && kotlin.math.abs(parsedInput - preset) < 0.01
+                    val label = if (preset == 0.0) "₹0 (Free)" else "₹${preset.toInt()}"
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            feeInput = preset.toInt().toString()
+                            if (preset > 0.0) lastPositiveFee = preset
+                        },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("admin_platform_fee_preset_${preset.toInt()}")
+                    )
+                }
+            }
+
+            DecimalField(
+                value = feeInput,
+                onValueChange = { feeInput = it },
+                label = "Custom Platform Fee (₹)",
+                testTag = "admin_platform_fee_input"
+            )
+
+            if (!isValidInput) {
+                Text(
+                    "Enter a valid amount between ₹0 and ₹1,000.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Button(
+                onClick = {
+                    val valueToSave = parsedInput ?: return@Button
+                    if (valueToSave > 0.0) lastPositiveFee = valueToSave
+                    vm.adminSetPlatformFee(valueToSave)
+                },
+                enabled = isValidInput,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_save_platform_fee_button")
+            ) {
+                Text(
+                    if (parsedInput != null && parsedInput == 0.0) "Save Platform Fee (Waive ₹0)"
+                    else if (parsedInput != null) "Save Platform Fee (${FormatUtils.inr(parsedInput)})"
+                    else "Save Platform Fee"
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdminOrderGstSetupCard(
+    vm: EmoKartViewModel,
+    settings: DeliverySettings
+) {
+    val isGstActive = settings.orderGstPercent > 0.0
+    var lastPositiveGst by remember {
+        mutableStateOf(if (settings.orderGstPercent > 0.0) settings.orderGstPercent else 5.0)
+    }
+    var gstInput by remember(settings.orderGstPercent) {
+        mutableStateOf(
+            if (settings.orderGstPercent % 1.0 == 0.0) settings.orderGstPercent.toInt().toString()
+            else String.format(java.util.Locale.US, "%.2f", settings.orderGstPercent)
+        )
+    }
+    if (settings.orderGstPercent > 0.0) {
+        lastPositiveGst = settings.orderGstPercent
+    }
+
+    val parsedInput = gstInput.toDoubleOrNull()
+    val isValidInput = parsedInput != null && parsedInput in 0.0..28.0
+    val presets = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
+
+    fun formatPercent(value: Double): String =
+        if (value % 1.0 == 0.0) value.toInt().toString()
+        else String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (isGstActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("admin_order_gst_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ReceiptLong,
+                        contentDescription = "Order GST Setup",
+                        tint = if (isGstActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column {
+                        Text(
+                            "Order GST Setup",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Shown to customers at checkout & printed on downloadable PDF bills (0% – 28%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = isGstActive,
+                    onCheckedChange = { enabled ->
+                        val nextGst = if (enabled) lastPositiveGst.coerceAtLeast(1.0) else 0.0
+                        gstInput = formatPercent(nextGst)
+                        vm.adminSetOrderGstPercent(nextGst)
+                    },
+                    modifier = Modifier.testTag("admin_order_gst_switch")
+                )
+            }
+
+            Surface(
+                color = if (isGstActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val activePctStr = formatPercent(settings.orderGstPercent)
+                val halfPctStr = formatPercent(settings.orderGstPercent / 2.0)
+                Text(
+                    text = if (isGstActive) {
+                        "Active Order GST: $activePctStr% (CGST $halfPctStr% + SGST $halfPctStr%) on items & packaging"
+                    } else {
+                        "Order GST: OFF (0% — No GST charged at checkout)"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isGstActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            Text(
+                "Quick Indian GST Slabs",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    val isSelected = parsedInput != null && kotlin.math.abs(parsedInput - preset) < 0.01
+                    val label = if (preset == 0.0) "0% (Off)" else "${preset.toInt()}%"
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            gstInput = preset.toInt().toString()
+                            if (preset > 0.0) lastPositiveGst = preset
+                        },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("admin_order_gst_preset_${preset.toInt()}")
+                    )
+                }
+            }
+
+            DecimalField(
+                value = gstInput,
+                onValueChange = { gstInput = it },
+                label = "Custom Order GST (%)",
+                testTag = "admin_order_gst_input"
+            )
+
+            if (!isValidInput) {
+                Text(
+                    "Enter a valid GST percentage between 0% and 28%.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Button(
+                onClick = {
+                    val valueToSave = parsedInput ?: return@Button
+                    if (valueToSave > 0.0) lastPositiveGst = valueToSave
+                    vm.adminSetOrderGstPercent(valueToSave)
+                },
+                enabled = isValidInput,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_save_order_gst_button")
+            ) {
+                Text(
+                    if (parsedInput != null && parsedInput == 0.0) "Save Order GST (Disable 0%)"
+                    else if (parsedInput != null) "Save Order GST (${formatPercent(parsedInput)}%)"
+                    else "Save Order GST"
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun AdminDeliverySettingsTab(
     vm: EmoKartViewModel,
@@ -75,7 +389,6 @@ fun AdminDeliverySettingsTab(
     var baseDeliveryCharge by remember(settings) { mutableStateOf(settings.baseDeliveryCharge.toString()) }
     var perKmCharge by remember(settings) { mutableStateOf(settings.perKmCharge.toString()) }
     var deliveryRadiusKm by remember(settings) { mutableStateOf(settings.deliveryRadiusKm.toString()) }
-    var platformFee by remember(settings) { mutableStateOf(settings.platformFee.toString()) }
     var partnerDispatchRadiusKm by remember(settings) { mutableStateOf(settings.partnerDispatchRadiusKm.toString()) }
     var offerTimeoutSec by remember(settings) { mutableStateOf(settings.offerTimeoutSeconds.toString()) }
     var codEnabled by remember(settings) { mutableStateOf(settings.codEnabled) }
@@ -89,7 +402,8 @@ fun AdminDeliverySettingsTab(
     val parsedBase = baseDeliveryCharge.toDoubleOrNull() ?: settings.baseDeliveryCharge
     val parsedPerKm = perKmCharge.toDoubleOrNull() ?: settings.perKmCharge
     val parsedFree = freeDeliveryAmt.toDoubleOrNull() ?: settings.freeDeliveryAmount
-    val parsedPlatformFee = platformFee.toDoubleOrNull() ?: settings.platformFee
+    val parsedPlatformFee = settings.platformFee
+    val parsedOrderGstPercent = settings.orderGstPercent
     val parsedMin = globalMinOrder.toDoubleOrNull() ?: settings.globalMinOrderAmount
     val parsedRadius = deliveryRadiusKm.toDoubleOrNull() ?: settings.deliveryRadiusKm
 
@@ -99,11 +413,19 @@ fun AdminDeliverySettingsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            AdminPlatformFeeSetupCard(vm = vm, settings = settings)
+        }
+
+        item {
+            AdminOrderGstSetupCard(vm = vm, settings = settings)
+        }
+
+        item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(
                     width = 1.5.dp,
-                    color = if (codEnabled) ZomatoEmerald else MaterialTheme.colorScheme.error
+                    color = if (codEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                 )
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -120,7 +442,7 @@ fun AdminDeliverySettingsTab(
                             Icon(
                                 Icons.Rounded.Payments,
                                 contentDescription = null,
-                                tint = if (codEnabled) ZomatoEmerald else MaterialTheme.colorScheme.error
+                                tint = if (codEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                             )
                             Column {
                                 Text(
@@ -147,7 +469,7 @@ fun AdminDeliverySettingsTab(
                         )
                     }
                     Surface(
-                        color = if (codEnabled) ZomatoEmerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.errorContainer,
+                        color = if (codEnabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -156,7 +478,7 @@ fun AdminDeliverySettingsTab(
                             else "COD Status: DISABLED — Only UPI & Online payments allowed",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (codEnabled) ZomatoEmerald else MaterialTheme.colorScheme.onErrorContainer,
+                            color = if (codEnabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
@@ -176,7 +498,7 @@ fun AdminDeliverySettingsTab(
                     }
 
                     Surface(
-                        color = if (enableShopWiseMinOrder) ZomatoEmerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (enableShopWiseMinOrder) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -237,22 +559,12 @@ fun AdminDeliverySettingsTab(
                             testTag = "admin_per_km_input"
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DecimalField(
-                            value = deliveryRadiusKm,
-                            onValueChange = { deliveryRadiusKm = it },
-                            label = "Delivery Radius (KM)",
-                            modifier = Modifier.weight(1f),
-                            testTag = "admin_delivery_radius_input"
-                        )
-                        DecimalField(
-                            value = platformFee,
-                            onValueChange = { platformFee = it },
-                            label = "Platform Fee (₹)",
-                            modifier = Modifier.weight(1f),
-                            testTag = "admin_platform_fee_input"
-                        )
-                    }
+                    DecimalField(
+                        value = deliveryRadiusKm,
+                        onValueChange = { deliveryRadiusKm = it },
+                        label = "Delivery Radius (KM)",
+                        testTag = "admin_delivery_radius_input"
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DecimalField(
@@ -282,7 +594,8 @@ fun AdminDeliverySettingsTab(
                                     baseDeliveryCharge = baseDeliveryCharge.toDoubleOrNull() ?: settings.baseDeliveryCharge,
                                     perKmCharge = perKmCharge.toDoubleOrNull() ?: settings.perKmCharge,
                                     deliveryRadiusKm = deliveryRadiusKm.toDoubleOrNull() ?: settings.deliveryRadiusKm,
-                                    platformFee = platformFee.toDoubleOrNull() ?: settings.platformFee,
+                                    platformFee = settings.platformFee,
+                                    orderGstPercent = settings.orderGstPercent,
                                     partnerDispatchRadiusKm = partnerDispatchRadiusKm.toDoubleOrNull() ?: settings.partnerDispatchRadiusKm,
                                     offerTimeoutSeconds = (offerTimeoutSec.toIntOrNull() ?: settings.offerTimeoutSeconds).coerceIn(10, 180),
                                     codEnabled = codEnabled
@@ -368,28 +681,50 @@ fun AdminDeliverySettingsTab(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Live Checkout Fee Preview (3.5 km order)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Live Checkout Fee Preview (3.5 km order)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                     val sampleFee = parsedBase + 3.5 * parsedPerKm
+                    Text(
+                        "• Platform Fee: ${if (parsedPlatformFee > 0.0) FormatUtils.inr(parsedPlatformFee) else "₹0.00 (Waived)"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        "• Order GST: ${if (parsedOrderGstPercent > 0.0) "${if (parsedOrderGstPercent % 1.0 == 0.0) parsedOrderGstPercent.toInt() else parsedOrderGstPercent}% (₹${"%.2f".format(300.0 * parsedOrderGstPercent / 100.0)} on ₹300 order)" else "0% (OFF)"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                     Text(
                         "• Cash on Delivery (COD): ${if (codEnabled) "ON (Available)" else "OFF (Disabled)"}",
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
                         "• Min Order Rule: ${if (enableShopWiseMinOrder) "Per-Shop Dynamic" else "Global ${FormatUtils.inr(parsedMin)}"}",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
                         "• Below ${FormatUtils.inr(parsedFree)}: Delivery ${FormatUtils.inr(sampleFee)} + Platform ${FormatUtils.inr(parsedPlatformFee)}",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
                         "• At/Above ${FormatUtils.inr(parsedFree)}: Delivery ₹0.00 (FREE) + Platform ${FormatUtils.inr(parsedPlatformFee)}",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
                         "• Max Service Radius: ${"%.1f".format(parsedRadius)} km",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
             }
@@ -404,7 +739,8 @@ fun AdminCommissionEngineTab(
     settings: CommissionEngineSettings,
     vendors: List<Vendor>,
     accounts: List<Account>,
-    orders: List<Order>
+    orders: List<Order>,
+    deliverySettings: DeliverySettings = DeliverySettings()
 ) {
     val partners = remember(accounts) { accounts.filter { it.role == "PARTNER" } }
     val deliveredOrders = remember(orders) { orders.filter { it.status == "DELIVERED" } }
@@ -484,6 +820,14 @@ fun AdminCommissionEngineTab(
         }
 
         if (sectionFilter == "ENGINE") {
+            item {
+                AdminPlatformFeeSetupCard(vm = vm, settings = deliverySettings)
+            }
+
+            item {
+                AdminOrderGstSetupCard(vm = vm, settings = deliverySettings)
+            }
+
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

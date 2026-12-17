@@ -99,6 +99,14 @@
         "adminUsername": { "type": "string" },
         "passwordHash": { "type": "string" },
         "passwordSalt": { "type": "string" },
+        "freeBeforeVendorAccept": { "type": "boolean" },
+        "afterAcceptPercent": { "type": "number" },
+        "afterPreparingPercent": { "type": "number" },
+        "afterReadyOrPickedUpPercent": { "type": "number" },
+        "flatMinimumFee": { "type": "number" },
+        "maxPenaltyCap": { "type": "number" },
+        "notifyVendorOnSuspiciousCancel": { "type": "boolean" },
+        "notifyRiderOnSuspiciousCancel": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedAt"]
@@ -148,10 +156,36 @@
         "totalDeliveries": { "type": "integer" },
         "acceptanceRate": { "type": "number" },
         "onTimeRate": { "type": "number" },
+        "cancellationCount24h": { "type": "integer" },
+        "lastCancellationAt": { "type": "string", "format": "date-time" },
+        "blockedUntil": { "type": "string", "format": "date-time" },
+        "codDisabled": { "type": "boolean" },
+        "isFlagged": { "type": "boolean" },
+        "pendingCancellationFee": { "type": "number" },
+        "lastFeeSettledOrderId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authUid", "username", "fullName", "phone", "passwordHash", "passwordSalt", "role", "pinCode", "approved", "blocked", "acceptedLegal", "walletBalance", "referralCode", "createdAt", "updatedAt"]
+    },
+    "CancellationLog": {
+      "title": "CancellationLog",
+      "description": "Immutable server-timestamped customer order cancellation event logged under accounts/{accountId}/cancellationLogs.",
+      "type": "object",
+      "properties": {
+        "accountId": { "type": "string" },
+        "userAuthUid": { "type": "string" },
+        "orderId": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "orderTotal": { "type": "number" },
+        "orderStatusAtCancel": { "type": "string" },
+        "reason": { "type": "string" },
+        "cancellationFeeAmount": { "type": "number" },
+        "suspiciousAlertSent": { "type": "boolean" },
+        "orderCreatedAt": { "type": "string", "format": "date-time" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountId", "userAuthUid", "orderId", "orderStatusAtCancel", "reason", "timestamp"]
     },
     "Vendor": {
       "title": "Vendor",
@@ -375,6 +409,8 @@
         "acceptedAtMillis": { "type": "integer" },
         "readyAtMillis": { "type": "integer" },
         "refundReason": { "type": "string" },
+        "cancellationFeeAmount": { "type": "number" },
+        "previousCancellationFeeDue": { "type": "number" },
         "status": { "type": "string", "enum": ["PLACED", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP", "DRIVER_ASSIGNED", "REACHED_SHOP", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED", "REFUNDED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -646,6 +682,7 @@
     "/admin_gateway_secrets/{docId}": { "schema": { "$ref": "#/entities/PaymentGatewaySecretVault" }, "description": "Admin-only encrypted Razorpay & Paytm secret credentials vault" },
     "/payment_logs/{logId}": { "schema": { "$ref": "#/entities/PaymentTransactionLog" }, "description": "Multi-gateway payment transaction, webhook, and refund logs" },
     "/accounts/{accountId}": { "schema": { "$ref": "#/entities/Account" }, "description": "Registered user accounts" },
+    "/accounts/{accountId}/cancellationLogs/{logId}": { "schema": { "$ref": "#/entities/CancellationLog" }, "description": "Immutable server-timestamped customer order cancellation logs for abuse detection" },
     "/partner_presence/{accountId}": { "schema": { "$ref": "#/entities/PartnerPresence" }, "description": "Online delivery partner presence index" },
     "/vendors/{vendorId}": { "schema": { "$ref": "#/entities/Vendor" }, "description": "Vendor storefronts" },
     "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Vendor products" },

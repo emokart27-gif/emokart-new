@@ -116,6 +116,8 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
     val commissionAuditLogs by vm.adminCommissionAuditLogs.collectAsStateWithLifecycle()
     val adminAuditLogs by vm.adminAuditLogs.collectAsStateWithLifecycle()
     val customerFilterConfig by vm.customerFilterConfig.collectAsStateWithLifecycle()
+    val cancellationFeePolicy by vm.cancellationFeePolicy.collectAsStateWithLifecycle()
+    val selectedFlaggedAccountLogs by vm.selectedFlaggedAccountCancellationLogs.collectAsStateWithLifecycle()
     val notifications by vm.myNotifications.collectAsStateWithLifecycle()
     val activeChatMessages by vm.activeChatMessages.collectAsStateWithLifecycle()
     val activeSessionUid by vm.activeSessionUid.collectAsStateWithLifecycle()
@@ -127,13 +129,17 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
     var showNotifications by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     val unreadCount = remember(notifications) { notifications.count { !it.read } }
+    val flaggedUsersCount = remember(accounts) { accounts.count { it.isFlaggedOrBlocked() } }
 
     if (selectedTab != 0) BackHandler { selectedTab = 0 }
 
+    val flaggedTabLabel = if (flaggedUsersCount > 0) "Flagged Users ($flaggedUsersCount)" else "Flagged Users"
     val tabs = listOf(
         "Vendor Directory",
-        "Coupons & Offers",
+        "Fees, GST & Delivery",
         "Payment Gateways",
+        "Coupons & Offers",
+        flaggedTabLabel,
         "Users & Approvals",
         "Vendor Commissions",
         "Categories",
@@ -142,7 +148,6 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
         "Partner Payouts",
         "Catalog & Banners",
         "Product Queue",
-        "Delivery & UPI",
         "Commission Engine",
         "Commissions",
         "Payouts & Ledger",
@@ -226,11 +231,7 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                     globalCommissionConfig = vendorCommissionConfig,
                     auditLogs = adminAuditLogs
                 )
-                1 -> AdminCouponsAndOffersTab(
-                    vm = vm,
-                    coupons = adminCoupons,
-                    categories = adminCategories
-                )
+                1 -> AdminDeliverySettingsTab(vm = vm, settings = deliverySettings, upiConfig = upiConfig)
                 2 -> AdminPaymentGatewaysTab(
                     vm = vm,
                     publicConfig = paymentGatewayConfig,
@@ -238,46 +239,58 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                     vaultSecretMask = paymentVaultSecretMask,
                     paymentLogs = paymentLogs
                 )
-                3 -> AdminUsersAndApprovalsTab(
+                3 -> AdminCouponsAndOffersTab(
+                    vm = vm,
+                    coupons = adminCoupons,
+                    categories = adminCategories
+                )
+                4 -> AdminFlaggedUsersTab(
+                    vm = vm,
+                    accounts = accounts,
+                    selectedAccountLogs = selectedFlaggedAccountLogs,
+                    cancellationPolicy = cancellationFeePolicy
+                )
+                5 -> AdminUsersAndApprovalsTab(
                     vm = vm,
                     accounts = accounts,
                     vendors = vendors,
                     dynamicCategories = adminCategories,
                     googleMapsApiKey = mapsConfig.googleMapsApiKey
                 )
-                4 -> AdminVendorCommissionTab(
+                6 -> AdminVendorCommissionTab(
                     vm = vm,
                     config = vendorCommissionConfig,
                     commissionEngine = commissionEngine,
                     vendors = vendors,
                     orders = orders,
                     withdrawals = withdrawals,
-                    auditLogs = commissionAuditLogs
+                    auditLogs = commissionAuditLogs,
+                    deliverySettings = deliverySettings
                 )
-                5 -> AdminCategoriesManagementTab(
+                7 -> AdminCategoriesManagementTab(
                     vm = vm,
                     categories = adminCategories,
                     subCategories = adminSubCategories,
                     products = products
                 )
-                6 -> AdminCustomerFiltersTab(
+                8 -> AdminCustomerFiltersTab(
                     vm = vm,
                     config = customerFilterConfig,
                     categories = adminCategories
                 )
-                7 -> AdminDeliveryPartnersTab(
+                9 -> AdminDeliveryPartnersTab(
                     vm = vm,
                     accounts = accounts,
                     orders = orders,
                     codLimitAmount = commissionEngine.codLimitAmount
                 )
-                8 -> AdminPartnerPayoutTab(
+                10 -> AdminPartnerPayoutTab(
                     vm = vm,
                     settings = partnerPayoutSettings,
                     commissionEngine = commissionEngine,
                     orders = orders
                 )
-                9 -> AdminCatalogAndBannersTab(
+                11 -> AdminCatalogAndBannersTab(
                     vm = vm,
                     vendors = vendors,
                     products = products,
@@ -285,18 +298,18 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                     subCategories = adminSubCategories,
                     banners = adminBanners
                 )
-                10 -> AdminProductsTab(vm = vm, vendors = vendors, products = products)
-                11 -> AdminDeliverySettingsTab(vm = vm, settings = deliverySettings, upiConfig = upiConfig)
-                12 -> AdminCommissionEngineTab(
+                12 -> AdminProductsTab(vm = vm, vendors = vendors, products = products)
+                13 -> AdminCommissionEngineTab(
                     vm = vm,
                     settings = commissionEngine,
                     vendors = vendors,
                     accounts = accounts,
-                    orders = orders
+                    orders = orders,
+                    deliverySettings = deliverySettings
                 )
-                13 -> AdminCommissionsTab(vm = vm, vendors = vendors, accounts = accounts)
-                14 -> AdminPayoutsAndLedgerTab(vm = vm, withdrawals = withdrawals, transactions = transactions)
-                15 -> AdminOrdersAndSupportTab(
+                14 -> AdminCommissionsTab(vm = vm, vendors = vendors, accounts = accounts)
+                15 -> AdminPayoutsAndLedgerTab(vm = vm, withdrawals = withdrawals, transactions = transactions)
+                16 -> AdminOrdersAndSupportTab(
                     vm = vm,
                     orders = orders,
                     tickets = tickets,
@@ -305,9 +318,9 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                         vm.openOrderChat(ord.id)
                     }
                 )
-                16 -> AdminReferEarnTab(vm = vm, settings = referSettings, referrals = referrals)
-                17 -> AdminMapsAndSecurityTab(vm = vm, mapsConfig = mapsConfig)
-                18 -> AdminLegalPoliciesTab(vm = vm, legal = legalSettings)
+                17 -> AdminReferEarnTab(vm = vm, settings = referSettings, referrals = referrals)
+                18 -> AdminMapsAndSecurityTab(vm = vm, mapsConfig = mapsConfig)
+                19 -> AdminLegalPoliciesTab(vm = vm, legal = legalSettings)
             }
         }
     }

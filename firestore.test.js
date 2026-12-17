@@ -2274,6 +2274,470 @@ test("Multi-gateway payment config, Admin-only encrypted vault, immutable paymen
   );
 });
 
+test("Order-and-cancel abuse protection: immutable cancellationLogs, tamper-proof monotonic escalation, server-clock order & COD blocking, and Admin controls", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const otherCustDb = testEnv.authenticatedContext("other_cust_888").firestore();
+  const now = pastDate();
+
+  const makeOrderPayload = (overrides = {}) => ({
+    customerAuthUid: CUSTOMER_UID,
+    customerAccountId: "acc_abuse_1",
+    customerName: "Rohan Mehta",
+    customerPhone: "9811112222",
+    deliveryAddress: "14 Horniman Circle, Fort",
+    pinCode: "400001",
+    customerLat: 18.932,
+    customerLng: 72.834,
+    vendorId: "v_1",
+    vendorOwnerAuthUid: VENDOR_UID,
+    vendorName: "Spice Garden",
+    vendorLat: 18.938,
+    vendorLng: 72.835,
+    partnerAuthUid: "",
+    partnerAccountId: "",
+    partnerName: "",
+    partnerLat: 18.938,
+    partnerLng: 72.835,
+    items: [{ productId: "p_1", name: "Paneer Biryani", qty: 1, price: 249.0 }],
+    subtotal: 249.0,
+    deliveryFee: 25.0,
+    tipAmount: 0.0,
+    discountAmount: 0.0,
+    totalAmount: 274.0,
+    commissionPercent: 15.0,
+    commissionAmount: 37.35,
+    vendorNetAmount: 211.65,
+    partnerPayoutAmount: 35.0,
+    paymentMethod: "COD",
+    status: "PLACED",
+    createdAt: pastDate(1500),
+    updatedAt: pastDate(1500),
+    ...overrides,
+  });
+
+  // 1. Customer registers clean account (tampered initial anti-abuse fields rejected)
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_bad").set({
+      authUid: CUSTOMER_UID,
+      username: "rohan_bad",
+      fullName: "Rohan Mehta",
+      phone: "9811112222",
+      passwordHash: "a".repeat(64),
+      passwordSalt: "salt12345",
+      role: "CUSTOMER",
+      pinCode: "400001",
+      approved: true,
+      blocked: false,
+      acceptedLegal: true,
+      walletBalance: 0,
+      referralCode: "EMOABU0",
+      cancellationCount24h: 2,
+      codDisabled: false,
+      isFlagged: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_abuse_1").set({
+      authUid: CUSTOMER_UID,
+      username: "rohan_m",
+      fullName: "Rohan Mehta",
+      phone: "9811112222",
+      passwordHash: "a".repeat(64),
+      passwordSalt: "salt12345",
+      role: "CUSTOMER",
+      pinCode: "400001",
+      approved: true,
+      blocked: false,
+      acceptedLegal: true,
+      walletBalance: 0,
+      referralCode: "EMOABU1",
+      cancellationCount24h: 0,
+      codDisabled: false,
+      isFlagged: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 2. Customer places an order, cancels it, and records an immutable cancellationLog
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_abuse_1").set(makeOrderPayload())
+  );
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_abuse_1").update({
+      status: "CANCELLED",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_abuse_1").collection("cancellationLogs").doc("clg_1").set({
+      accountId: "acc_abuse_1",
+      userAuthUid: CUSTOMER_UID,
+      orderId: "ord_abuse_1",
+      vendorName: "Spice Garden",
+      orderTotal: 274.0,
+      orderStatusAtCancel: "pending",
+      reason: "Changed my mind",
+      orderCreatedAt: pastDate(1500),
+      timestamp: pastDate(900),
+    })
+  );
+
+  // Cancellation logs are strictly immutable (no update/delete even by owner or admin)
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").collection("cancellationLogs").doc("clg_1").update({
+      reason: "Erased evidence",
+    })
+  );
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").collection("cancellationLogs").doc("clg_1").delete()
+  );
+  await assertFails(
+    otherCustDb.collection("accounts").doc("acc_abuse_1").collection("cancellationLogs").doc("clg_1").get()
+  );
+
+  // 3. Monotonic anti-abuse escalation succeeds (setting 24h blockedUntil + isFlagged + codDisabled)
+  const block24hFromNow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_abuse_1").update({
+      cancellationCount24h: 3,
+      lastCancellationAt: pastDate(800),
+      blockedUntil: block24hFromNow,
+      codDisabled: true,
+      isFlagged: true,
+      updatedAt: pastDate(800),
+    })
+  );
+
+  // 4. Customer CANNOT tamper with blockedUntil, codDisabled, isFlagged, or cancellationCount24h
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").update({
+      blockedUntil: null,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").update({
+      codDisabled: false,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").update({
+      isFlagged: false,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").update({
+      cancellationCount24h: 0,
+      lastCancellationAt: pastDate(500),
+      updatedAt: pastDate(500),
+    })
+  );
+  // Shortening blockedUntil to 1 minute from now fails
+  await assertFails(
+    custDb.collection("accounts").doc("acc_abuse_1").update({
+      cancellationCount24h: 3,
+      lastCancellationAt: pastDate(450),
+      blockedUntil: new Date(Date.now() + 60 * 1000),
+      codDisabled: true,
+      isFlagged: true,
+      updatedAt: pastDate(450),
+    })
+  );
+
+  // 5. Server-clock order enforcement: while blockedUntil is in the future, ALL orders fail (even UPI)
+  await assertFails(
+    custDb.collection("orders").doc("ord_blocked_cod").set(makeOrderPayload({ paymentMethod: "COD" }))
+  );
+  await assertFails(
+    custDb.collection("orders").doc("ord_blocked_upi").set(makeOrderPayload({ paymentMethod: "UPI" }))
+  );
+
+  // 6. Admin resets warnings / unblocks cooldown while keeping codDisabled = true
+  await assertSucceeds(
+    adminDb.collection("accounts").doc("acc_abuse_1").update({
+      cancellationCount24h: 0,
+      blockedUntil: null,
+      isFlagged: false,
+      blocked: false,
+      updatedAt: pastDate(300),
+    })
+  );
+
+  // With cooldown cleared but codDisabled == true, COD still FAILS while UPI SUCCEEDS
+  await assertFails(
+    custDb.collection("orders").doc("ord_cod_denied").set(makeOrderPayload({ paymentMethod: "COD" }))
+  );
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_upi_allowed").set(makeOrderPayload({ paymentMethod: "UPI" }))
+  );
+
+  // 7. Admin re-enables COD -> COD order now SUCCEEDS
+  await assertSucceeds(
+    adminDb.collection("accounts").doc("acc_abuse_1").update({
+      codDisabled: false,
+      updatedAt: pastDate(200),
+    })
+  );
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_cod_restored").set(makeOrderPayload({ paymentMethod: "COD" }))
+  );
+
+  // 8. Admin reads cancellationLogs and permanently suspends user -> orders blocked again
+  await assertSucceeds(
+    adminDb.collection("accounts").doc("acc_abuse_1").collection("cancellationLogs").get()
+  );
+  await assertSucceeds(
+    adminDb.collection("accounts").doc("acc_abuse_1").update({
+      blocked: true,
+      isFlagged: true,
+      codDisabled: true,
+      updatedAt: pastDate(100),
+    })
+  );
+  await assertFails(
+    custDb.collection("orders").doc("ord_suspended_fail").set(makeOrderPayload({ paymentMethod: "UPI" }))
+  );
+});
+
+test("Stage-based cancellation policy, tamper-proof pendingCancellationFee settlement, and suspicious partner alerts", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastDate();
+
+  // 1. Only Admin can write app_settings/cancellation_policy; public can read it
+  await assertFails(
+    custDb.collection("app_settings").doc("cancellation_policy").set({
+      enabled: true,
+      freeBeforeVendorAccept: true,
+      afterAcceptPercent: 10.0,
+      afterPreparingPercent: 50.0,
+      afterReadyOrPickedUpPercent: 100.0,
+      flatMinimumFee: 20.0,
+      maxPenaltyCap: 250.0,
+      notifyVendorOnSuspiciousCancel: true,
+      notifyRiderOnSuspiciousCancel: true,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("app_settings").doc("cancellation_policy").set({
+      enabled: true,
+      freeBeforeVendorAccept: true,
+      afterAcceptPercent: 10.0,
+      afterPreparingPercent: 50.0,
+      afterReadyOrPickedUpPercent: 100.0,
+      flatMinimumFee: 20.0,
+      maxPenaltyCap: 250.0,
+      notifyVendorOnSuspiciousCancel: true,
+      notifyRiderOnSuspiciousCancel: true,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("app_settings").doc("cancellation_policy").get());
+
+  // 2. Seed clean customer account & order
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_fee_1").set({
+      authUid: CUSTOMER_UID,
+      username: "stage_fee_cust",
+      fullName: "Stage Fee Customer",
+      phone: "9812345001",
+      passwordHash: "a".repeat(64),
+      passwordSalt: "salt_fee_1",
+      role: "CUSTOMER",
+      pinCode: "400001",
+      approved: true,
+      blocked: false,
+      acceptedLegal: true,
+      walletBalance: 0.0,
+      referralCode: "EMOFEE1",
+      cancellationCount24h: 0,
+      codDisabled: false,
+      isFlagged: false,
+      pendingCancellationFee: 0.0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  const makeFeeOrder = (overrides = {}) => ({
+    customerAuthUid: CUSTOMER_UID,
+    customerAccountId: "acc_fee_1",
+    customerName: "Stage Fee Customer",
+    customerPhone: "9812345001",
+    deliveryAddress: "22 Marine Drive",
+    pinCode: "400001",
+    customerLat: 18.94,
+    customerLng: 72.82,
+    vendorId: "v_fee",
+    vendorOwnerAuthUid: VENDOR_UID,
+    vendorName: "Spice Garden",
+    vendorLat: 18.93,
+    vendorLng: 72.83,
+    partnerAuthUid: "",
+    partnerAccountId: "",
+    partnerName: "",
+    partnerLat: 18.93,
+    partnerLng: 72.83,
+    items: [{ productId: "p_1", name: "Biryani", qty: 1, price: 300.0 }],
+    subtotal: 300.0,
+    deliveryFee: 25.0,
+    tipAmount: 0.0,
+    discountAmount: 0.0,
+    totalAmount: 325.0,
+    commissionPercent: 15.0,
+    commissionAmount: 45.0,
+    vendorNetAmount: 255.0,
+    partnerPayoutAmount: 25.0,
+    paymentMethod: "UPI",
+    cancellationFeeAmount: 0.0,
+    previousCancellationFeeDue: 0.0,
+    status: "PLACED",
+    createdAt: pastDate(1500),
+    updatedAt: pastDate(1500),
+    ...overrides,
+  });
+
+  await assertSucceeds(custDb.collection("orders").doc("ord_fee_1").set(makeFeeOrder()));
+
+  // Vendor marks PREPARING, then customer cancels with ₹150 stage cancellation fee
+  await assertSucceeds(
+    vendorDb.collection("orders").doc("ord_fee_1").update({
+      status: "PREPARING",
+      updatedAt: pastDate(1200),
+    })
+  );
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_fee_1").update({
+      status: "CANCELLED",
+      cancellationFeeAmount: 150.0,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_fee_1").collection("cancellationLogs").doc("clg_fee_1").set({
+      accountId: "acc_fee_1",
+      userAuthUid: CUSTOMER_UID,
+      orderId: "ord_fee_1",
+      vendorName: "Spice Garden",
+      orderTotal: 325.0,
+      orderStatusAtCancel: "preparing",
+      reason: "Changed my mind",
+      cancellationFeeAmount: 150.0,
+      suspiciousAlertSent: true,
+      orderCreatedAt: pastDate(1500),
+      timestamp: pastDate(900),
+    })
+  );
+
+  // Escalate pendingCancellationFee monotonically to ₹150
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_fee_1").update({
+      cancellationCount24h: 1,
+      lastCancellationAt: pastDate(800),
+      codDisabled: false,
+      isFlagged: false,
+      pendingCancellationFee: 150.0,
+      updatedAt: pastDate(800),
+    })
+  );
+
+  // Send SUSPICIOUS_CANCEL_ALERT to Vendor -> allowed; Vendor reads it
+  await assertSucceeds(
+    custDb.collection("notifications").doc("notif_susp_v1").set({
+      recipientAuthUid: VENDOR_UID,
+      orderId: "ord_fee_1",
+      title: "Suspicious Cancel Alert • Stop Prep",
+      body: "Customer cancelled during PREPARING stage. Penalty ₹150 applied.",
+      type: "SUSPICIOUS_CANCEL_ALERT",
+      read: false,
+      createdAt: pastDate(750),
+    })
+  );
+  await assertSucceeds(vendorDb.collection("notifications").doc("notif_susp_v1").get());
+
+  // 3. Tamper-proof checks: customer CANNOT clear or lower pendingCancellationFee directly
+  await assertFails(
+    custDb.collection("accounts").doc("acc_fee_1").update({
+      pendingCancellationFee: 0.0,
+      updatedAt: pastDate(600),
+    })
+  );
+  await assertFails(
+    custDb.collection("accounts").doc("acc_fee_1").update({
+      pendingCancellationFee: 0.0,
+      lastFeeSettledOrderId: "ord_nonexistent",
+      updatedAt: pastDate(600),
+    })
+  );
+
+  // 4. New order WITHOUT paying previousCancellationFeeDue >= 150 MUST FAIL
+  await assertFails(
+    custDb.collection("orders").doc("ord_skip_fee").set(makeFeeOrder({ previousCancellationFeeDue: 0.0 }))
+  );
+  await assertFails(
+    custDb.collection("orders").doc("ord_underpay_fee").set(makeFeeOrder({ previousCancellationFeeDue: 100.0 }))
+  );
+
+  // 5. New order INCLUDING previousCancellationFeeDue == 150 SUCCEEDS and unlocks valid settlement
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_settle_1").set(
+      makeFeeOrder({ previousCancellationFeeDue: 150.0, totalAmount: 475.0, createdAt: pastDate(300), updatedAt: pastDate(300) })
+    )
+  );
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_fee_1").update({
+      pendingCancellationFee: 0.0,
+      lastFeeSettledOrderId: "ord_settle_1",
+      updatedAt: pastDate(250),
+    })
+  );
+
+  // 6. Anti-replay: if another fee is accrued, reusing ord_settle_1 to clear it MUST FAIL
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_fee_1").update({
+      cancellationCount24h: 2,
+      lastCancellationAt: pastDate(200),
+      codDisabled: false,
+      isFlagged: false,
+      pendingCancellationFee: 50.0,
+      updatedAt: pastDate(200),
+    })
+  );
+  await assertFails(
+    custDb.collection("accounts").doc("acc_fee_1").update({
+      pendingCancellationFee: 0.0,
+      lastFeeSettledOrderId: "ord_settle_1",
+      updatedAt: pastDate(150),
+    })
+  );
+
+  // 7. Admin can waive pendingCancellationFee at any time
+  await assertSucceeds(
+    adminDb.collection("accounts").doc("acc_fee_1").update({
+      pendingCancellationFee: 0.0,
+      updatedAt: pastDate(100),
+    })
+  );
+});
+
+
+
 
 
 

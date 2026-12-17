@@ -4,6 +4,8 @@ import com.example.model.Account
 import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
+import com.example.model.CancellationFeePolicy
+import com.example.model.CancellationLog
 import com.example.model.CatalogCategory
 import com.example.model.CatalogSubCategory
 import com.example.model.CatalogValidationUtils
@@ -82,6 +84,8 @@ class DemoAdminStore {
     val paymentGatewaySecretVault = MutableStateFlow(seedPaymentGatewaySecretVault())
     val paymentVaultSecretMask = MutableStateFlow("")
     val paymentLogs = MutableStateFlow(seedPaymentLogs())
+    val cancellationLogsByAccount = MutableStateFlow(seedCancellationLogs())
+    val cancellationFeePolicy = MutableStateFlow(CancellationFeePolicy())
 
     fun resetToSampleData() {
         accounts.value = seedAccounts()
@@ -104,6 +108,8 @@ class DemoAdminStore {
         paymentGatewaySecretVault.value = seedPaymentGatewaySecretVault()
         paymentVaultSecretMask.value = ""
         paymentLogs.value = seedPaymentLogs()
+        cancellationLogsByAccount.value = seedCancellationLogs()
+        cancellationFeePolicy.value = CancellationFeePolicy()
     }
 
     private fun logAdminAction(
@@ -816,8 +822,14 @@ class DemoAdminStore {
             walletBalance = 320.0,
             referralCode = "EMOPRIYA2",
             preferredLanguage = "hi",
+            cancellationCount24h = 3,
+            lastCancellationAt = tsAgo(12),
+            blockedUntil = Timestamp(Date(nowMs + 22L * 60L * 60L * 1000L)),
+            codDisabled = true,
+            isFlagged = true,
+            pendingCancellationFee = 85.0,
             createdAt = tsAgo(2880),
-            updatedAt = tsAgo(120)
+            updatedAt = tsAgo(12)
         ),
         Account(
             id = "demo_acc_ven_1",
@@ -1840,4 +1852,127 @@ class DemoAdminStore {
             updatedAt = tsAgo(305)
         )
     )
+
+    private fun seedCancellationLogs(): Map<String, List<CancellationLog>> = mapOf(
+        "demo_acc_cust_2" to listOf(
+            CancellationLog(
+                id = "demo_clg_1",
+                accountId = "demo_acc_cust_2",
+                userAuthUid = "demo_uid_cust_2",
+                orderId = "demo_ord_901",
+                vendorName = "Spice Garden Kitchen",
+                orderTotal = 345.0,
+                orderStatusAtCancel = "preparing",
+                reason = "Changed my mind",
+                cancellationFeeAmount = 65.0,
+                suspiciousAlertSent = true,
+                orderCreatedAt = tsAgo(18),
+                timestamp = tsAgo(12)
+            ),
+            CancellationLog(
+                id = "demo_clg_2",
+                accountId = "demo_acc_cust_2",
+                userAuthUid = "demo_uid_cust_2",
+                orderId = "demo_ord_902",
+                vendorName = "Udupi Sagar Pure Veg",
+                orderTotal = 260.0,
+                orderStatusAtCancel = "pending",
+                reason = "Ordered by mistake",
+                cancellationFeeAmount = 0.0,
+                suspiciousAlertSent = false,
+                orderCreatedAt = tsAgo(25),
+                timestamp = tsAgo(20)
+            ),
+            CancellationLog(
+                id = "demo_clg_3",
+                accountId = "demo_acc_cust_2",
+                userAuthUid = "demo_uid_cust_2",
+                orderId = "demo_ord_903",
+                vendorName = "Fresh Sabzi Mandi",
+                orderTotal = 190.0,
+                orderStatusAtCancel = "accepted",
+                reason = "Delivery taking too long",
+                cancellationFeeAmount = 20.0,
+                suspiciousAlertSent = true,
+                orderCreatedAt = tsAgo(260),
+                timestamp = tsAgo(245)
+            )
+        )
+    )
+
+    fun saveCancellationFeePolicy(policy: CancellationFeePolicy) {
+        cancellationFeePolicy.value = policy
+        logAdminAction(
+            actionType = "CANCELLATION_POLICY_UPDATED",
+            entityId = "cancellation_policy",
+            summary = "Updated cancellation fee policy (enabled=${policy.enabled}, prep=${policy.afterPreparingPercent}%, cap=₹${policy.maxPenaltyCap})"
+        )
+    }
+
+    fun resetUserCancellationWarnings(account: Account) {
+        accounts.update { list ->
+            list.map {
+                if (it.id == account.id) {
+                    it.copy(
+                        cancellationCount24h = 0,
+                        blockedUntil = null,
+                        isFlagged = false,
+                        blocked = false,
+                        pendingCancellationFee = 0.0,
+                        updatedAt = Timestamp.now()
+                    )
+                } else it
+            }
+        }
+        logAdminAction(
+            actionType = "ABUSE_RESET_UNBLOCK",
+            entityId = account.id,
+            summary = "Reset warnings, waived pending fees & unblocked ${account.fullName} (@${account.username})"
+        )
+    }
+
+    fun waiveUserCancellationFee(account: Account) {
+        accounts.update { list ->
+            list.map {
+                if (it.id == account.id) {
+                    it.copy(pendingCancellationFee = 0.0, updatedAt = Timestamp.now())
+                } else it
+            }
+        }
+        logAdminAction(
+            actionType = "ABUSE_WAIVE_CANCELLATION_FEE",
+            entityId = account.id,
+            summary = "Waived pending cancellation fee for ${account.fullName} (@${account.username})"
+        )
+    }
+
+    fun reEnableUserCod(account: Account) {
+        accounts.update { list ->
+            list.map {
+                if (it.id == account.id) {
+                    it.copy(codDisabled = false, updatedAt = Timestamp.now())
+                } else it
+            }
+        }
+        logAdminAction(
+            actionType = "ABUSE_REENABLE_COD",
+            entityId = account.id,
+            summary = "Re-enabled COD for ${account.fullName} (@${account.username})"
+        )
+    }
+
+    fun permanentlySuspendUser(account: Account) {
+        accounts.update { list ->
+            list.map {
+                if (it.id == account.id) {
+                    it.copy(blocked = true, isFlagged = true, codDisabled = true, updatedAt = Timestamp.now())
+                } else it
+            }
+        }
+        logAdminAction(
+            actionType = "ABUSE_PERMANENT_SUSPEND",
+            entityId = account.id,
+            summary = "Permanently suspended ${account.fullName} (@${account.username})"
+        )
+    }
 }

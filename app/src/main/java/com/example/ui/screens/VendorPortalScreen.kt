@@ -104,6 +104,7 @@ import com.example.ui.components.HelpSupportDialog
 import com.example.ui.components.IndianLanguagePickerDialog
 import com.example.ui.components.LanguagePickerIconButton
 import com.example.ui.components.NotificationsDialog
+import com.example.ui.components.SuspiciousCancelAlertBanner
 import com.example.ui.components.OrderChatDialog
 import com.example.ui.components.ProductOrVendorImage
 import com.example.ui.components.ThemePickerDialog
@@ -260,7 +261,19 @@ fun VendorPortalScreen(
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        val unreadSuspiciousAlerts = remember(notifications) {
+            notifications.filter { !it.read && it.type == "SUSPICIOUS_CANCEL_ALERT" }
+        }
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            if (unreadSuspiciousAlerts.isNotEmpty()) {
+                SuspiciousCancelAlertBanner(
+                    alerts = unreadSuspiciousAlerts,
+                    onAcknowledge = { vm.markNotificationRead(it) },
+                    onOpenAll = { showNotifications = true },
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab) {
                 0 -> VendorDashboardQueueTab(
                     vm = vm,
@@ -296,6 +309,7 @@ fun VendorPortalScreen(
                     googleMapsApiKey = mapsConfig.googleMapsApiKey,
                     onOpenSupport = { showSupport = true }
                 )
+            }
             }
         }
     }

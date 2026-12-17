@@ -83,6 +83,8 @@ import com.example.model.Account
 import com.example.model.LegalSettings
 import com.example.model.Vendor
 import com.example.model.VendorDietaryType
+import com.example.ui.components.DeliveryLocationBanner
+import com.example.ui.components.DeliveryLocationPageDialog
 import com.example.ui.components.DietaryTypeBadge
 import com.example.ui.components.GoogleAddressAutocompleteField
 import com.example.ui.components.LegalDocumentDialog
@@ -128,6 +130,7 @@ fun LandingPortalScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeLegalModal by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var showLocationPicker by remember { mutableStateOf(false) }
 
     // Login state
     var loginRole by remember { mutableStateOf("CUSTOMER") }
@@ -166,6 +169,16 @@ fun LandingPortalScreen(
             retained.isNotEmpty() -> retained
             categoryOptions.isNotEmpty() -> setOf(categoryOptions.first().first)
             else -> emptySet()
+        }
+    }
+
+    LaunchedEffect(currentPin, currentFullAddress) {
+        if (currentPin.length == 6 && regPin.isBlank()) {
+            lastAutoPinFetched = currentPin
+            regPin = currentPin
+        }
+        if (currentFullAddress.isNotBlank() && regAddress.isBlank()) {
+            regAddress = currentFullAddress
         }
     }
 
@@ -276,24 +289,37 @@ fun LandingPortalScreen(
                 }
             }
 
-            // 1. Serviceable Area Validator & Live GPS / Manual Location
-            ServiceableAreaCard(
+            // 1. Sleek Delivery Location Banner -> opens full-screen Location Page
+            DeliveryLocationBanner(
                 currentPin = currentPin,
                 currentLocality = currentLocality,
                 currentFullAddress = currentFullAddress,
-                hasValidated = hasValidatedPin,
-                serviceableVendors = serviceableVendors,
-                allApprovedVendors = allApprovedVendors,
-                googleMapsApiKey = mapsConfig.googleMapsApiKey,
-                liveGpsEnabled = liveGpsEnabled,
-                onToggleLiveGps = { vm.setLiveGpsTracking(it) },
-                onValidatePin = { pin, loc -> vm.validatePinCode(pin, loc) },
-                onDetectedLocation = { loc -> vm.applyDetectedLocation(loc) },
-                onManualLocationUpdate = { pin, loc, addr, lat, lng ->
-                    vm.updateManualLocation(pin, loc, addr, lat, lng)
-                },
-                onError = { msg -> vm.showMessage(msg, true) }
+                serviceableCount = serviceableVendors.size,
+                liveGpsEnabled = false,
+                onOpenLocationPicker = { showLocationPicker = true }
             )
+
+            if (showLocationPicker) {
+                DeliveryLocationPageDialog(
+                    currentPin = currentPin,
+                    currentLocality = currentLocality,
+                    currentFullAddress = currentFullAddress,
+                    hasValidated = hasValidatedPin,
+                    serviceableVendors = serviceableVendors,
+                    allApprovedVendors = allApprovedVendors,
+                    googleMapsApiKey = mapsConfig.googleMapsApiKey,
+                    liveGpsEnabled = false,
+                    onToggleLiveGps = null,
+                    onValidatePin = { pin, loc -> vm.validatePinCode(pin, loc) },
+                    onDetectedLocation = { loc -> vm.applyDetectedLocation(loc) },
+                    onManualLocationUpdate = { pin, loc, addr, lat, lng ->
+                        vm.updateManualLocation(pin, loc, addr, lat, lng)
+                    },
+                    onClearLocation = { vm.clearSelectedLocation() },
+                    onError = { msg -> vm.showMessage(msg, true) },
+                    onDismiss = { showLocationPicker = false }
+                )
+            }
 
             // Quick switch existing accounts for the current active session
             if (myAccounts.isNotEmpty()) {

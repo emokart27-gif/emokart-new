@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +20,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,7 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -253,8 +264,28 @@ fun AdminReferEarnTab(
     }
 }
 
+private const val DEFAULT_WEB_ADMIN_URL = "https://gen-lang-client-0185568464.web.app/admin"
+private const val WEB_ADMIN_PREFS = "emokart_admin_web_prefs"
+private const val KEY_WEB_ADMIN_URL = "web_admin_url"
+
+private fun isValidHttpsWebUrl(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+    val parsed = Uri.parse(trimmed)
+    return parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
+}
+
 @Composable
 fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val prefs = remember(context) { context.getSharedPreferences(WEB_ADMIN_PREFS, Context.MODE_PRIVATE) }
+
+    var webAdminUrl by remember {
+        mutableStateOf(prefs.getString(KEY_WEB_ADMIN_URL, DEFAULT_WEB_ADMIN_URL) ?: DEFAULT_WEB_ADMIN_URL)
+    }
+    var webUrlError by remember { mutableStateOf<String?>(null) }
+
     var apiKey by remember(mapsConfig) { mutableStateOf(mapsConfig.googleMapsApiKey) }
     var defaultCommission by remember(mapsConfig) { mutableStateOf(mapsConfig.defaultCommissionPercent.toString()) }
 
@@ -263,6 +294,96 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
     var newPass2 by remember { mutableStateOf("") }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Admin Web Login Link (Any Device)", style = MaterialTheme.typography.headlineSmall)
+                    }
+                    Text(
+                        "Open or share your cross-device Web Admin Portal link to sign in with your authorized Admin Google account from any phone, tablet, or PC browser.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = webAdminUrl,
+                        onValueChange = {
+                            webAdminUrl = it
+                            webUrlError = null
+                        },
+                        label = { Text("Web Admin Portal URL (HTTPS)") },
+                        isError = webUrlError != null,
+                        supportingText = {
+                            Text(webUrlError ?: "Default Firebase Hosting URL: $DEFAULT_WEB_ADMIN_URL")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_web_portal_url_input")
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val cleaned = webAdminUrl.trim()
+                                if (!isValidHttpsWebUrl(cleaned)) {
+                                    webUrlError = "Please enter a valid https:// URL"
+                                    return@OutlinedButton
+                                }
+                                prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
+                                clipboard.setText(AnnotatedString(cleaned))
+                                Toast.makeText(context, "Admin web link copied", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f).testTag("admin_web_copy_link_button")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val cleaned = webAdminUrl.trim()
+                                if (!isValidHttpsWebUrl(cleaned)) {
+                                    webUrlError = "Please enter a valid https:// URL"
+                                    return@OutlinedButton
+                                }
+                                prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "EmoKart Admin Web Login")
+                                    putExtra(Intent.EXTRA_TEXT, "EmoKart Admin Web Portal: $cleaned")
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share Admin Web Link"))
+                            },
+                            modifier = Modifier.weight(1f).testTag("admin_web_share_link_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Share")
+                        }
+                        Button(
+                            onClick = {
+                                val cleaned = webAdminUrl.trim()
+                                if (!isValidHttpsWebUrl(cleaned)) {
+                                    webUrlError = "Please enter a valid https:// URL"
+                                    return@Button
+                                }
+                                prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cleaned)))
+                                }.onFailure {
+                                    Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f).testTag("admin_web_open_link_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Open")
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

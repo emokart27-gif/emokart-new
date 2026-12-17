@@ -2,29 +2,37 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -32,6 +40,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.location.LocationTracker
 import com.example.model.Account
+import com.example.model.CancellationAbuseEngine
+import com.example.model.CancellationFeePolicy
 import com.example.model.LedgerTransaction
 import com.example.model.LegalSettings
 import com.example.model.Order
@@ -84,20 +95,299 @@ import com.example.payment.PaymentGatewayPublicConfig
 import com.example.util.FormatUtils
 import com.example.util.IndianLanguage
 import com.example.util.LocalAppStrings
+import com.example.util.OrderBillPdfGenerator
 import com.example.viewmodel.EmoKartViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun rememberOrderBillDownloader(
+    onMessage: (String, Boolean) -> Unit
+): Pair<Boolean, (Order) -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isSaving by remember { mutableStateOf(false) }
+    var pendingLegacyOrder by remember { mutableStateOf<Order?>(null) }
+
+    val createPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val targetOrder = pendingLegacyOrder
+        pendingLegacyOrder = null
+        if (uri == null || targetOrder == null) return@rememberLauncherForActivityResult
+        isSaving = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        OrderBillPdfGenerator.writePdfToStream(targetOrder, out)
+                    } ?: error("Unable to open destination file")
+                    OrderBillPdfGenerator.suggestedFileName(targetOrder)
+                }
+            }
+            isSaving = false
+            result.onSuccess { name ->
+                onMessage("Bill downloaded: $name", false)
+            }.onFailure { err ->
+                onMessage(err.localizedMessage ?: "Failed to save PDF bill", true)
+            }
+        }
+    }
+
+    val downloadAction: (Order) -> Unit = { order ->
+        if (!isSaving) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isSaving = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        OrderBillPdfGenerator.saveBillToDownloads(context, order)
+                    }
+                    isSaving = false
+                    result.onSuccess { name ->
+                        onMessage("Bill saved to Downloads: $name", false)
+                    }.onFailure { err ->
+                        onMessage(err.localizedMessage ?: "Failed to save PDF bill", true)
+                    }
+                }
+            } else {
+                pendingLegacyOrder = order
+                createPdfLauncher.launch(OrderBillPdfGenerator.suggestedFileName(order))
+            }
+        }
+    }
+
+    return isSaving to downloadAction
+}
+
+@Composable
+private fun OrderBillPreviewDialog(
+    order: Order,
+    isSaving: Boolean,
+    onDownloadPdf: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val items = remember(order.items) { order.parsedItems() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ReceiptLong,
+                    contentDescription = "Tax Invoice",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column {
+                    Text(
+                        "Tax Invoice / Bill",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "${OrderBillPdfGenerator.invoiceNumber(order)} • ${FormatUtils.dateTime(order.createdAt)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            order.vendorName.ifBlank { "EmoKart Partner Store" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Customer: ${order.customerName.ifBlank { "Customer" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "${order.deliveryAddress} • PIN ${order.pinCode}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Payment: ${order.paymentGateway ?: order.paymentMethod} (${order.paymentStatus.replace("_", " ")})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Text(
+                    "Items",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                items.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${item.qty}× ${item.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            FormatUtils.inr(item.price * item.qty),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                BillDetailRow("Item Subtotal", FormatUtils.inr(order.subtotal))
+                if (order.packagingFee > 0.0) {
+                    BillDetailRow("Packaging Fee", FormatUtils.inr(order.packagingFee))
+                }
+                BillDetailRow(
+                    "Delivery Fee",
+                    if (order.deliveryFee <= 0.0) "FREE" else FormatUtils.inr(order.deliveryFee)
+                )
+                if (order.platformFee > 0.0) {
+                    BillDetailRow("Platform Fee", FormatUtils.inr(order.platformFee))
+                }
+                if (order.orderGstAmount > 0.0) {
+                    val pct = OrderBillPdfGenerator.formatPercent(order.orderGstPercent)
+                    val halfPct = OrderBillPdfGenerator.formatPercent(order.orderGstPercent / 2.0)
+                    BillDetailRow(
+                        "Order GST ($pct% • CGST $halfPct% + SGST $halfPct%)",
+                        FormatUtils.inr(order.orderGstAmount),
+                        highlight = true
+                    )
+                } else {
+                    BillDetailRow("Order GST (0%)", FormatUtils.inr(0.0))
+                }
+                if (order.tipAmount > 0.0) {
+                    BillDetailRow("Partner Tip", FormatUtils.inr(order.tipAmount))
+                }
+                if (order.couponDiscountAmount > 0.0) {
+                    val code = order.appliedCouponCode?.let { " ($it)" } ?: ""
+                    BillDetailRow("Coupon Discount$code", "-${FormatUtils.inr(order.couponDiscountAmount)}")
+                }
+                if (order.walletDiscountAmount > 0.0) {
+                    BillDetailRow("Wallet Discount", "-${FormatUtils.inr(order.walletDiscountAmount)}")
+                } else if (order.discountAmount > 0.0 && order.couponDiscountAmount <= 0.0) {
+                    BillDetailRow("Discount", "-${FormatUtils.inr(order.discountAmount)}")
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Grand Total",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        FormatUtils.inr(order.totalAmount),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownloadPdf,
+                enabled = !isSaving,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("confirm_download_pdf_bill")
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saving...")
+                } else {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Download PDF")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("close_bill_preview_button")
+            ) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun BillDetailRow(
+    label: String,
+    value: String,
+    highlight: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (highlight) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
 
 @Composable
 fun CustomerTrackOrdersTab(
     orders: List<Order>,
     googleMapsApiKey: String,
     paymentGatewayConfig: PaymentGatewayPublicConfig = PaymentGatewayPublicConfig(),
+    cancellationPolicy: CancellationFeePolicy = CancellationFeePolicy(),
     onOpenChat: (Order) -> Unit,
-    onCancelOrder: (Order) -> Unit,
+    onCancelOrder: (Order, String) -> Unit,
     onRetryPendingPayment: (Order, PaymentGatewayProvider, GatewayPaymentMethod) -> Unit = { _, _, _ -> },
-    onOpenSos: () -> Unit = {}
+    onOpenSos: () -> Unit = {},
+    onMessage: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
+    var billPreviewOrder by remember { mutableStateOf<Order?>(null) }
+    var cancelTargetOrder by remember { mutableStateOf<Order?>(null) }
+    val (isSavingBill, downloadOrderBill) = rememberOrderBillDownloader(onMessage)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
@@ -152,6 +442,21 @@ fun CustomerTrackOrdersTab(
                             order.parsedItems().joinToString(", ") { "${it.qty}× ${it.name}" },
                             style = MaterialTheme.typography.bodySmall
                         )
+                        if (order.orderGstAmount > 0.0) {
+                            Text(
+                                "Includes Order GST (${OrderBillPdfGenerator.formatPercent(order.orderGstPercent)}%): ${FormatUtils.inr(order.orderGstAmount)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (order.status == "CANCELLED" && order.cancellationFeeAmount > 0.0) {
+                            Text(
+                                "Stage Cancellation Fee Charged: ${FormatUtils.inr(order.cancellationFeeAmount)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
 
                         OrderStatusTimeline(statusRaw = order.status)
 
@@ -255,8 +560,19 @@ fun CustomerTrackOrdersTab(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Free Chat")
                             }
-                            if (order.status == "PLACED" || order.status == "PAYMENT_PENDING") {
-                                OutlinedButton(onClick = { onCancelOrder(order) }) {
+                            OutlinedButton(
+                                onClick = { billPreviewOrder = order },
+                                modifier = Modifier.testTag("view_bill_${order.id}")
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = "View and download bill PDF", modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Bill")
+                            }
+                            if (order.status in listOf("PLACED", "PAYMENT_PENDING", "ACCEPTED", "PREPARING")) {
+                                OutlinedButton(
+                                    onClick = { cancelTargetOrder = order },
+                                    modifier = Modifier.testTag("cancel_order_${order.id}")
+                                ) {
                                     Text("Cancel")
                                 }
                             }
@@ -266,6 +582,216 @@ fun CustomerTrackOrdersTab(
             }
         }
     }
+
+    billPreviewOrder?.let { targetOrder ->
+        OrderBillPreviewDialog(
+            order = targetOrder,
+            isSaving = isSavingBill,
+            onDownloadPdf = { downloadOrderBill(targetOrder) },
+            onDismiss = { billPreviewOrder = null }
+        )
+    }
+
+    cancelTargetOrder?.let { targetOrder ->
+        CancelOrderReasonDialog(
+            order = targetOrder,
+            cancellationPolicy = cancellationPolicy,
+            onConfirmCancel = { reason ->
+                cancelTargetOrder = null
+                onCancelOrder(targetOrder, reason)
+            },
+            onDismiss = { cancelTargetOrder = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CancelOrderReasonDialog(
+    order: Order,
+    cancellationPolicy: CancellationFeePolicy,
+    onConfirmCancel: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedReason by remember(order.id) { mutableStateOf(CancellationAbuseEngine.quickCancelReasons.first()) }
+    var customNote by remember(order.id) { mutableStateOf("") }
+    val feeEstimate = remember(order.id, order.status, order.subtotal, order.totalAmount, cancellationPolicy) {
+        CancellationAbuseEngine.calculateCancellationFee(
+            rawStatus = order.status,
+            orderSubtotal = order.subtotal,
+            orderTotal = order.totalAmount,
+            policy = cancellationPolicy
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.WarningAmber,
+                    contentDescription = "Cancel order warning",
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Column {
+                    Text(
+                        "Cancel Order #${order.id.takeLast(6)}?",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "${order.vendorName} • Stage: ${feeEstimate.stageLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = if (feeEstimate.isFree) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (feeEstimate.isFree) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cancel_stage_fee_preview")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (feeEstimate.isFree) "Free Cancellation" else "Stage Cancellation Fee",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (feeEstimate.isFree) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                }
+                            )
+                            Text(
+                                text = if (feeEstimate.isFree) "₹0" else FormatUtils.inr(feeEstimate.feeAmount),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (feeEstimate.isFree) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                }
+                            )
+                        }
+                        Text(
+                            text = feeEstimate.explanation + if (!feeEstimate.isFree) {
+                                " (${OrderBillPdfGenerator.formatPercent(feeEstimate.feePercent)}% stage rate, transparently added to your next order.)"
+                            } else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (feeEstimate.isFree) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            }
+                        )
+                    }
+                }
+
+                Text(
+                    "Select a cancellation reason",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CancellationAbuseEngine.quickCancelReasons.forEach { reason ->
+                        FilterChip(
+                            selected = selectedReason == reason,
+                            onClick = { selectedReason = reason },
+                            label = { Text(reason) },
+                            modifier = Modifier.testTag("cancel_reason_chip_${reason.lowercase().replace(" ", "_")}")
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = customNote,
+                    onValueChange = { customNote = it.take(240) },
+                    label = { Text("Additional details (optional)") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cancel_reason_input")
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Fair-use policy: 3+ cancellations in 24 hours or 2 orders placed & cancelled within 15 minutes automatically pauses ordering for 24 hours, disables COD, and notifies store/rider partners.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val finalReason = buildString {
+                        append(selectedReason)
+                        if (customNote.isNotBlank()) {
+                            append(" — ")
+                            append(customNote.trim())
+                        }
+                    }
+                    onConfirmCancel(finalReason)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_cancel_order_button")
+            ) {
+                Text(if (feeEstimate.isFree) "Confirm Cancel" else "Cancel (${FormatUtils.inr(feeEstimate.feeAmount)} Fee)")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("dismiss_cancel_order_button")
+            ) {
+                Text("Keep Order")
+            }
+        }
+    )
 }
 
 @Composable
@@ -274,10 +800,13 @@ fun CustomerHistoryAndRatingsTab(
     transactions: List<LedgerTransaction>,
     ratings: List<Rating>,
     onOpenChat: (Order) -> Unit,
-    onSubmitOrUpdateRating: (existing: Rating?, order: Order, stars: Int, comment: String) -> Unit
+    onSubmitOrUpdateRating: (existing: Rating?, order: Order, stars: Int, comment: String) -> Unit,
+    onMessage: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     var filterTx by remember { mutableStateOf(false) }
     var ratingTarget by remember { mutableStateOf<Pair<Order, Rating?>?>(null) }
+    var billPreviewOrder by remember { mutableStateOf<Order?>(null) }
+    val (isSavingBill, downloadOrderBill) = rememberOrderBillDownloader(onMessage)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -317,8 +846,11 @@ fun CustomerHistoryAndRatingsTab(
                             order.parsedItems().joinToString(", ") { "${it.qty}× ${it.name}" },
                             style = MaterialTheme.typography.bodySmall
                         )
+                        val gstNote = if (order.orderGstAmount > 0.0) {
+                            " • GST (${OrderBillPdfGenerator.formatPercent(order.orderGstPercent)}%): ${FormatUtils.inr(order.orderGstAmount)}"
+                        } else ""
                         Text(
-                            "Total: ${FormatUtils.inr(order.totalAmount)} (Tip: ${FormatUtils.inr(order.tipAmount)})",
+                            "Total: ${FormatUtils.inr(order.totalAmount)}$gstNote • Tip: ${FormatUtils.inr(order.tipAmount)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -336,27 +868,38 @@ fun CustomerHistoryAndRatingsTab(
                             } else {
                                 Text("Not rated yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = { onOpenChat(order) },
-                                    modifier = Modifier.testTag("history_chat_${order.id}")
-                                ) {
-                                    Icon(Icons.Rounded.Chat, contentDescription = "Free Order Chat", modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Free Chat")
-                                }
-                                OutlinedButton(
-                                    onClick = { ratingTarget = order to existingRating },
-                                    modifier = Modifier.testTag("rate_order_${order.id}")
-                                ) {
-                                    Icon(
-                                        if (existingRating == null) Icons.Rounded.Star else Icons.Rounded.Edit,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (existingRating == null) "Rate 5★" else "Edit Rating")
-                                }
+                            OutlinedButton(
+                                onClick = { billPreviewOrder = order },
+                                modifier = Modifier.testTag("history_bill_${order.id}")
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = "Download Order Bill PDF", modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Download Bill")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onOpenChat(order) },
+                                modifier = Modifier.weight(1f).testTag("history_chat_${order.id}")
+                            ) {
+                                Icon(Icons.Rounded.Chat, contentDescription = "Free Order Chat", modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Free Chat")
+                            }
+                            OutlinedButton(
+                                onClick = { ratingTarget = order to existingRating },
+                                modifier = Modifier.weight(1f).testTag("rate_order_${order.id}")
+                            ) {
+                                Icon(
+                                    if (existingRating == null) Icons.Rounded.Star else Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (existingRating == null) "Rate 5★" else "Edit Rating")
                             }
                         }
                     }
@@ -402,6 +945,15 @@ fun CustomerHistoryAndRatingsTab(
                 onSubmitOrUpdateRating(existing, order, stars, comment)
                 ratingTarget = null
             }
+        )
+    }
+
+    billPreviewOrder?.let { targetOrder ->
+        OrderBillPreviewDialog(
+            order = targetOrder,
+            isSaving = isSavingBill,
+            onDownloadPdf = { downloadOrderBill(targetOrder) },
+            onDismiss = { billPreviewOrder = null }
         )
     }
 }
@@ -460,7 +1012,6 @@ fun CustomerProfileTab(
             perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         ) {
             detectGps()
-            vm.setLiveGpsTracking(true)
         }
     }
 
@@ -550,39 +1101,6 @@ fun CustomerProfileTab(
                     Text("@${account.username} • Wallet: ${FormatUtils.inr(account.walletBalance)}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Indian WhatsApp Number (+91)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(
-                                    Icons.Rounded.MyLocation,
-                                    contentDescription = null,
-                                    tint = if (liveGpsEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Live GPS Location Auto-Update", style = MaterialTheme.typography.labelLarge)
-                            }
-                            Switch(
-                                checked = liveGpsEnabled,
-                                onCheckedChange = { enable ->
-                                    if (enable && !tracker.hasLocationPermission()) {
-                                        permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                                    } else {
-                                        vm.setLiveGpsTracking(enable)
-                                    }
-                                }
-                            )
-                        }
-                    }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(

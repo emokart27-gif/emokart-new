@@ -10,6 +10,14 @@ data class StoredUserSession(
     val pinCode: String = ""
 )
 
+data class StoredLocation(
+    val pinCode: String,
+    val locality: String,
+    val fullAddress: String,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0
+)
+
 class UserSessionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -27,6 +35,47 @@ class UserSessionStore(context: Context) {
         if (accId.isBlank() || uid.isBlank()) return null
         val pin = prefs.getString(KEY_PIN_CODE, null)?.trim().orEmpty()
         return StoredUserSession(accountId = accId, sessionUid = uid, pinCode = pin)
+    }
+
+    fun saveSelectedLocation(location: StoredLocation) {
+        val cleanPin = location.pinCode.trim()
+        if (cleanPin.isBlank() && location.fullAddress.isBlank()) {
+            clearSelectedLocation()
+            return
+        }
+        prefs.edit()
+            .putString(KEY_SAVED_LOC_PIN, cleanPin)
+            .putString(KEY_SAVED_LOC_LOCALITY, location.locality.trim())
+            .putString(KEY_SAVED_LOC_ADDRESS, location.fullAddress.trim())
+            .putString(KEY_SAVED_LOC_LAT, location.latitude.toString())
+            .putString(KEY_SAVED_LOC_LNG, location.longitude.toString())
+            .apply()
+    }
+
+    fun loadSelectedLocation(): StoredLocation? {
+        val pin = prefs.getString(KEY_SAVED_LOC_PIN, null)?.trim().orEmpty()
+        val locality = prefs.getString(KEY_SAVED_LOC_LOCALITY, null)?.trim().orEmpty()
+        val address = prefs.getString(KEY_SAVED_LOC_ADDRESS, null)?.trim().orEmpty()
+        if (pin.isBlank() && address.isBlank()) return null
+        val lat = prefs.getString(KEY_SAVED_LOC_LAT, null)?.toDoubleOrNull() ?: 0.0
+        val lng = prefs.getString(KEY_SAVED_LOC_LNG, null)?.toDoubleOrNull() ?: 0.0
+        return StoredLocation(
+            pinCode = pin,
+            locality = locality,
+            fullAddress = address,
+            latitude = lat,
+            longitude = lng
+        )
+    }
+
+    fun clearSelectedLocation() {
+        prefs.edit()
+            .remove(KEY_SAVED_LOC_PIN)
+            .remove(KEY_SAVED_LOC_LOCALITY)
+            .remove(KEY_SAVED_LOC_ADDRESS)
+            .remove(KEY_SAVED_LOC_LAT)
+            .remove(KEY_SAVED_LOC_LNG)
+            .apply()
     }
 
     fun saveLanguage(languageCode: String) {
@@ -84,6 +133,7 @@ class UserSessionStore(context: Context) {
     fun clear() {
         val lang = loadLanguage()
         val theme = loadThemeMode()
+        val savedLoc = loadSelectedLocation()
         val vaultEnc = prefs.getString(KEY_PAYMENT_VAULT_SECRET_ENC, null)
         val vaultMask = prefs.getString(KEY_PAYMENT_VAULT_SECRET_MASK, null)
         prefs.edit()
@@ -93,6 +143,13 @@ class UserSessionStore(context: Context) {
             .putString(KEY_LANGUAGE, lang)
             .putString(KEY_THEME_MODE, theme.code)
             .apply {
+                if (savedLoc != null) {
+                    putString(KEY_SAVED_LOC_PIN, savedLoc.pinCode)
+                    putString(KEY_SAVED_LOC_LOCALITY, savedLoc.locality)
+                    putString(KEY_SAVED_LOC_ADDRESS, savedLoc.fullAddress)
+                    putString(KEY_SAVED_LOC_LAT, savedLoc.latitude.toString())
+                    putString(KEY_SAVED_LOC_LNG, savedLoc.longitude.toString())
+                }
                 if (!vaultEnc.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_ENC, vaultEnc)
                 if (!vaultMask.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_MASK, vaultMask)
             }
@@ -104,6 +161,11 @@ class UserSessionStore(context: Context) {
         private const val KEY_ACCOUNT_ID = "account_id"
         private const val KEY_SESSION_UID = "session_uid"
         private const val KEY_PIN_CODE = "pin_code"
+        private const val KEY_SAVED_LOC_PIN = "saved_location_pin"
+        private const val KEY_SAVED_LOC_LOCALITY = "saved_location_locality"
+        private const val KEY_SAVED_LOC_ADDRESS = "saved_location_address"
+        private const val KEY_SAVED_LOC_LAT = "saved_location_lat"
+        private const val KEY_SAVED_LOC_LNG = "saved_location_lng"
         private const val KEY_LANGUAGE = "preferred_language"
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_PAYMENT_VAULT_SECRET_ENC = "admin_payment_vault_secret_enc"

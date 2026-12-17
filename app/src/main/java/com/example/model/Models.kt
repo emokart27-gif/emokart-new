@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 sealed interface UiState<out T> {
@@ -130,9 +131,26 @@ data class Account(
     val acceptanceRate: Double = 98.0,
     val onTimeRate: Double = 96.0,
     val preferredLanguage: String = "en",
+    val cancellationCount24h: Int = 0,
+    val lastCancellationAt: Timestamp? = null,
+    val blockedUntil: Timestamp? = null,
+    val codDisabled: Boolean = false,
+    @get:PropertyName("isFlagged")
+    @PropertyName("isFlagged")
+    val isFlagged: Boolean = false,
+    val pendingCancellationFee: Double = 0.0,
+    val lastFeeSettledOrderId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun isTemporarilyBlocked(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val untilMs = blockedUntil?.toDate()?.time ?: return false
+        return untilMs > nowMillis
+    }
+
+    fun isFlaggedOrBlocked(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        isFlagged || codDisabled || isTemporarilyBlocked(nowMillis) || pendingCancellationFee > 0.0
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -409,6 +427,8 @@ data class Order(
     val distanceKm: Double = 0.0,
     val platformFee: Double = 0.0,
     val packagingFee: Double = 0.0,
+    val orderGstPercent: Double = 0.0,
+    val orderGstAmount: Double = 0.0,
     val surgeMultiplier: Double = 1.0,
     val waitingPay: Double = 0.0,
     val gstAmount: Double = 0.0,
@@ -452,6 +472,8 @@ data class Order(
     val acceptedAtMillis: Long? = null,
     val readyAtMillis: Long? = null,
     val refundReason: String? = null,
+    val cancellationFeeAmount: Double = 0.0,
+    val previousCancellationFeeDue: Double = 0.0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -731,6 +753,7 @@ data class DeliverySettings(
     val perKmCharge: Double = 8.0,
     val deliveryRadiusKm: Double = 10.0,
     val platformFee: Double = 5.0,
+    val orderGstPercent: Double = 0.0,
     val partnerDispatchRadiusKm: Double = 5.0,
     val offerTimeoutSeconds: Int = 30,
     val codEnabled: Boolean = true
@@ -1264,6 +1287,8 @@ data class OrderFinancialBreakdown(
     val deliveryFee: Double,
     val isFreeDelivery: Boolean,
     val platformFee: Double,
+    val orderGstPercent: Double = 0.0,
+    val orderGstAmount: Double = 0.0,
     val tipAmount: Double,
     val discountAmount: Double,
     val totalAmount: Double,
@@ -1284,7 +1309,8 @@ data class OrderFinancialBreakdown(
     val partnerPayoutAmount: Double,
     val platformNetRevenue: Double,
     val partnerBreakdown: PartnerPayoutBreakdown,
-    val partnerPayoutSnapshot: PartnerPayoutSnapshot
+    val partnerPayoutSnapshot: PartnerPayoutSnapshot,
+    val pendingCancellationFeeDue: Double = 0.0
 )
 
 object OrderFinancialCalculator {
@@ -1306,7 +1332,8 @@ object OrderFinancialCalculator {
         partnerPayoutConfig: PartnerPayoutSettings = PartnerPayoutSettings(),
         vendorCommissionConfig: VendorCommissionConfig? = null,
         isPeakHour: Boolean = false,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        pendingCancellationFeeDue: Double = 0.0
     ): OrderFinancialBreakdown {
         val distKm = kotlin.math.round(distanceKmRaw.coerceAtLeast(0.0) * 10.0) / 10.0
         val effectiveRadiusKm = when {
@@ -1325,7 +1352,10 @@ object OrderFinancialCalculator {
 
         val packaging = round2(vendor.packagingFee.coerceAtLeast(0.0))
         val platformFee = round2(delivery.platformFee.coerceAtLeast(0.0))
-        val total = round2((subtotal + packaging + deliveryFee + platformFee + tipAmount - discountAmount).coerceAtLeast(0.0))
+        val orderGstPercent = round2(delivery.orderGstPercent.coerceIn(0.0, 28.0))
+        val orderGstAmount = round2(((subtotal + packaging).coerceAtLeast(0.0)) * (orderGstPercent / 100.0))
+        val prevCancelDue = round2(pendingCancellationFeeDue.coerceIn(0.0, 5000.0))
+        val total = round2((subtotal + packaging + deliveryFee + platformFee + orderGstAmount + prevCancelDue + tipAmount - discountAmount).coerceAtLeast(0.0))
 
         val promoPlatShare = round2(discountAmount * (engine.promoPlatformSharePercent.coerceIn(0.0, 100.0) / 100.0))
         val promoVendShare = round2((discountAmount - promoPlatShare).coerceAtLeast(0.0))
@@ -1393,6 +1423,8 @@ object OrderFinancialCalculator {
             deliveryFee = deliveryFee,
             isFreeDelivery = isFreeDelivery,
             platformFee = platformFee,
+            orderGstPercent = orderGstPercent,
+            orderGstAmount = orderGstAmount,
             tipAmount = round2(tipAmount),
             discountAmount = round2(discountAmount),
             totalAmount = total,
@@ -1413,7 +1445,8 @@ object OrderFinancialCalculator {
             partnerPayoutAmount = partnerPayout,
             platformNetRevenue = platformNet,
             partnerBreakdown = pBreakdown,
-            partnerPayoutSnapshot = snapshot
+            partnerPayoutSnapshot = snapshot,
+            pendingCancellationFeeDue = prevCancelDue
         )
     }
 }

@@ -72,7 +72,7 @@ service cloud.firestore {
     }
 
     function isValidAppSetting(settingId, data) {
-      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public', 'admin_credentials'] &&
+      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'admin_credentials'] &&
              data.keys().hasAll(['updatedAt']) &&
              isValidTimestamp(data.updatedAt) &&
              (
@@ -109,7 +109,7 @@ service cloud.firestore {
                  data.keys().hasOnly([
                    'enableShopWiseMinOrder', 'globalMinOrderAmount', 'freeDeliveryAmount',
                    'baseDeliveryCharge', 'perKmCharge', 'deliveryRadiusKm', 'platformFee',
-                   'partnerDispatchRadiusKm', 'offerTimeoutSeconds', 'codEnabled', 'updatedAt'
+                   'orderGstPercent', 'partnerDispatchRadiusKm', 'offerTimeoutSeconds', 'codEnabled', 'updatedAt'
                  ]) &&
                  data.enableShopWiseMinOrder is bool &&
                  data.globalMinOrderAmount is number && data.globalMinOrderAmount >= 0 && data.globalMinOrderAmount <= 100000 &&
@@ -118,6 +118,7 @@ service cloud.firestore {
                  data.perKmCharge is number && data.perKmCharge >= 0 && data.perKmCharge <= 1000 &&
                  data.deliveryRadiusKm is number && data.deliveryRadiusKm >= 0 && data.deliveryRadiusKm <= 500 &&
                  data.platformFee is number && data.platformFee >= 0 && data.platformFee <= 1000 &&
+                 (!('orderGstPercent' in data) || (data.orderGstPercent is number && data.orderGstPercent >= 0 && data.orderGstPercent <= 28)) &&
                  (!('partnerDispatchRadiusKm' in data) || (data.partnerDispatchRadiusKm is number && data.partnerDispatchRadiusKm >= 1 && data.partnerDispatchRadiusKm <= 100)) &&
                  (!('offerTimeoutSeconds' in data) || (data.offerTimeoutSeconds is int && data.offerTimeoutSeconds >= 10 && data.offerTimeoutSeconds <= 180)) &&
                  (!('codEnabled' in data) || data.codEnabled is bool)) ||
@@ -266,6 +267,28 @@ service cloud.firestore {
                  data.primaryGateway in ['RAZORPAY', 'PAYTM'] &&
                  data.allowCustomerChoice is bool &&
                  data.paymentBackendBaseUrl is string && data.paymentBackendBaseUrl.size() <= 300) ||
+               (settingId == 'cancellation_policy' &&
+                 data.keys().hasAll([
+                   'enabled', 'freeBeforeVendorAccept', 'afterAcceptPercent',
+                   'afterPreparingPercent', 'afterReadyOrPickedUpPercent',
+                   'flatMinimumFee', 'maxPenaltyCap',
+                   'notifyVendorOnSuspiciousCancel', 'notifyRiderOnSuspiciousCancel', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'enabled', 'freeBeforeVendorAccept', 'afterAcceptPercent',
+                   'afterPreparingPercent', 'afterReadyOrPickedUpPercent',
+                   'flatMinimumFee', 'maxPenaltyCap',
+                   'notifyVendorOnSuspiciousCancel', 'notifyRiderOnSuspiciousCancel', 'updatedAt'
+                 ]) &&
+                 data.enabled is bool &&
+                 data.freeBeforeVendorAccept is bool &&
+                 data.afterAcceptPercent is number && data.afterAcceptPercent >= 0 && data.afterAcceptPercent <= 100 &&
+                 data.afterPreparingPercent is number && data.afterPreparingPercent >= 0 && data.afterPreparingPercent <= 100 &&
+                 data.afterReadyOrPickedUpPercent is number && data.afterReadyOrPickedUpPercent >= 0 && data.afterReadyOrPickedUpPercent <= 100 &&
+                 data.flatMinimumFee is number && data.flatMinimumFee >= 0 && data.flatMinimumFee <= 500 &&
+                 data.maxPenaltyCap is number && data.maxPenaltyCap >= 0 && data.maxPenaltyCap <= 5000 &&
+                 data.notifyVendorOnSuspiciousCancel is bool &&
+                 data.notifyRiderOnSuspiciousCancel is bool) ||
                (settingId == 'admin_credentials' &&
                  data.keys().hasAll(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
                  data.keys().hasOnly(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
@@ -275,24 +298,8 @@ service cloud.firestore {
              );
     }
 
-    function isValidAccount(data) {
-      return data.keys().hasAll([
-               'authUid', 'username', 'fullName', 'phone', 'passwordHash', 'passwordSalt',
-               'role', 'pinCode', 'approved', 'blocked', 'acceptedLegal', 'walletBalance',
-               'referralCode', 'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
-               'authUid', 'username', 'fullName', 'phone', 'whatsappNumber', 'email', 'passwordHash', 'passwordSalt',
-               'role', 'pinCode', 'address', 'latitude', 'longitude', 'approved', 'blocked',
-               'online', 'deletionRequested', 'acceptedLegal', 'walletBalance', 'referralCode',
-               'referredBy', 'vehicleType', 'vehicleNumber', 'partnerCommissionRate', 'codFloatBalance',
-               'photoData', 'kycIdVerified', 'kycLicenseVerified', 'kycBankVerified',
-               'payoutUpiOrBank', 'preferredZonePin', 'shiftPreference', 'preferredNavApp',
-               'notificationsEnabled', 'emergencyContact', 'rating', 'ratingCount',
-               'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.authUid is string && data.authUid.size() >= 1 &&
+    function isValidAccountFields(data) {
+      return data.authUid is string && data.authUid.size() >= 1 &&
              data.username is string && data.username.size() >= 3 &&
              data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
              data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
@@ -310,8 +317,155 @@ service cloud.firestore {
              (!('kycIdVerified' in data) || data.kycIdVerified is bool) &&
              (!('kycLicenseVerified' in data) || data.kycLicenseVerified is bool) &&
              (!('kycBankVerified' in data) || data.kycBankVerified is bool) &&
+             (!('cancellationCount24h' in data) || (data.cancellationCount24h is int && data.cancellationCount24h >= 0 && data.cancellationCount24h <= 1000)) &&
+             (!('lastCancellationAt' in data) || data.lastCancellationAt == null || isValidTimestamp(data.lastCancellationAt)) &&
+             (!('blockedUntil' in data) || data.blockedUntil == null || data.blockedUntil is timestamp) &&
+             (!('codDisabled' in data) || data.codDisabled is bool) &&
+             (!('isFlagged' in data) || data.isFlagged is bool) &&
+             (!('pendingCancellationFee' in data) || (data.pendingCancellationFee is number && data.pendingCancellationFee >= 0 && data.pendingCancellationFee <= 50000)) &&
+             (!('lastFeeSettledOrderId' in data) || data.lastFeeSettledOrderId == null || (data.lastFeeSettledOrderId is string && data.lastFeeSettledOrderId.size() <= 128)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasAll([
+               'authUid', 'username', 'fullName', 'phone', 'passwordHash', 'passwordSalt',
+               'role', 'pinCode', 'approved', 'blocked', 'acceptedLegal', 'walletBalance',
+               'referralCode', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'authUid', 'username', 'fullName', 'phone', 'whatsappNumber', 'email', 'passwordHash', 'passwordSalt',
+               'role', 'pinCode', 'address', 'latitude', 'longitude', 'approved', 'blocked',
+               'online', 'deletionRequested', 'acceptedLegal', 'walletBalance', 'referralCode',
+               'referredBy', 'vehicleType', 'vehicleNumber', 'partnerCommissionRate', 'codFloatBalance',
+               'photoData', 'kycIdVerified', 'kycLicenseVerified', 'kycBankVerified',
+               'payoutUpiOrBank', 'preferredZonePin', 'shiftPreference', 'preferredNavApp',
+               'notificationsEnabled', 'emergencyContact', 'rating', 'ratingCount',
+               'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
+               'cancellationCount24h', 'lastCancellationAt', 'blockedUntil', 'codDisabled', 'isFlagged',
+               'pendingCancellationFee', 'lastFeeSettledOrderId',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidAccountFields(data);
+    }
+
+    function isValidCancellationLog(data) {
+      return data.keys().hasAll(['accountId', 'userAuthUid', 'orderId', 'orderStatusAtCancel', 'reason', 'timestamp']) &&
+             data.keys().hasOnly([
+               'accountId', 'userAuthUid', 'orderId', 'vendorName', 'orderTotal',
+               'orderStatusAtCancel', 'reason', 'cancellationFeeAmount', 'suspiciousAlertSent',
+               'orderCreatedAt', 'timestamp'
+             ]) &&
+             data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128 &&
+             data.userAuthUid is string && data.userAuthUid.size() >= 1 && data.userAuthUid.size() <= 128 &&
+             data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+             (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120)) &&
+             (!('orderTotal' in data) || (data.orderTotal is number && data.orderTotal >= 0 && data.orderTotal <= 1000000)) &&
+             data.orderStatusAtCancel is string && data.orderStatusAtCancel.size() >= 2 && data.orderStatusAtCancel.size() <= 40 &&
+             data.reason is string && data.reason.size() <= 300 &&
+             (!('cancellationFeeAmount' in data) || (data.cancellationFeeAmount is number && data.cancellationFeeAmount >= 0 && data.cancellationFeeAmount <= 50000)) &&
+             (!('suspiciousAlertSent' in data) || data.suspiciousAlertSent is bool) &&
+             (!('orderCreatedAt' in data) || data.orderCreatedAt == null || isValidTimestamp(data.orderCreatedAt)) &&
+             isValidTimestamp(data.timestamp);
+    }
+
+    function isCustomerNotAbuseBlocked(accountId, orderData) {
+      let path = /databases/$(database)/documents/accounts/$(accountId);
+      return !exists(path) || isAccountAllowedToOrder(get(path).data, orderData);
+    }
+
+    function isAccountAllowedToOrder(acc, orderData) {
+      return acc.blocked == false &&
+        (!('blockedUntil' in acc) || acc.blockedUntil == null || acc.blockedUntil <= request.time) &&
+        (!('paymentMethod' in orderData) ||
+          orderData.paymentMethod != 'COD' ||
+          !('codDisabled' in acc) ||
+          acc.codDisabled == false) &&
+        (!('pendingCancellationFee' in acc) ||
+          acc.pendingCancellationFee <= 0 ||
+          ('previousCancellationFeeDue' in orderData &&
+           orderData.previousCancellationFeeDue is number &&
+           orderData.previousCancellationFeeDue >= acc.pendingCancellationFee));
+    }
+
+    function isValidFeeSettlementOrder(accountId, orderId, exFee) {
+      let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      return isValidId(orderId) &&
+        exists(orderPath) &&
+        isValidFeeSettlementOrderDoc(get(orderPath).data, accountId, exFee);
+    }
+
+    function isValidFeeSettlementOrderDoc(ord, accountId, exFee) {
+      return ord.customerAccountId == accountId &&
+        ord.status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DELIVERED'] &&
+        'previousCancellationFeeDue' in ord &&
+        ord.previousCancellationFeeDue >= exFee &&
+        ord.createdAt >= request.time - duration.value(5, 'm');
+    }
+
+    function isValidOwnerAccountUpdate(accountId, inc, ex) {
+      let changed = inc.diff(ex).affectedKeys();
+      return matchesActorOrUnauth(ex.authUid) &&
+        inc.authUid == ex.authUid &&
+        inc.role == ex.role &&
+        inc.approved == ex.approved &&
+        inc.blocked == ex.blocked && (
+          (
+            changed.hasOnly([
+              'fullName', 'phone', 'whatsappNumber', 'email', 'pinCode', 'address', 'latitude', 'longitude',
+              'online', 'deletionRequested', 'vehicleType', 'vehicleNumber',
+              'codFloatBalance', 'photoData', 'payoutUpiOrBank', 'preferredZonePin',
+              'shiftPreference', 'preferredNavApp', 'notificationsEnabled', 'emergencyContact',
+              'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
+              'passwordHash', 'passwordSalt', 'updatedAt'
+            ]) &&
+            (!('codFloatBalance' in changed) ||
+              (!('codFloatBalance' in ex) && inc.codFloatBalance >= 0) ||
+              (inc.codFloatBalance >= ex.codFloatBalance)) &&
+            (!('totalDeliveries' in changed) ||
+              (!('totalDeliveries' in ex) && inc.totalDeliveries <= 1) ||
+              ('totalDeliveries' in ex && inc.totalDeliveries >= ex.totalDeliveries && inc.totalDeliveries <= ex.totalDeliveries + 1))
+          ) || (
+            // Tamper-proof monotonic cancellation anti-abuse escalation ONLY:
+            // Users can NEVER decrement cancellationCount24h, shorten/clear blockedUntil,
+            // re-enable COD (codDisabled: true -> false), un-flag themselves, or lower pendingCancellationFee.
+            changed.hasOnly([
+              'cancellationCount24h', 'lastCancellationAt', 'blockedUntil', 'codDisabled', 'isFlagged', 'pendingCancellationFee', 'updatedAt'
+            ]) &&
+            'lastCancellationAt' in inc &&
+            isValidTimestamp(inc.lastCancellationAt) &&
+            'cancellationCount24h' in inc &&
+            inc.cancellationCount24h is int &&
+            inc.cancellationCount24h >= 1 &&
+            (!('cancellationCount24h' in ex) ||
+              !('lastCancellationAt' in ex) ||
+              ex.lastCancellationAt == null ||
+              ex.lastCancellationAt < request.time - duration.value(24, 'h') ||
+              inc.cancellationCount24h >= ex.cancellationCount24h) &&
+            (!('isFlagged' in ex) || ex.isFlagged == false || inc.isFlagged == true) &&
+            (!('codDisabled' in ex) || ex.codDisabled == false || inc.codDisabled == true) &&
+            (!('pendingCancellationFee' in changed) ||
+              (!('pendingCancellationFee' in ex) && inc.pendingCancellationFee >= 0) ||
+              ('pendingCancellationFee' in ex && inc.pendingCancellationFee >= ex.pendingCancellationFee)) &&
+            (!('blockedUntil' in ex) ||
+              ex.blockedUntil == null ||
+              ex.blockedUntil <= request.time ||
+              ('blockedUntil' in inc && inc.blockedUntil != null && inc.blockedUntil >= ex.blockedUntil)) &&
+            (!('blockedUntil' in changed) ||
+              (inc.blockedUntil != null &&
+               inc.blockedUntil >= request.time + duration.value(23, 'h') &&
+               inc.blockedUntil <= request.time + duration.value(25, 'h')))
+          ) || (
+            // Tamper-proof pendingCancellationFee settlement ONLY against a freshly placed order that paid the full due:
+            changed.hasOnly(['pendingCancellationFee', 'lastFeeSettledOrderId', 'updatedAt']) &&
+            'pendingCancellationFee' in ex && ex.pendingCancellationFee > 0 &&
+            inc.pendingCancellationFee == 0 &&
+            'lastFeeSettledOrderId' in inc && inc.lastFeeSettledOrderId is string &&
+            (!('lastFeeSettledOrderId' in ex) || ex.lastFeeSettledOrderId != inc.lastFeeSettledOrderId) &&
+            isValidFeeSettlementOrder(accountId, inc.lastFeeSettledOrderId, ex.pendingCancellationFee)
+          )
+        );
     }
 
     function isValidPartnerPresence(data) {
@@ -528,6 +682,7 @@ service cloud.firestore {
                'commissionPercent', 'commissionAmount', 'vendorNetAmount',
                'partnerCommissionPercent', 'partnerCommissionAmount', 'partnerPayoutAmount',
                'paymentMethod', 'distanceKm', 'platformFee', 'packagingFee',
+               'orderGstPercent', 'orderGstAmount',
                'surgeMultiplier', 'waitingPay', 'gstAmount', 'tcsAmount',
                'vendorTdsAmount', 'riderTdsAmount', 'promoPlatformShare', 'promoVendorShare',
                'platformNetRevenue', 'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm',
@@ -542,6 +697,7 @@ service cloud.firestore {
                'gatewayOrderId', 'gatewayPaymentId', 'paymentFailureReason',
                'refundId', 'refundAmount', 'refundStatus', 'paymentStatus',
                'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis', 'refundReason',
+               'cancellationFeeAmount', 'previousCancellationFeeDue',
                'status', 'createdAt', 'updatedAt'
              ]) &&
              data.customerAuthUid is string && data.customerAuthUid.size() >= 1 &&
@@ -557,6 +713,10 @@ service cloud.firestore {
              data.totalAmount is number && data.totalAmount >= 0 &&
              data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 60 &&
              data.partnerPayoutAmount is number && data.partnerPayoutAmount >= 0 &&
+             (!('orderGstPercent' in data) || (data.orderGstPercent is number && data.orderGstPercent >= 0 && data.orderGstPercent <= 28)) &&
+             (!('orderGstAmount' in data) || (data.orderGstAmount is number && data.orderGstAmount >= 0 && data.orderGstAmount <= 1000000)) &&
+             (!('cancellationFeeAmount' in data) || (data.cancellationFeeAmount is number && data.cancellationFeeAmount >= 0 && data.cancellationFeeAmount <= 50000)) &&
+             (!('previousCancellationFeeDue' in data) || (data.previousCancellationFeeDue is number && data.previousCancellationFeeDue >= 0 && data.previousCancellationFeeDue <= 50000)) &&
              (!('partnerPayoutSnapshot' in data) || data.partnerPayoutSnapshot == null || data.partnerPayoutSnapshot is map) &&
              (!('paymentMethod' in data) || data.paymentMethod in ['ONLINE', 'UPI', 'COD', 'RAZORPAY', 'PAYTM']) &&
              (!('paymentGateway' in data) || data.paymentGateway == null || data.paymentGateway in ['RAZORPAY', 'PAYTM', 'UPI_DIRECT', 'COD']) &&
@@ -564,7 +724,7 @@ service cloud.firestore {
              (!('gatewayMode' in data) || data.gatewayMode == null || data.gatewayMode in ['SANDBOX', 'LIVE']) &&
              (!('refundAmount' in data) || data.refundAmount == null || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= 1000000)) &&
              (!('refundStatus' in data) || data.refundStatus == null || data.refundStatus in ['NONE', 'INITIATED', 'PROCESSED', 'FAILED']) &&
-             (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PENDING_COD', 'PENDING_UPI', 'PENDING_PAYMENT', 'FAILED', 'REFUNDED']) &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PENDING_COD', 'PENDING_UPI', 'PENDING_PAYMENT', 'FAILED', 'REFUNDED', 'AUTO_BLOCKED']) &&
              (!('otpVerified' in data) || data.otpVerified is bool) &&
              data.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'REFUNDED'] &&
              isValidTimestamp(data.createdAt) &&
@@ -617,7 +777,7 @@ service cloud.firestore {
              data.type in [
                'ORDER_PAYMENT', 'TIP', 'COMMISSION', 'VENDOR_EARNING', 'PARTNER_EARNING',
                'WITHDRAWAL', 'REFERRAL_BONUS', 'REFUND', 'PLATFORM_FEE', 'TAX_WITHHOLDING',
-               'COD_COLLECTED', 'COD_SETTLEMENT', 'ADJUSTMENT_CLAWBACK', 'SURGE_BONUS'
+               'COD_COLLECTED', 'COD_SETTLEMENT', 'ADJUSTMENT_CLAWBACK', 'SURGE_BONUS', 'CANCELLATION_FEE'
              ] &&
              data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
              data.direction in ['CREDIT', 'DEBIT'] &&
@@ -778,7 +938,7 @@ service cloud.firestore {
     }
 
     match /app_settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public'] || isAdmin());
+      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy'] || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
       allow update: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
@@ -815,35 +975,42 @@ service cloud.firestore {
           (!('kycLicenseVerified' in incoming()) || incoming().kycLicenseVerified == false) &&
           (!('kycBankVerified' in incoming()) || incoming().kycBankVerified == false) &&
           (!('totalDeliveries' in incoming()) || incoming().totalDeliveries == 0) &&
+          (!('cancellationCount24h' in incoming()) || incoming().cancellationCount24h == 0) &&
+          (!('codDisabled' in incoming()) || incoming().codDisabled == false) &&
+          (!('isFlagged' in incoming()) || incoming().isFlagged == false) &&
+          (!('pendingCancellationFee' in incoming()) || incoming().pendingCancellationFee == 0) &&
+          (!('blockedUntil' in incoming()) || incoming().blockedUntil == null) &&
+          (!('lastCancellationAt' in incoming()) || incoming().lastCancellationAt == null) &&
           ((incoming().role == 'CUSTOMER' && incoming().approved == true) ||
            (incoming().role in ['VENDOR', 'PARTNER'] && incoming().approved == false))
         )
       );
-      allow update: if isValidId(accountId) && isValidAccount(incoming()) &&
+      allow update: if isValidId(accountId) &&
         incoming().createdAt == existing().createdAt && (
-          isAdmin() || (
-            matchesActorOrUnauth(existing().authUid) &&
-            incoming().authUid == existing().authUid &&
-            incoming().role == existing().role &&
-            incoming().approved == existing().approved &&
-            incoming().blocked == existing().blocked &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'whatsappNumber', 'email', 'pinCode', 'address', 'latitude', 'longitude',
-              'online', 'deletionRequested', 'vehicleType', 'vehicleNumber',
-              'codFloatBalance', 'photoData', 'payoutUpiOrBank', 'preferredZonePin',
-              'shiftPreference', 'preferredNavApp', 'notificationsEnabled', 'emergencyContact',
-              'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
-              'passwordHash', 'passwordSalt', 'updatedAt'
-            ]) &&
-            (!('codFloatBalance' in incoming().diff(existing()).affectedKeys()) ||
-              (!('codFloatBalance' in existing()) && incoming().codFloatBalance >= 0) ||
-              (incoming().codFloatBalance >= existing().codFloatBalance)) &&
-            (!('totalDeliveries' in incoming().diff(existing()).affectedKeys()) ||
-              (!('totalDeliveries' in existing()) && incoming().totalDeliveries <= 1) ||
-              ('totalDeliveries' in existing() && incoming().totalDeliveries >= existing().totalDeliveries && incoming().totalDeliveries <= existing().totalDeliveries + 1))
-          )
-        );
+          isAdmin() || isValidOwnerAccountUpdate(accountId, incoming(), existing())
+        ) && isValidAccountFields(incoming());
       allow delete: if isAdmin() && isValidId(accountId);
+
+      match /cancellationLogs/{logId} {
+        allow get, list: if isValidId(accountId) && (
+          isAdmin() ||
+          !isSignedIn() ||
+          (exists(/databases/$(database)/documents/accounts/$(accountId)) &&
+           get(/databases/$(database)/documents/accounts/$(accountId)).data.authUid == request.auth.uid)
+        );
+        allow create: if isValidId(accountId) && isValidId(logId) &&
+          isValidCancellationLog(incoming()) &&
+          incoming().accountId == accountId && (
+            isAdmin() || (
+              matchesActorOrUnauth(incoming().userAuthUid) &&
+              exists(/databases/$(database)/documents/accounts/$(accountId)) &&
+              get(/databases/$(database)/documents/accounts/$(accountId)).data.authUid == incoming().userAuthUid &&
+              exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+              get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerAuthUid == incoming().userAuthUid
+            )
+          );
+        allow update, delete: if false;
+      }
     }
 
     match /partner_presence/{accountId} {
@@ -998,8 +1165,9 @@ service cloud.firestore {
       );
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         matchesActorOrUnauth(incoming().customerAuthUid) &&
-        incoming().status in ['PLACED', 'PAYMENT_PENDING'];
-      allow update: if isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().status in ['PLACED', 'PAYMENT_PENDING'] &&
+        (isAdmin() || isCustomerNotAbuseBlocked(incoming().customerAccountId, incoming()));
+      allow update: if isValidId(orderId) &&
         incoming().createdAt == existing().createdAt && (
           isAdmin() || (
             existing().status != 'DELIVERED' && existing().status != 'CANCELLED' && existing().status != 'REFUNDED' && (
@@ -1042,10 +1210,10 @@ service cloud.firestore {
                 ])) ||
               (matchesActorOrUnauth(existing().customerAuthUid) &&
                 incoming().status == 'CANCELLED' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationFeeAmount', 'updatedAt']))
             )
           )
-        );
+        ) && isValidOrder(incoming());
       allow delete: if isAdmin() && isValidId(orderId);
 
       match /messages/{messageId} {

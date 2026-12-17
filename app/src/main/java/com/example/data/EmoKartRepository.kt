@@ -6,6 +6,9 @@ import com.example.model.Account
 import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
+import com.example.model.CancellationAbuseEngine
+import com.example.model.CancellationFeePolicy
+import com.example.model.CancellationLog
 import com.example.model.CatalogCategory
 import com.example.model.CatalogSubCategory
 import com.example.model.CatalogValidationUtils
@@ -20,6 +23,7 @@ import com.example.model.LedgerTransaction
 import com.example.model.LegalSettings
 import com.example.model.MapsConfigSettings
 import com.example.model.Order
+import com.example.model.OrderCancellationOutcome
 import com.example.model.OrderChatChannel
 import com.example.model.OrderFinancialBreakdown
 import com.example.model.PartnerPayoutCalculator
@@ -54,6 +58,8 @@ import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +68,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 import java.util.UUID
 
 class EmoKartRepository(
@@ -157,12 +164,32 @@ class EmoKartRepository(
                     perKmCharge = snap.getDouble("perKmCharge") ?: 8.0,
                     deliveryRadiusKm = snap.getDouble("deliveryRadiusKm") ?: 10.0,
                     platformFee = snap.getDouble("platformFee") ?: 5.0,
+                    orderGstPercent = (snap.getDouble("orderGstPercent") ?: 0.0).coerceIn(0.0, 28.0),
                     partnerDispatchRadiusKm = snap.getDouble("partnerDispatchRadiusKm") ?: 5.0,
                     offerTimeoutSeconds = (snap.getLong("offerTimeoutSeconds") ?: 30L).toInt(),
                     codEnabled = snap.getBoolean("codEnabled") ?: true
                 )
             }
             .handleStreamErrors("app_settings/delivery_settings")
+
+    fun observeCancellationFeePolicy(): Flow<CancellationFeePolicy> =
+        db.collection("app_settings").document("cancellation_policy")
+            .snapshots()
+            .map { snap ->
+                if (!snap.exists()) CancellationFeePolicy()
+                else CancellationFeePolicy(
+                    enabled = snap.getBoolean("enabled") ?: true,
+                    freeBeforeVendorAccept = snap.getBoolean("freeBeforeVendorAccept") ?: true,
+                    afterAcceptPercent = (snap.getDouble("afterAcceptPercent") ?: 10.0).coerceIn(0.0, 100.0),
+                    afterPreparingPercent = (snap.getDouble("afterPreparingPercent") ?: 50.0).coerceIn(0.0, 100.0),
+                    afterReadyOrPickedUpPercent = (snap.getDouble("afterReadyOrPickedUpPercent") ?: 100.0).coerceIn(0.0, 100.0),
+                    flatMinimumFee = (snap.getDouble("flatMinimumFee") ?: 20.0).coerceIn(0.0, 500.0),
+                    maxPenaltyCap = (snap.getDouble("maxPenaltyCap") ?: 250.0).coerceIn(0.0, 5000.0),
+                    notifyVendorOnSuspiciousCancel = snap.getBoolean("notifyVendorOnSuspiciousCancel") ?: true,
+                    notifyRiderOnSuspiciousCancel = snap.getBoolean("notifyRiderOnSuspiciousCancel") ?: true
+                )
+            }
+            .handleStreamErrors("app_settings/cancellation_policy")
 
     fun observeUpiConfigSettings(): Flow<UpiConfigSettings> =
         db.collection("app_settings").document("upi_config")
@@ -424,10 +451,10 @@ class EmoKartRepository(
 
     suspend fun ensureDeveloperBypassAccount(
         role: String = "CUSTOMER",
-        pinCode: String = "400001",
-        locality: String = "Fort, Mumbai",
-        lat: Double = 18.9388,
-        lng: Double = 72.8354
+        pinCode: String = "",
+        locality: String = "",
+        lat: Double = 0.0,
+        lng: Double = 0.0
     ): Result<Account> = try {
         val normalizedRole = when (role.trim().uppercase()) {
             "VENDOR" -> "VENDOR"
@@ -436,8 +463,8 @@ class EmoKartRepository(
         }
         val accountId = PasswordHasher.devBypassAccountId(normalizedRole)
         val authUid = PasswordHasher.devBypassAuthUid(normalizedRole)
-        val validPin = if (FormatUtils.isValidIndianPin(pinCode)) pinCode.trim() else "400001"
-        val cleanAddress = locality.ifBlank { "PIN $validPin" }
+        val validPin = if (FormatUtils.isValidIndianPin(pinCode)) pinCode.trim() else ""
+        val cleanAddress = locality.trim().ifBlank { if (validPin.isNotBlank()) "PIN $validPin" else "" }
         val roleDisplayName = when (normalizedRole) {
             "VENDOR" -> "Developer Test Vendor"
             "PARTNER" -> "Developer Test Partner"
@@ -575,10 +602,10 @@ class EmoKartRepository(
         identifier: String,
         password: String,
         selectedRole: String = "CUSTOMER",
-        pinCode: String = "400001",
-        locality: String = "Fort, Mumbai",
-        lat: Double = 18.9388,
-        lng: Double = 72.8354
+        pinCode: String = "",
+        locality: String = "",
+        lat: Double = 0.0,
+        lng: Double = 0.0
     ): Result<Account> = try {
         val cleanId = identifier.trim()
         val cleanRole = when (selectedRole.trim().uppercase()) {
@@ -781,6 +808,10 @@ class EmoKartRepository(
             "totalDeliveries" to 0,
             "acceptanceRate" to 98.0,
             "onTimeRate" to 96.0,
+            "cancellationCount24h" to 0,
+            "codDisabled" to false,
+            "isFlagged" to false,
+            "pendingCancellationFee" to 0.0,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null }
@@ -2615,6 +2646,10 @@ class EmoKartRepository(
             "distanceKm" to breakdown.distanceKm,
             "platformFee" to breakdown.platformFee,
             "packagingFee" to breakdown.packagingFee,
+            "orderGstPercent" to breakdown.orderGstPercent,
+            "orderGstAmount" to breakdown.orderGstAmount,
+            "cancellationFeeAmount" to 0.0,
+            "previousCancellationFeeDue" to breakdown.pendingCancellationFeeDue.coerceAtLeast(0.0),
             "surgeMultiplier" to if (pSnap.surgeEnabled) pSnap.surgeMultiplier.coerceIn(1.0, 5.0) else surgeMultiplier.coerceIn(1.0, 5.0),
             "waitingPay" to pBreakdown.waitingPay,
             "gstAmount" to breakdown.gstAmount,
@@ -2648,6 +2683,28 @@ class EmoKartRepository(
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null }
         db.collection("orders").document(orderId).set(payload).await()
+
+        if (breakdown.pendingCancellationFeeDue > 0.0 && customerAccount.id.isNotBlank()) {
+            runCatching {
+                db.collection("accounts").document(customerAccount.id).update(
+                    mapOf(
+                        "pendingCancellationFee" to 0.0,
+                        "lastFeeSettledOrderId" to orderId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            recordTransaction(
+                userAuthUid = uid,
+                accountId = customerAccount.id,
+                vendorId = vendor.id,
+                orderId = orderId,
+                type = "CANCELLATION_FEE",
+                amount = breakdown.pendingCancellationFeeDue,
+                direction = "DEBIT",
+                description = "Settled previous stage-based cancellation fee with order #${orderId.takeLast(6)}"
+            )
+        }
 
         recordTransaction(
             userAuthUid = uid,
@@ -4097,6 +4154,7 @@ class EmoKartRepository(
                 "perKmCharge" to settings.perKmCharge.coerceIn(0.0, 1000.0),
                 "deliveryRadiusKm" to settings.deliveryRadiusKm.coerceIn(0.0, 500.0),
                 "platformFee" to settings.platformFee.coerceIn(0.0, 1000.0),
+                "orderGstPercent" to settings.orderGstPercent.coerceIn(0.0, 28.0),
                 "partnerDispatchRadiusKm" to settings.partnerDispatchRadiusKm.coerceIn(1.0, 100.0),
                 "offerTimeoutSeconds" to settings.offerTimeoutSeconds.coerceIn(10, 180),
                 "codEnabled" to settings.codEnabled,
@@ -4790,6 +4848,10 @@ class EmoKartRepository(
             "distanceKm" to breakdown.distanceKm,
             "platformFee" to breakdown.platformFee,
             "packagingFee" to breakdown.packagingFee,
+            "orderGstPercent" to breakdown.orderGstPercent,
+            "orderGstAmount" to breakdown.orderGstAmount,
+            "cancellationFeeAmount" to 0.0,
+            "previousCancellationFeeDue" to breakdown.pendingCancellationFeeDue.coerceAtLeast(0.0),
             "surgeMultiplier" to if (pSnap.surgeEnabled) pSnap.surgeMultiplier.coerceIn(1.0, 5.0) else surgeMultiplier.coerceIn(1.0, 5.0),
             "waitingPay" to pBreakdown.waitingPay,
             "gstAmount" to breakdown.gstAmount,
@@ -4945,7 +5007,8 @@ class EmoKartRepository(
         totalAmount: Double,
         tipAmount: Double,
         walletDiscountAmount: Double,
-        appliedCouponId: String?
+        appliedCouponId: String?,
+        previousCancellationFeeDue: Double = 0.0
     ): Result<Unit> = try {
         val uid = requireUserId()
         db.collection("orders").document(orderId).update(
@@ -4987,6 +5050,28 @@ class EmoKartRepository(
                     )
                 ).await()
             }
+        }
+
+        if (previousCancellationFeeDue > 0.0 && customerAccount.id.isNotBlank()) {
+            runCatching {
+                db.collection("accounts").document(customerAccount.id).update(
+                    mapOf(
+                        "pendingCancellationFee" to 0.0,
+                        "lastFeeSettledOrderId" to orderId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            recordTransaction(
+                userAuthUid = uid,
+                accountId = customerAccount.id,
+                vendorId = vendorId,
+                orderId = orderId,
+                type = "CANCELLATION_FEE",
+                amount = previousCancellationFeeDue,
+                direction = "DEBIT",
+                description = "Settled previous stage-based cancellation fee via ${gateway.displayName} (#${orderId.takeLast(6)})"
+            )
         }
 
         recordTransaction(
@@ -5143,6 +5228,413 @@ class EmoKartRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.UPDATE, "payment_logs/${log.id}")
+        Result.failure(e)
+    }
+
+    // -------------------------------------------------------------------------
+    // ORDER-AND-CANCEL ABUSE PROTECTION (Server-Timestamp Tracking & Admin Controls)
+    // -------------------------------------------------------------------------
+
+    fun observeCancellationLogsForAccount(accountId: String): Flow<List<CancellationLog>> {
+        if (accountId.isBlank()) return flow { emit(emptyList()) }
+        return db.collection("accounts")
+            .document(accountId)
+            .collection("cancellationLogs")
+            .orderBy("timestamp", Query.Direction.DESCENDING)
+            .limit(25)
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(CancellationLog::class.java, ServerTimestampBehavior.ESTIMATE)
+                }
+            }
+            .handleStreamErrors("accounts/$accountId/cancellationLogs")
+    }
+
+    suspend fun saveCancellationFeePolicy(
+        policy: CancellationFeePolicy,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        val payload = mapOf(
+            "enabled" to policy.enabled,
+            "freeBeforeVendorAccept" to policy.freeBeforeVendorAccept,
+            "afterAcceptPercent" to policy.afterAcceptPercent.coerceIn(0.0, 100.0),
+            "afterPreparingPercent" to policy.afterPreparingPercent.coerceIn(0.0, 100.0),
+            "afterReadyOrPickedUpPercent" to policy.afterReadyOrPickedUpPercent.coerceIn(0.0, 100.0),
+            "flatMinimumFee" to policy.flatMinimumFee.coerceIn(0.0, 500.0),
+            "maxPenaltyCap" to policy.maxPenaltyCap.coerceIn(0.0, 5000.0),
+            "notifyVendorOnSuspiciousCancel" to policy.notifyVendorOnSuspiciousCancel,
+            "notifyRiderOnSuspiciousCancel" to policy.notifyRiderOnSuspiciousCancel,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("app_settings").document("cancellation_policy").set(payload).await()
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "CANCELLATION_POLICY_UPDATED",
+            targetVendorId = "",
+            targetVendorName = "",
+            targetEntityId = "cancellation_policy",
+            summary = "Updated stage-based cancellation fee & partner alert policy",
+            details = "enabled=${policy.enabled}, freeBeforeAccept=${policy.freeBeforeVendorAccept}, accept=${policy.afterAcceptPercent}%, prep=${policy.afterPreparingPercent}%, ready=${policy.afterReadyOrPickedUpPercent}%, cap=₹${policy.maxPenaltyCap}"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "app_settings/cancellation_policy")
+        Result.failure(e)
+    }
+
+    /**
+     * Cancels a customer order, calculates stage-based cancellation penalty, logs an immutable
+     * server-timestamped cancellation event in accounts/{accountId}/cancellationLogs, evaluates
+     * the 24h (>=3) and 15m rapid (>=2) abuse rules against authoritative Firestore server time,
+     * atomically escalates blockedUntil / codDisabled / isFlagged / pendingCancellationFee, and
+     * dispatches automatic Vendor & Rider alerts for suspicious or post-acceptance cancellations.
+     */
+    suspend fun cancelOrderWithAbuseProtection(
+        order: Order,
+        customerAccount: Account,
+        reason: String,
+        policy: CancellationFeePolicy = CancellationFeePolicy()
+    ): Result<OrderCancellationOutcome> = try {
+        val uid = requireUserId()
+        val cleanReason = reason.trim().ifBlank { "Cancelled by customer" }.take(300)
+        val feeEstimate = CancellationAbuseEngine.calculateCancellationFee(
+            rawStatus = order.status,
+            orderSubtotal = order.subtotal,
+            orderTotal = order.totalAmount,
+            policy = policy
+        )
+        val statusAtCancel = feeEstimate.stageCode
+        val predictedSuspicious = customerAccount.isFlagged ||
+            (customerAccount.cancellationCount24h + 1) >= 2 ||
+            statusAtCancel in listOf("accepted", "preparing", "ready_for_pickup", "out_for_delivery")
+
+        // 1. Mark order CANCELLED with stage cancellation fee & server timestamp
+        db.collection("orders").document(order.id).update(
+            mapOf(
+                "status" to "CANCELLED",
+                "cancellationFeeAmount" to feeEstimate.feeAmount,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // 2. Append immutable cancellation log using FieldValue.serverTimestamp()
+        val logId = newId("clg")
+        val logRef = db.collection("accounts")
+            .document(customerAccount.id)
+            .collection("cancellationLogs")
+            .document(logId)
+
+        val logPayload = mutableMapOf<String, Any>(
+            "accountId" to customerAccount.id,
+            "userAuthUid" to customerAccount.authUid.ifBlank { uid },
+            "orderId" to order.id,
+            "vendorName" to order.vendorName.take(120),
+            "orderTotal" to order.totalAmount.coerceIn(0.0, 1000000.0),
+            "orderStatusAtCancel" to statusAtCancel,
+            "reason" to cleanReason,
+            "cancellationFeeAmount" to feeEstimate.feeAmount,
+            "suspiciousAlertSent" to predictedSuspicious,
+            "timestamp" to FieldValue.serverTimestamp()
+        )
+        order.createdAt?.let { logPayload["orderCreatedAt"] = it }
+        logRef.set(logPayload).await()
+
+        // 3. Read authoritative server timestamp back from the newly created log
+        val resolvedLogSnap = runCatching { logRef.get(Source.SERVER).await() }
+            .getOrElse { logRef.get().await() }
+        val serverNowTs = resolvedLogSnap.getTimestamp("timestamp", ServerTimestampBehavior.ESTIMATE)
+            ?: Timestamp.now()
+        val serverNowMs = serverNowTs.toDate().time
+
+        // 4. Read latest account doc + recent cancellationLogs from server
+        val accountRef = db.collection("accounts").document(customerAccount.id)
+        val latestAccountSnap = runCatching { accountRef.get(Source.SERVER).await() }
+            .getOrElse { accountRef.get().await() }
+        val latestAccount = latestAccountSnap.toObject(Account::class.java, ServerTimestampBehavior.ESTIMATE)
+            ?: customerAccount
+
+        val logsSnap = runCatching {
+            accountRef.collection("cancellationLogs")
+                .orderBy("timestamp", Query.Direction.DESCENDING)
+                .limit(25)
+                .get(Source.SERVER)
+                .await()
+        }.getOrElse {
+            accountRef.collection("cancellationLogs")
+                .orderBy("timestamp", Query.Direction.DESCENDING)
+                .limit(25)
+                .get()
+                .await()
+        }
+        val logs = logsSnap.documents.mapNotNull { doc ->
+            doc.toObject(CancellationLog::class.java, ServerTimestampBehavior.ESTIMATE)
+        }
+
+        // 5. Evaluate 24h (>=3) and 15m rapid place-and-cancel (>=2) rules
+        val decision = CancellationAbuseEngine.evaluate(
+            logs = logs,
+            serverNowMillis = serverNowMs,
+            existingBlockedUntilMillis = latestAccount.blockedUntil?.toDate()?.time,
+            existingCodDisabled = latestAccount.codDisabled,
+            existingIsFlagged = latestAccount.isFlagged
+        )
+
+        // Ensure monotonic count within active 24h window and monotonic pendingCancellationFee
+        val lastCancelMs = latestAccount.lastCancellationAt?.toDate()?.time
+        val withinPrev24h = lastCancelMs != null && (serverNowMs - lastCancelMs) < CancellationAbuseEngine.WINDOW_24H_MS
+        val effectiveCount24h = if (withinPrev24h) {
+            maxOf(latestAccount.cancellationCount24h, decision.cancellationCount24h).coerceAtLeast(1)
+        } else {
+            decision.cancellationCount24h.coerceAtLeast(1)
+        }
+        val nextPendingFee = kotlin.math.round(
+            (latestAccount.pendingCancellationFee.coerceAtLeast(0.0) + feeEstimate.feeAmount) * 100.0
+        ) / 100.0
+
+        val accountUpdates = mutableMapOf<String, Any>(
+            "cancellationCount24h" to effectiveCount24h,
+            "lastCancellationAt" to FieldValue.serverTimestamp(),
+            "codDisabled" to decision.newCodDisabled,
+            "isFlagged" to decision.newIsFlagged,
+            "pendingCancellationFee" to nextPendingFee,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (decision.abuseTriggered && decision.newBlockedUntilMillis != null) {
+            accountUpdates["blockedUntil"] = Timestamp(Date(decision.newBlockedUntilMillis))
+        }
+        accountRef.update(accountUpdates).await()
+
+        val finalDecision = decision.copy(cancellationCount24h = effectiveCount24h)
+        val isSuspicious = CancellationAbuseEngine.isSuspiciousCancellation(finalDecision, statusAtCancel)
+
+        if (feeEstimate.feeAmount > 0.0) {
+            recordTransaction(
+                userAuthUid = uid,
+                accountId = customerAccount.id,
+                vendorId = order.vendorId,
+                orderId = order.id,
+                type = "CANCELLATION_FEE",
+                amount = feeEstimate.feeAmount,
+                direction = "DEBIT",
+                description = "Stage-based cancellation fee (${feeEstimate.stageLabel}) for order #${order.id.takeLast(6)} — added to next order"
+            )
+        }
+
+        // 6. Notify customer (with clear stage fee + cooldown + COD warning if flagged)
+        val feeClause = if (feeEstimate.feeAmount > 0.0) {
+            " Stage fee ${FormatUtils.inr(feeEstimate.feeAmount)} (${feeEstimate.stageLabel}) added to your next order."
+        } else {
+            " Free cancellation (₹0 fee)."
+        }
+        val notifTitle = if (finalDecision.abuseTriggered) {
+            "Ordering Paused for 24 Hours"
+        } else {
+            "Order Cancelled"
+        }
+        val notifBody = if (finalDecision.abuseTriggered && finalDecision.newBlockedUntilMillis != null) {
+            "Order #${order.id.takeLast(6)} cancelled.$feeClause Repeated cancellations detected — new orders paused until ${CancellationAbuseEngine.formatUnlockTime(finalDecision.newBlockedUntilMillis)} & COD disabled."
+        } else {
+            "Order #${order.id.takeLast(6)} cancelled.$feeClause (${effectiveCount24h}/${CancellationAbuseEngine.MAX_CANCELS_24H} cancellations in 24h)"
+        }
+        sendNotification(
+            recipientAuthUid = order.customerAuthUid,
+            orderId = order.id,
+            title = notifTitle,
+            body = notifBody,
+            type = "CANCELLED"
+        )
+
+        // 7. Automatic Vendor & Rider Alerts on suspicious or post-acceptance cancellations
+        var vendorAlerted = false
+        var riderAlerted = false
+        val shortOrderId = order.id.takeLast(6)
+        val blockNote = if (finalDecision.abuseTriggered) " Customer auto-blocked for 24h & COD disabled." else ""
+        val feeNote = if (feeEstimate.feeAmount > 0.0) " Penalty ${FormatUtils.inr(feeEstimate.feeAmount)} applied." else ""
+
+        if (order.vendorOwnerAuthUid.isNotBlank() && order.vendorOwnerAuthUid != uid) {
+            if (isSuspicious && policy.notifyVendorOnSuspiciousCancel) {
+                sendNotification(
+                    recipientAuthUid = order.vendorOwnerAuthUid,
+                    orderId = order.id,
+                    title = "Suspicious Cancel Alert • Stop Prep (#$shortOrderId)",
+                    body = "${order.customerName} cancelled at stage '${feeEstimate.stageLabel}' ($effectiveCount24h cancels in 24h). Stop preparation immediately.$feeNote$blockNote",
+                    type = "SUSPICIOUS_CANCEL_ALERT"
+                )
+                vendorAlerted = true
+            } else {
+                sendNotification(
+                    recipientAuthUid = order.vendorOwnerAuthUid,
+                    orderId = order.id,
+                    title = "Order #$shortOrderId Cancelled",
+                    body = "${order.customerName} cancelled at stage '${feeEstimate.stageLabel}'. Reason: $cleanReason.$feeNote",
+                    type = "ORDER_CANCELLED"
+                )
+            }
+        }
+
+        val riderUid = order.partnerAuthUid.ifBlank { order.offeredPartnerAuthUid }
+        if (riderUid.isNotBlank() && riderUid != uid) {
+            if (isSuspicious && policy.notifyRiderOnSuspiciousCancel) {
+                sendNotification(
+                    recipientAuthUid = riderUid,
+                    orderId = order.id,
+                    title = "Suspicious Cancel Alert • Trip Stopped (#$shortOrderId)",
+                    body = "Order #$shortOrderId from ${order.vendorName} was flagged & cancelled by ${order.customerName} ($effectiveCount24h cancels in 24h). Do not proceed to pickup/drop.$blockNote",
+                    type = "SUSPICIOUS_CANCEL_ALERT"
+                )
+                riderAlerted = true
+            } else {
+                sendNotification(
+                    recipientAuthUid = riderUid,
+                    orderId = order.id,
+                    title = "Delivery Cancelled (#$shortOrderId)",
+                    body = "Order #$shortOrderId from ${order.vendorName} was cancelled by customer. Trip ended.",
+                    type = "ORDER_CANCELLED"
+                )
+            }
+        }
+
+        Result.success(
+            OrderCancellationOutcome(
+                orderId = order.id,
+                decision = finalDecision,
+                feeEstimate = feeEstimate,
+                vendorAlerted = vendorAlerted,
+                riderAlerted = riderAlerted
+            )
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "orders/${order.id}")
+        Result.failure(e)
+    }
+
+    suspend fun adminResetUserCancellationWarnings(
+        account: Account,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        db.collection("accounts").document(account.id).update(
+            mapOf(
+                "cancellationCount24h" to 0,
+                "blockedUntil" to null,
+                "isFlagged" to false,
+                "blocked" to false,
+                "pendingCancellationFee" to 0.0,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "ABUSE_RESET_UNBLOCK",
+            targetVendorId = "",
+            targetVendorName = "",
+            targetEntityId = account.id,
+            summary = "Reset cancellation warnings, waived pending fees & unblocked ${account.fullName} (@${account.username})",
+            details = "Cleared blockedUntil, isFlagged=false, cancellationCount24h=0, pendingCancellationFee=0"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "accounts/${account.id}")
+        Result.failure(e)
+    }
+
+    suspend fun adminWaiveUserCancellationFee(
+        account: Account,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        val prevFee = account.pendingCancellationFee
+        db.collection("accounts").document(account.id).update(
+            mapOf(
+                "pendingCancellationFee" to 0.0,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "ABUSE_WAIVE_CANCELLATION_FEE",
+            targetVendorId = "",
+            targetVendorName = "",
+            targetEntityId = account.id,
+            summary = "Waived pending cancellation fee (${FormatUtils.inr(prevFee)}) for ${account.fullName} (@${account.username})",
+            details = "Set pendingCancellationFee=0.0"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "accounts/${account.id}")
+        Result.failure(e)
+    }
+
+    suspend fun adminReEnableUserCod(
+        account: Account,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        db.collection("accounts").document(account.id).update(
+            mapOf(
+                "codDisabled" to false,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "ABUSE_REENABLE_COD",
+            targetVendorId = "",
+            targetVendorName = "",
+            targetEntityId = account.id,
+            summary = "Re-enabled Cash on Delivery (COD) for ${account.fullName} (@${account.username})",
+            details = "Set codDisabled=false"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "accounts/${account.id}")
+        Result.failure(e)
+    }
+
+    suspend fun adminPermanentlySuspendUser(
+        account: Account,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        db.collection("accounts").document(account.id).update(
+            mapOf(
+                "blocked" to true,
+                "isFlagged" to true,
+                "codDisabled" to true,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "ABUSE_PERMANENT_SUSPEND",
+            targetVendorId = "",
+            targetVendorName = "",
+            targetEntityId = account.id,
+            summary = "Permanently suspended ${account.fullName} (@${account.username}) for order-cancel abuse",
+            details = "Set blocked=true, isFlagged=true, codDisabled=true"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "accounts/${account.id}")
         Result.failure(e)
     }
 }

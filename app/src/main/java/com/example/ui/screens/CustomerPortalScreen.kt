@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -119,6 +120,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.example.model.Account
 import com.example.model.AppBanner
+import com.example.model.CancellationAbuseEngine
 import com.example.model.CartItem
 import com.example.model.CatalogCategory
 import com.example.model.CatalogSubCategory
@@ -141,6 +143,7 @@ import com.example.payment.PaymentGatewayProvider
 import com.example.payment.PaymentGatewayPublicConfig
 import com.example.ui.components.CategoryVisualAvatar
 import com.example.ui.components.CheckoutLegalConsentFooter
+import com.example.ui.components.DeliveryLocationPageDialog
 import com.example.ui.components.DietaryTypeBadge
 import com.example.ui.components.GatewayCheckoutWebViewDialog
 import com.example.ui.components.GoogleAddressAutocompleteField
@@ -166,6 +169,7 @@ import com.example.util.FormatUtils
 import com.example.util.GeoUtils
 import com.example.util.ImageUtils
 import com.example.util.LocalAppStrings
+import com.example.util.OrderBillPdfGenerator
 import com.example.util.PasswordHasher
 import com.example.viewmodel.EmoKartViewModel
 
@@ -231,6 +235,7 @@ fun CustomerPortalScreen(
     val referrals by vm.myReferrals.collectAsStateWithLifecycle()
     val mapsConfig by vm.mapsConfigSettings.collectAsStateWithLifecycle()
     val deliverySettings by vm.deliverySettings.collectAsStateWithLifecycle()
+    val cancellationFeePolicy by vm.cancellationFeePolicy.collectAsStateWithLifecycle()
     val upiConfig by vm.upiConfigSettings.collectAsStateWithLifecycle()
     val paymentGatewayConfig by vm.paymentGatewayConfig.collectAsStateWithLifecycle()
     val activeGatewaySession by vm.activeGatewaySession.collectAsStateWithLifecycle()
@@ -245,10 +250,10 @@ fun CustomerPortalScreen(
 
     var chatOrder by remember { mutableStateOf<com.example.model.Order?>(null) }
 
-    // Continuous mobile GPS tracking when enabled
-    LaunchedEffect(liveGpsEnabled) {
-        if (liveGpsEnabled && tracker.hasLocationPermission()) {
-            tracker.observeLiveLocationUpdates(10_000L).collect { loc ->
+    // One-time foreground GPS detect ONLY if user has not set a location yet and already granted permission
+    LaunchedEffect(Unit) {
+        if (currentPin.isBlank() && tracker.hasLocationPermission() && tracker.isDeviceLocationEnabled()) {
+            tracker.detectCurrentLocation().onSuccess { loc ->
                 vm.applyDetectedLocation(loc)
             }
         }
@@ -302,36 +307,32 @@ fun CustomerPortalScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        if (liveGpsEnabled) Icons.Rounded.MyLocation else Icons.Rounded.LocationOn,
+                                        Icons.Rounded.LocationOn,
                                         contentDescription = "Change location",
-                                        tint = if (liveGpsEnabled) ZomatoEmerald else MaterialTheme.colorScheme.primary,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(3.dp))
                                     Text(
-                                        "PIN $currentPin ▾",
+                                        text = if (currentPin.length == 6) {
+                                            "${currentLocality.ifBlank { "PIN $currentPin" }} ▾"
+                                        } else {
+                                            "Set Delivery Location ▾"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    if (liveGpsEnabled) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Surface(
-                                            color = ZomatoEmerald.copy(alpha = 0.14f),
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                "LIVE",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ZomatoEmerald,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                            )
-                                        }
-                                    }
                                 }
                                 Text(
-                                    currentLocality,
+                                    text = if (currentPin.length == 6) {
+                                        "PIN $currentPin • ${currentFullAddress.ifBlank { currentLocality }}"
+                                    } else {
+                                        "Tap to detect GPS or enter 6-digit PIN"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -633,15 +634,17 @@ fun CustomerPortalScreen(
                     orders = orders,
                     googleMapsApiKey = mapsConfig.googleMapsApiKey,
                     paymentGatewayConfig = paymentGatewayConfig,
+                    cancellationPolicy = cancellationFeePolicy,
                     onOpenChat = { ord ->
                         chatOrder = ord
                         vm.openOrderChat(ord.id)
                     },
-                    onCancelOrder = { ord -> vm.updateOrderStatus(ord, "CANCELLED") },
+                    onCancelOrder = { ord, reason -> vm.cancelCustomerOrder(ord, reason) },
                     onRetryPendingPayment = { ord, gw, method ->
                         vm.resumePendingOrderPayment(ord, gw, method)
                     },
-                    onOpenSos = { showSosDialog = true }
+                    onOpenSos = { showSosDialog = true },
+                    onMessage = { msg, err -> vm.showMessage(msg, err) }
                 )
 
                 3 -> CustomerHistoryAndRatingsTab(
@@ -654,7 +657,8 @@ fun CustomerPortalScreen(
                     },
                     onSubmitOrUpdateRating = { existing, order, stars, comment ->
                         vm.submitOrUpdateRating(existing, order, stars, comment)
-                    }
+                    },
+                    onMessage = { msg, err -> vm.showMessage(msg, err) }
                 )
 
                 4 -> if (account != null) {
@@ -760,33 +764,24 @@ fun CustomerPortalScreen(
     }
 
     if (showLocationDialog) {
-        AlertDialog(
-            onDismissRequest = { showLocationDialog = false },
-            title = { Text("Delivery Location & Live GPS") },
-            text = {
-                Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ServiceableAreaCard(
-                        currentPin = currentPin,
-                        currentLocality = currentLocality,
-                        currentFullAddress = currentFullAddress,
-                        hasValidated = hasValidatedPin,
-                        serviceableVendors = serviceableVendors,
-                        allApprovedVendors = allApprovedVendors,
-                        googleMapsApiKey = mapsConfig.googleMapsApiKey,
-                        liveGpsEnabled = liveGpsEnabled,
-                        onToggleLiveGps = { vm.setLiveGpsTracking(it) },
-                        onValidatePin = { pin, loc -> vm.validatePinCode(pin, loc) },
-                        onDetectedLocation = { loc -> vm.applyDetectedLocation(loc) },
-                        onManualLocationUpdate = { pin, loc, addr, lat, lng ->
-                            vm.updateManualLocation(pin, loc, addr, lat, lng)
-                        },
-                        onError = { msg -> vm.showMessage(msg, true) }
-                    )
-                }
+        DeliveryLocationPageDialog(
+            currentPin = currentPin,
+            currentLocality = currentLocality,
+            currentFullAddress = currentFullAddress,
+            hasValidated = hasValidatedPin,
+            serviceableVendors = serviceableVendors,
+            allApprovedVendors = allApprovedVendors,
+            googleMapsApiKey = mapsConfig.googleMapsApiKey,
+            liveGpsEnabled = false,
+            onToggleLiveGps = null,
+            onValidatePin = { pin, loc -> vm.validatePinCode(pin, loc) },
+            onDetectedLocation = { loc -> vm.applyDetectedLocation(loc) },
+            onManualLocationUpdate = { pin, loc, addr, lat, lng ->
+                vm.updateManualLocation(pin, loc, addr, lat, lng)
             },
-            confirmButton = {
-                TextButton(onClick = { showLocationDialog = false }) { Text("Done") }
-            }
+            onClearLocation = { vm.clearSelectedLocation() },
+            onError = { msg -> vm.showMessage(msg, true) },
+            onDismiss = { showLocationDialog = false }
         )
     }
 
@@ -1595,44 +1590,132 @@ private fun CustomerMarketTab(
                 }
             }
 
-            // Recently Ordered Carousel
+            // Recently Ordered Carousel (Compact Mini-Strip)
             if (recentlyOrdered.isNotEmpty()) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Order Again", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("order_again_section")
+                    ) {
+                        Text(
+                            "Order Again",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(recentlyOrdered, key = { "recent_${it.id}" }) { prod ->
                                 val qty = cartQuantities[prod.id] ?: 0
                                 Card(
-                                    modifier = Modifier.width(176.dp),
-                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .width(214.dp)
+                                        .testTag("order_again_card_${prod.id}"),
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         ProductOrVendorImage(
                                             imageData = prod.imageData,
                                             category = prod.category,
                                             contentDescription = prod.name,
-                                            modifier = Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(12.dp))
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                         )
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            if (prod.category == "FOOD" || prod.category == "BAKERY") {
-                                                DietaryTypeBadge(foodType = prod.foodType)
-                                            }
-                                            Text(prod.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            Text(FormatUtils.inr(prod.price), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                            ZomatoAddStepper(
-                                                quantity = qty,
-                                                onAdd = { onAddToCart(prod) },
-                                                onDelta = { onUpdateQty(prod.id, it) }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (prod.category == "FOOD" || prod.category == "BAKERY") {
+                                                    DietaryTypeBadge(foodType = prod.foodType)
+                                                }
+                                                Text(
+                                                    prod.name,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Text(
+                                                FormatUtils.inr(prod.price),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
+                                        }
+                                        if (qty <= 0) {
+                                            Surface(
+                                                onClick = { onAddToCart(prod) },
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier
+                                                    .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+                                                    .testTag("order_again_add_${prod.id}")
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        "+ Add",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.height(34.dp)
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    IconButton(
+                                                        onClick = { onUpdateQty(prod.id, -1) },
+                                                        modifier = Modifier
+                                                            .size(30.dp)
+                                                            .testTag("order_again_dec_${prod.id}")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Remove,
+                                                            contentDescription = "Decrease quantity",
+                                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        "$qty",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    IconButton(
+                                                        onClick = { onUpdateQty(prod.id, 1) },
+                                                        modifier = Modifier
+                                                            .size(30.dp)
+                                                            .testTag("order_again_inc_${prod.id}")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Add,
+                                                            contentDescription = "Increase quantity",
+                                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2076,24 +2159,30 @@ private fun CustomerCartCheckoutTab(
     var checkoutLegalAccepted by remember { mutableStateOf(false) }
     var checkoutLegalDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
 
+    val isCodAllowedForAccount = deliverySettings.codEnabled && !(account?.codDisabled == true)
+    val isAccountSuspended = account?.blocked == true
+    val blockedUntilMs = account?.blockedUntil?.toDate()?.time
+    val isAccountTemporarilyBlocked = blockedUntilMs != null && blockedUntilMs > System.currentTimeMillis()
+    val isOrderingBlocked = isAccountSuspended || isAccountTemporarilyBlocked
+
     val selectableGateways = remember(paymentGatewayConfig) {
         paymentGatewayConfig.checkoutSelectableGateways()
     }
     fun resolveDefaultOption(): String = when {
         selectableGateways.isNotEmpty() -> selectableGateways.first().code
         upiConfig.upiEnabled -> "UPI"
-        deliverySettings.codEnabled -> "COD"
+        isCodAllowedForAccount -> "COD"
         else -> "ONLINE"
     }
 
     var paymentMethod by remember { mutableStateOf(resolveDefaultOption()) }
     var selectedGatewaySubMethod by remember { mutableStateOf(GatewayPaymentMethod.UPI) }
 
-    LaunchedEffect(selectableGateways, upiConfig.upiEnabled, deliverySettings.codEnabled) {
+    LaunchedEffect(selectableGateways, upiConfig.upiEnabled, isCodAllowedForAccount) {
         val allowed = buildList {
             selectableGateways.forEach { add(it.code) }
             if (upiConfig.upiEnabled) add("UPI")
-            if (deliverySettings.codEnabled) add("COD")
+            if (isCodAllowedForAccount) add("COD")
             if (selectableGateways.isEmpty()) add("ONLINE")
         }
         if (paymentMethod !in allowed) {
@@ -2253,7 +2342,8 @@ private fun CustomerCartCheckoutTab(
                     tipAmount = tipAmount,
                     discountAmount = totalDiscount,
                     delivery = deliverySettings,
-                    engine = commissionEngine
+                    engine = commissionEngine,
+                    pendingCancellationFeeDue = account?.pendingCancellationFee?.coerceAtLeast(0.0) ?: 0.0
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2485,6 +2575,20 @@ private fun CustomerCartCheckoutTab(
                             }
 
                             Text("Payment Gateway & Method", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            if (account?.codDisabled == true) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("checkout_cod_disabled_notice")
+                                ) {
+                                    Text(
+                                        text = "Cash on Delivery is disabled for your account due to repeated cancellations. Please choose an online payment option.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -2510,7 +2614,7 @@ private fun CustomerCartCheckoutTab(
                                         modifier = Modifier.testTag("payment_upi_chip")
                                     )
                                 }
-                                if (deliverySettings.codEnabled) {
+                                if (isCodAllowedForAccount) {
                                     FilterChip(
                                         selected = paymentMethod == "COD",
                                         onClick = { paymentMethod = "COD" },
@@ -2669,6 +2773,23 @@ private fun CustomerCartCheckoutTab(
                             if (breakdown.platformFee > 0) {
                                 BillRow("Platform Fee", FormatUtils.inr(breakdown.platformFee))
                             }
+                            if (breakdown.pendingCancellationFeeDue > 0.0) {
+                                BillRow("Pending Cancellation Fee", FormatUtils.inr(breakdown.pendingCancellationFeeDue))
+                                Text(
+                                    "Unpaid stage-based cancellation fee from an earlier order. Settled automatically with this order.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("checkout_pending_cancellation_fee_note")
+                                )
+                            }
+                            if (breakdown.orderGstAmount > 0.0) {
+                                val gstPct = OrderBillPdfGenerator.formatPercent(breakdown.orderGstPercent)
+                                val halfPct = OrderBillPdfGenerator.formatPercent(breakdown.orderGstPercent / 2.0)
+                                BillRow(
+                                    label = "GST ($gstPct% • CGST $halfPct% + SGST $halfPct%)",
+                                    value = FormatUtils.inr(breakdown.orderGstAmount)
+                                )
+                            }
                             BillRow("Partner Tip", FormatUtils.inr(breakdown.tipAmount))
                             if (couponDiscount > 0 && selectedCoupon != null) {
                                 BillRow("Coupon (${selectedCoupon.code})", "-${FormatUtils.inr(couponDiscount)}")
@@ -2698,7 +2819,43 @@ private fun CustomerCartCheckoutTab(
                                     Text("${strings.registerLogin} • ${strings.placeOrder}")
                                 }
                             } else {
-                                if (!checkoutLegalAccepted) {
+                                if (isOrderingBlocked) {
+                                    val blockTitle = if (isAccountSuspended) {
+                                        "Account Suspended"
+                                    } else {
+                                        "Ordering Temporarily Paused"
+                                    }
+                                    val blockMessage = if (isAccountSuspended) {
+                                        "Your account has been suspended by Admin and cannot place new orders. Please contact Support."
+                                    } else {
+                                        val untilText = blockedUntilMs?.let { CancellationAbuseEngine.formatUnlockTime(it) } ?: "24 hours"
+                                        "Due to repeated order cancellations, ordering is paused until $untilText. You can place orders again after this cooldown ends."
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_abuse_block_banner")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                blockTitle,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Text(
+                                                blockMessage,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!checkoutLegalAccepted && !isOrderingBlocked) {
                                     Text(
                                         text = "Tick the consent box above to accept the Terms, Privacy & Refund Policy before placing your order.",
                                         style = MaterialTheme.typography.bodySmall,
@@ -2722,7 +2879,7 @@ private fun CustomerCartCheckoutTab(
                                             onPlaceOrder(deliveryAddress, paymentMethod, useWallet, finalRef, validCoupon)
                                         }
                                     },
-                                    enabled = breakdown.meetsMinOrder && breakdown.withinRadius && !gatewayCheckoutBusy && checkoutLegalAccepted,
+                                    enabled = breakdown.meetsMinOrder && breakdown.withinRadius && !gatewayCheckoutBusy && checkoutLegalAccepted && !isOrderingBlocked,
                                     modifier = Modifier.fillMaxWidth().height(52.dp).testTag("place_order_button")
                                 ) {
                                     if (gatewayCheckoutBusy) {
@@ -2733,6 +2890,8 @@ private fun CustomerCartCheckoutTab(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text("Initializing Secure Payment...")
+                                    } else if (isOrderingBlocked) {
+                                        Text(if (isAccountSuspended) "Account Suspended" else "Ordering Paused (Cooldown Active)")
                                     } else if (selectedGatewayProvider != null) {
                                         Text("Pay via ${selectedGatewayProvider.displayName} • ${FormatUtils.inr(breakdown.totalAmount)}")
                                     } else {

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#E54B4B" />
+  <title>EmoKart Admin — Web Portal</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">EK</div>
+        <div>
+          <h1 class="brand-title">EmoKart Admin</h1>
+          <p class="brand-subtitle">Cross-Device Web Console</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="themeToggleBtn" type="button" class="btn btn-ghost" aria-label="Toggle Day and Night mode">
+          Night Mode
+        </button>
+        <div id="userChip" class="user-chip hidden">
+          <span id="userEmailLabel" class="user-email"></span>
+          <button id="signOutBtn" type="button" class="btn btn-outline btn-sm">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Login View -->
+    <main id="loginView" class="login-wrapper">
+      <section class="card login-card" aria-labelledby="loginHeading">
+        <div class="pill-badge">Authorized Admin Access Only</div>
+        <h2 id="loginHeading" class="login-title">Sign in to EmoKart Admin</h2>
+        <p class="muted">
+          Manage live orders, vendors, delivery partners, platform fees, GST, cancellation abuse flags,
+          and support tickets from any phone, tablet, or computer.
+        </p>
+
+        <div id="loginStatusBanner" class="banner hidden" role="alert"></div>
+
+        <button id="googleSignInBtn" type="button" class="btn btn-primary btn-lg full-width">
+          Sign in with Google
+        </button>
+
+        <p class="helper-note">
+          Protected by Firebase Authentication &amp; Firestore Security Rules. Only verified EmoKart Admin
+          Google accounts are permitted to access live data.
+        </p>
+      </section>
+    </main>
+
+    <!-- Main Dashboard View -->
+    <div id="dashboardView" class="dashboard-layout hidden">
+      <nav class="tab-nav" aria-label="Admin sections">
+        <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
+        <button type="button" class="tab-btn" data-tab="orders">Live Orders</button>
+        <button type="button" class="tab-btn" data-tab="vendors">Vendors</button>
+        <button type="button" class="tab-btn" data-tab="flagged">Flagged Users</button>
+        <button type="button" class="tab-btn" data-tab="fees">Fees &amp; GST</button>
+        <button type="button" class="tab-btn" data-tab="support">Support</button>
+      </nav>
+
+      <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <main class="content-area">
+        <!-- Overview Tab -->
+        <section id="tab-overview" class="tab-panel active">
+          <div class="section-header">
+            <h2>Live Operations Overview</h2>
+            <button id="refreshAllBtn" type="button" class="btn btn-outline btn-sm">Refresh</button>
+          </div>
+          <div id="kpiGrid" class="kpi-grid"></div>
+          <div class="card">
+            <h3 class="card-title">Recent Orders</h3>
+            <div id="recentOrdersList" class="stack-list"></div>
+          </div>
+        </section>
+
+        <!-- Orders Tab -->
+        <section id="tab-orders" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Live Orders</h2>
+            <select id="orderStatusFilter" class="input select-sm" aria-label="Filter orders by status">
+              <option value="ALL">All Statuses</option>
+              <option value="PLACED">Placed</option>
+              <option value="ACCEPTED">Accepted</option>
+              <option value="PREPARING">Preparing</option>
+              <option value="READY_FOR_PICKUP">Ready for Pickup</option>
+              <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
+              <option value="DELIVERED">Delivered</option>
+              <option value="CANCELLED">Cancelled</option>
+              <option value="REFUNDED">Refunded</option>
+            </select>
+          </div>
+          <div id="ordersList" class="stack-list"></div>
+        </section>
+
+        <!-- Vendors Tab -->
+        <section id="tab-vendors" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Vendors &amp; Store Approvals</h2>
+          </div>
+          <div id="vendorsList" class="stack-list"></div>
+        </section>
+
+        <!-- Flagged Users Tab -->
+        <section id="tab-flagged" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Flagged &amp; Blocked Users (Abuse Protection)</h2>
+          </div>
+          <div id="flaggedUsersList" class="stack-list"></div>
+        </section>
+
+        <!-- Fees, GST & Cancellation Policy Tab -->
+        <section id="tab-fees" class="tab-panel hidden">
+          <div class="two-col-grid">
+            <form id="deliverySettingsForm" class="card form-stack">
+              <h3 class="card-title">Platform Fee, GST &amp; Delivery Settings</h3>
+              <label class="field">
+                <span>Platform Fee (₹)</span>
+                <input id="inputPlatformFee" type="number" step="0.5" min="0" max="1000" class="input" required />
+              </label>
+              <label class="field">
+                <span>Order GST (%)</span>
+                <input id="inputOrderGst" type="number" step="0.5" min="0" max="28" class="input" required />
+              </label>
+              <label class="field">
+                <span>Base Delivery Charge (₹)</span>
+                <input id="inputBaseDelivery" type="number" step="1" min="0" max="10000" class="input" required />
+              </label>
+              <label class="field">
+                <span>Per-Km Delivery Charge (₹)</span>
+                <input id="inputPerKm" type="number" step="0.5" min="0" max="1000" class="input" required />
+              </label>
+              <label class="field">
+                <span>Free Delivery Above (₹)</span>
+                <input id="inputFreeDelivery" type="number" step="1" min="0" max="100000" class="input" required />
+              </label>
+              <label class="field">
+                <span>Global Min Order Amount (₹)</span>
+                <input id="inputGlobalMinOrder" type="number" step="1" min="0" max="100000" class="input" required />
+              </label>
+              <label class="field">
+                <span>Delivery Radius (km)</span>
+                <input id="inputDeliveryRadius" type="number" step="0.5" min="0" max="500" class="input" required />
+              </label>
+              <label class="checkbox-field">
+                <input id="inputCodEnabled" type="checkbox" />
+                <span>Enable Cash on Delivery (COD) globally</span>
+              </label>
+              <button type="submit" class="btn btn-primary full-width">Save Platform Fee &amp; GST</button>
+            </form>
+
+            <form id="cancellationPolicyForm" class="card form-stack">
+              <h3 class="card-title">Stage-Based Cancellation Policy</h3>
+              <label class="checkbox-field">
+                <input id="inputCancelEnabled" type="checkbox" />
+                <span>Enable Stage-Based Cancellation Fees</span>
+              </label>
+              <label class="checkbox-field">
+                <input id="inputFreeBeforeAccept" type="checkbox" />
+                <span>Free cancellation before vendor accepts</span>
+              </label>
+              <label class="field">
+                <span>After Vendor Accepts (%)</span>
+                <input id="inputAfterAcceptPct" type="number" step="1" min="0" max="100" class="input" required />
+              </label>
+              <label class="field">
+                <span>During Preparation (%)</span>
+                <input id="inputAfterPrepPct" type="number" step="1" min="0" max="100" class="input" required />
+              </label>
+              <label class="field">
+                <span>After Ready / Picked Up (%)</span>
+                <input id="inputAfterReadyPct" type="number" step="1" min="0" max="100" class="input" required />
+              </label>
+              <label class="field">
+                <span>Minimum Fee (₹)</span>
+                <input id="inputFlatMinFee" type="number" step="1" min="0" max="500" class="input" required />
+              </label>
+              <label class="field">
+                <span>Maximum Penalty Cap (₹)</span>
+                <input id="inputMaxPenaltyCap" type="number" step="1" min="0" max="5000" class="input" required />
+              </label>
+              <label class="checkbox-field">
+                <input id="inputNotifyVendor" type="checkbox" />
+                <span>Auto-alert Vendor on suspicious cancel</span>
+              </label>
+              <label class="checkbox-field">
+                <input id="inputNotifyRider" type="checkbox" />
+                <span>Auto-alert Rider on suspicious cancel</span>
+              </label>
+              <button type="submit" class="btn btn-primary full-width">Save Cancellation Policy</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- Support Tickets Tab -->
+        <section id="tab-support" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Support Tickets &amp; Disputes</h2>
+          </div>
+          <div id="supportTicketsList" class="stack-list"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

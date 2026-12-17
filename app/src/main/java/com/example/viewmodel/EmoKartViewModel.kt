@@ -11,6 +11,9 @@ import com.example.model.Account
 import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
+import com.example.model.CancellationAbuseEngine
+import com.example.model.CancellationFeePolicy
+import com.example.model.CancellationLog
 import com.example.model.CartItem
 import com.example.model.CatalogCategory
 import com.example.model.CatalogSubCategory
@@ -129,22 +132,24 @@ class EmoKartViewModel(
     private val _authBusy = MutableStateFlow(false)
     val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
 
-    private val _selectedPinCode = MutableStateFlow("400001")
+    private val initialSavedLocation = sessionStore?.loadSelectedLocation()
+
+    private val _selectedPinCode = MutableStateFlow(initialSavedLocation?.pinCode.orEmpty())
     val selectedPinCode: StateFlow<String> = _selectedPinCode.asStateFlow()
 
-    private val _selectedLocality = MutableStateFlow("Fort, Mumbai")
+    private val _selectedLocality = MutableStateFlow(initialSavedLocation?.locality.orEmpty())
     val selectedLocality: StateFlow<String> = _selectedLocality.asStateFlow()
 
-    private val _selectedFullAddress = MutableStateFlow("Fort, Mumbai, Maharashtra 400001")
+    private val _selectedFullAddress = MutableStateFlow(initialSavedLocation?.fullAddress.orEmpty())
     val selectedFullAddress: StateFlow<String> = _selectedFullAddress.asStateFlow()
 
-    private val _currentLat = MutableStateFlow(18.9388)
+    private val _currentLat = MutableStateFlow(initialSavedLocation?.latitude ?: 0.0)
     val currentLat: StateFlow<Double> = _currentLat.asStateFlow()
 
-    private val _currentLng = MutableStateFlow(72.8354)
+    private val _currentLng = MutableStateFlow(initialSavedLocation?.longitude ?: 0.0)
     val currentLng: StateFlow<Double> = _currentLng.asStateFlow()
 
-    private val _hasValidatedPin = MutableStateFlow(false)
+    private val _hasValidatedPin = MutableStateFlow(initialSavedLocation != null && FormatUtils.isValidIndianPin(initialSavedLocation.pinCode))
     val hasValidatedPin: StateFlow<Boolean> = _hasValidatedPin.asStateFlow()
 
     private val _showAuthPortal = MutableStateFlow(false)
@@ -221,6 +226,11 @@ class EmoKartViewModel(
         _isDemoAdminMode.flatMapLatest { demo ->
             if (demo) demoAdminStore.deliverySettings else repository.observeDeliverySettings()
         }.safeStateIn(DeliverySettings(), "delivery_settings")
+
+    val cancellationFeePolicy: StateFlow<CancellationFeePolicy> =
+        _isDemoAdminMode.flatMapLatest { demo ->
+            if (demo) demoAdminStore.cancellationFeePolicy else repository.observeCancellationFeePolicy()
+        }.safeStateIn(CancellationFeePolicy(), "cancellation_policy")
 
     private val paymentGatewayClient = PaymentGatewayClient()
 
@@ -324,7 +334,9 @@ class EmoKartViewModel(
         _vegModeOn
     ) { list, pin, acc, vegStrict ->
         list.filter { v ->
-            val matchesPin = v.isEffectivelyOpen() && (v.pinCode == pin || pin in v.servicePinCodes)
+            val matchesPin = v.isEffectivelyOpen() && (
+                pin.isBlank() || v.pinCode == pin || pin in v.servicePinCodes
+            )
             val matchesVegStore = if (acc != null && vegStrict) v.isVegetarianStore() else true
             matchesPin && matchesVegStore
         }
@@ -488,8 +500,10 @@ class EmoKartViewModel(
             repository.setActiveSessionUid(stored.sessionUid)
             _sessionUid.value = stored.sessionUid
             _activeAccountId.value = stored.accountId
-            if (FormatUtils.isValidIndianPin(stored.pinCode)) {
+            if (_selectedPinCode.value.isBlank() && FormatUtils.isValidIndianPin(stored.pinCode)) {
                 _selectedPinCode.value = stored.pinCode
+                _selectedLocality.value = "PIN ${stored.pinCode}"
+                _selectedFullAddress.value = "PIN ${stored.pinCode}"
                 _hasValidatedPin.value = true
             }
             viewModelScope.launch {
@@ -501,8 +515,9 @@ class EmoKartViewModel(
                         repository.setActiveSessionUid(firebaseAuthUid)
                     } else {
                         _cachedActiveAccount.value = acc
-                        _selectedPinCode.value = acc.pinCode
-                        _hasValidatedPin.value = true
+                        if (_selectedPinCode.value.isBlank() && FormatUtils.isValidIndianPin(acc.pinCode)) {
+                            applyAccountLocationIfUnset(acc)
+                        }
                         if (acc.preferredLanguage.isNotBlank()) {
                             _preferredLanguage.value = acc.preferredLanguage
                             sessionStore.saveLanguage(acc.preferredLanguage)
@@ -511,6 +526,42 @@ class EmoKartViewModel(
                 }
             }
         }
+    }
+
+    private fun persistCurrentLocation() {
+        sessionStore?.saveSelectedLocation(
+            com.example.data.StoredLocation(
+                pinCode = _selectedPinCode.value,
+                locality = _selectedLocality.value,
+                fullAddress = _selectedFullAddress.value,
+                latitude = _currentLat.value,
+                longitude = _currentLng.value
+            )
+        )
+    }
+
+    private fun applyAccountLocationIfUnset(account: Account) {
+        val accPin = account.pinCode.trim()
+        val accAddr = account.address.orEmpty().trim()
+        // Never overwrite an unset location with synthetic default Mumbai when the account has no real saved address
+        val isLegacySyntheticMumbai = accPin == "400001" && (
+            accAddr.isBlank() ||
+                accAddr.equals("Fort, Mumbai", ignoreCase = true) ||
+                accAddr.equals("PIN 400001", ignoreCase = true)
+        )
+        if (!FormatUtils.isValidIndianPin(accPin) || isLegacySyntheticMumbai) return
+        _selectedPinCode.value = accPin
+        val localityFromAddr = accAddr.substringBefore(",").trim().ifBlank { "PIN $accPin" }
+        _selectedLocality.value = localityFromAddr
+        _selectedFullAddress.value = accAddr.ifBlank { "PIN $accPin" }
+        val accLat = account.latitude ?: 0.0
+        val accLng = account.longitude ?: 0.0
+        if (accLat != 0.0 || accLng != 0.0) {
+            _currentLat.value = accLat
+            _currentLng.value = accLng
+        }
+        _hasValidatedPin.value = true
+        persistCurrentLocation()
     }
 
     // Admin streams (active ONLY during Admin session; Demo Admin reads strictly from sandboxed DemoAdminStore)
@@ -523,6 +574,31 @@ class EmoKartViewModel(
             else -> flowOf(emptyList())
         }
     }.safeStateIn(emptyList(), "admin_accounts")
+
+    private val _selectedFlaggedAccountId = MutableStateFlow<String?>(null)
+    val selectedFlaggedAccountId: StateFlow<String?> = _selectedFlaggedAccountId.asStateFlow()
+
+    val selectedFlaggedAccountCancellationLogs: StateFlow<List<CancellationLog>> = combine(
+        _isAdminSession,
+        _isDemoAdminMode,
+        _selectedFlaggedAccountId
+    ) { admin, demo, accId ->
+        Triple(admin, demo, accId)
+    }.flatMapLatest { (admin, demo, accId) ->
+        if (accId.isNullOrBlank()) {
+            flowOf(emptyList())
+        } else if (demo) {
+            demoAdminStore.cancellationLogsByAccount.map { it[accId].orEmpty() }
+        } else if (admin) {
+            repository.observeCancellationLogsForAccount(accId)
+        } else {
+            flowOf(emptyList())
+        }
+    }.safeStateIn(emptyList(), "flagged_user_cancellation_logs")
+
+    fun selectFlaggedAccountForLogs(accountId: String?) {
+        _selectedFlaggedAccountId.value = accountId
+    }
 
     val adminAllVendors: StateFlow<List<Vendor>> = combine(_isAdminSession, _isDemoAdminMode) { admin, demo ->
         admin to demo
@@ -731,7 +807,9 @@ class EmoKartViewModel(
     }
 
     fun setLiveGpsTracking(enabled: Boolean) {
-        _liveGpsTrackingEnabled.value = enabled
+        // Customer / user app uses foreground one-time location only; continuous tracking is strictly blocked.
+        val isPartner = activeAccount.value?.role == "PARTNER"
+        _liveGpsTrackingEnabled.value = enabled && isPartner
     }
 
     fun setPreferredLanguage(languageCode: String) {
@@ -916,6 +994,18 @@ class EmoKartViewModel(
             _selectedFullAddress.value = if (locality.contains(clean)) locality else "$locality, $clean"
         }
         _hasValidatedPin.value = true
+        persistCurrentLocation()
+    }
+
+    fun clearSelectedLocation() {
+        _selectedPinCode.value = ""
+        _selectedLocality.value = ""
+        _selectedFullAddress.value = ""
+        _currentLat.value = 0.0
+        _currentLng.value = 0.0
+        _hasValidatedPin.value = false
+        _liveGpsTrackingEnabled.value = false
+        sessionStore?.clearSelectedLocation()
     }
 
     fun applyDetectedLocation(loc: DetectedLocation) {
@@ -940,6 +1030,7 @@ class EmoKartViewModel(
         } else {
             showMessage("Full address selected — please verify your 6-digit PIN code.", true)
         }
+        persistCurrentLocation()
 
         val effectivePin = validPin ?: _selectedPinCode.value
         val effectiveLat = if (loc.latitude == 0.0 && loc.longitude == 0.0) _currentLat.value else loc.latitude
@@ -1040,14 +1131,18 @@ class EmoKartViewModel(
         _activeAccountId.value = account.id
         _isAdminSession.value = false
         _showAuthPortal.value = false
-        _selectedPinCode.value = account.pinCode
-        _hasValidatedPin.value = true
+        if (_selectedPinCode.value.isBlank()) {
+            applyAccountLocationIfUnset(account)
+        }
         _vegModeOn.value = false
+        if (account.role != "PARTNER") {
+            _liveGpsTrackingEnabled.value = false
+        }
         if (account.preferredLanguage.isNotBlank()) {
             _preferredLanguage.value = account.preferredLanguage
             sessionStore?.saveLanguage(account.preferredLanguage)
         }
-        sessionStore?.save(account.id, account.authUid, account.pinCode)
+        sessionStore?.save(account.id, account.authUid, _selectedPinCode.value.ifBlank { account.pinCode })
     }
 
     fun registerAccount(
@@ -1331,14 +1426,26 @@ class EmoKartViewModel(
             return showMessage("${vendor.shopName} is currently ${vendor.storeAvailabilityLabel()}", true)
         }
         if (deliveryAddress.trim().length < 3) return showMessage("Enter a valid delivery address", true)
+        val effectivePin = _selectedPinCode.value.trim().ifBlank { acc.pinCode.trim() }
+        if (!FormatUtils.isValidIndianPin(effectivePin)) {
+            return showMessage("Please set your delivery location & 6-digit PIN code first", true)
+        }
 
         val subtotal = items.sumOf { it.product.price * it.quantity }
         val tip = _tipAmount.value
         val walletDiscount = if (applyWalletDiscount) minOf(acc.walletBalance, subtotal * 0.25) else 0.0
-        val distanceKm = GeoUtils.haversineKm(vendor.latitude, vendor.longitude, _currentLat.value, _currentLng.value)
+        val effLat = if (_currentLat.value != 0.0 || _currentLng.value != 0.0) _currentLat.value else (acc.latitude ?: 0.0)
+        val effLng = if (_currentLat.value != 0.0 || _currentLng.value != 0.0) _currentLng.value else (acc.longitude ?: 0.0)
+        val distanceKm = if (effLat == 0.0 && effLng == 0.0) 0.0
+        else GeoUtils.haversineKm(vendor.latitude, vendor.longitude, effLat, effLng)
         val delivery = deliverySettings.value
-        if (paymentMethod.equals("COD", ignoreCase = true) && !delivery.codEnabled) {
-            return showMessage("Cash on Delivery (COD) is currently disabled by Admin. Please choose UPI or Online payment.", true)
+        val placementGuard = CancellationAbuseEngine.canPlaceOrder(
+            account = acc,
+            paymentMethod = paymentMethod,
+            globalCodEnabled = delivery.codEnabled
+        )
+        if (!placementGuard.allowed) {
+            return showMessage(placementGuard.message, true)
         }
         val engine = commissionEngineSettings.value
         val payoutCfg = partnerPayoutSettings.value
@@ -1383,7 +1490,8 @@ class EmoKartViewModel(
             engine = engine,
             partnerPayoutConfig = payoutCfg,
             vendorCommissionConfig = vendorCommissionConfig.value,
-            isPeakHour = isPeakNow
+            isPeakHour = isPeakNow,
+            pendingCancellationFeeDue = acc.pendingCancellationFee.coerceAtLeast(0.0)
         )
 
         if (!breakdown.withinRadius) {
@@ -1453,6 +1561,14 @@ class EmoKartViewModel(
         appliedCoupon: CouponOffer? = null
     ) {
         val acc = activeAccount.value ?: return showMessage("Please login first", true)
+        val placementGuard = CancellationAbuseEngine.canPlaceOrder(
+            account = acc,
+            paymentMethod = gateway.code,
+            globalCodEnabled = deliverySettings.value.codEnabled
+        )
+        if (!placementGuard.allowed) {
+            return showMessage(placementGuard.message, true)
+        }
         val items = _cart.value
         if (items.isEmpty()) return showMessage("Your cart is empty", true)
         val vendorId = items.first().product.vendorId
@@ -1462,6 +1578,10 @@ class EmoKartViewModel(
             return showMessage("${vendor.shopName} is currently ${vendor.storeAvailabilityLabel()}", true)
         }
         if (deliveryAddress.trim().length < 3) return showMessage("Enter a valid delivery address", true)
+        val effectivePin = _selectedPinCode.value.trim().ifBlank { acc.pinCode.trim() }
+        if (!FormatUtils.isValidIndianPin(effectivePin)) {
+            return showMessage("Please set your delivery location & 6-digit PIN code first", true)
+        }
 
         val gwCfg = paymentGatewayConfig.value
         if (gateway !in gwCfg.checkoutSelectableGateways()) {
@@ -1477,7 +1597,10 @@ class EmoKartViewModel(
         val subtotal = items.sumOf { it.product.price * it.quantity }
         val tip = _tipAmount.value
         val walletDiscount = if (applyWalletDiscount) minOf(acc.walletBalance, subtotal * 0.25) else 0.0
-        val distanceKm = GeoUtils.haversineKm(vendor.latitude, vendor.longitude, _currentLat.value, _currentLng.value)
+        val effLat = if (_currentLat.value != 0.0 || _currentLng.value != 0.0) _currentLat.value else (acc.latitude ?: 0.0)
+        val effLng = if (_currentLat.value != 0.0 || _currentLng.value != 0.0) _currentLng.value else (acc.longitude ?: 0.0)
+        val distanceKm = if (effLat == 0.0 && effLng == 0.0) 0.0
+        else GeoUtils.haversineKm(vendor.latitude, vendor.longitude, effLat, effLng)
         val delivery = deliverySettings.value
         val engine = commissionEngineSettings.value
         val payoutCfg = partnerPayoutSettings.value
@@ -1518,7 +1641,8 @@ class EmoKartViewModel(
             engine = engine,
             partnerPayoutConfig = payoutCfg,
             vendorCommissionConfig = vendorCommissionConfig.value,
-            isPeakHour = isPeakNow
+            isPeakHour = isPeakNow,
+            pendingCancellationFeeDue = acc.pendingCancellationFee.coerceAtLeast(0.0)
         )
         if (!breakdown.withinRadius) {
             return showMessage("Store is ${breakdown.distanceKm} km away (outside ${delivery.deliveryRadiusKm} km delivery radius)", true)
@@ -1834,7 +1958,9 @@ class EmoKartViewModel(
                 totalAmount = session.amountInr,
                 tipAmount = _tipAmount.value,
                 walletDiscountAmount = session.walletDiscountAmount,
-                appliedCouponId = session.appliedCouponId
+                appliedCouponId = session.appliedCouponId,
+                previousCancellationFeeDue = orderFromStream?.previousCancellationFeeDue
+                    ?: acc.pendingCancellationFee.coerceAtLeast(0.0)
             ).onSuccess {
                 _cart.value = emptyList()
                 _appliedCouponCode.value = ""
@@ -1898,6 +2024,114 @@ class EmoKartViewModel(
             repository.updateOrderStatus(order, newStatus)
                 .onSuccess { showMessage("Order updated to $newStatus") }
                 .onFailure { showMessage(it.localizedMessage ?: "Update failed", true) }
+        }
+    }
+
+    fun cancelCustomerOrder(order: Order, reason: String) {
+        val acc = activeAccount.value
+        if (acc == null || acc.role != "CUSTOMER") {
+            updateOrderStatus(order, "CANCELLED")
+            return
+        }
+        val activePolicy = cancellationFeePolicy.value
+        viewModelScope.launch {
+            repository.cancelOrderWithAbuseProtection(
+                order = order,
+                customerAccount = acc,
+                reason = reason,
+                policy = activePolicy
+            ).onSuccess { outcome ->
+                val d = outcome.decision
+                val fee = outcome.feeEstimate
+                val feeMsg = if (fee.feeAmount > 0.0) {
+                    " Stage cancellation fee ${com.example.util.FormatUtils.inr(fee.feeAmount)} added to next order."
+                } else {
+                    " Free cancellation (₹0)."
+                }
+                if (d.abuseTriggered && d.newBlockedUntilMillis != null) {
+                    val unlockStr = CancellationAbuseEngine.formatUnlockTime(d.newBlockedUntilMillis)
+                    showMessage(
+                        "Order cancelled.$feeMsg Repeated cancellations detected — new orders paused until $unlockStr & COD disabled.",
+                        true
+                    )
+                } else {
+                    showMessage(
+                        "Order cancelled.$feeMsg (${d.cancellationCount24h}/${CancellationAbuseEngine.MAX_CANCELS_24H} cancellations in 24h)."
+                    )
+                }
+            }.onFailure { err ->
+                showMessage(err.localizedMessage ?: "Failed to cancel order", true)
+            }
+        }
+    }
+
+    fun adminSaveCancellationFeePolicy(policy: CancellationFeePolicy) {
+        if (!_isAdminSession.value) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.saveCancellationFeePolicy(policy)
+            showMessage("Cancellation fee & partner alert policy saved! (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveCancellationFeePolicy(policy)
+                .onSuccess { showMessage("Stage-based cancellation fee & partner alert policy saved!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to save cancellation policy", true) }
+        }
+    }
+
+    fun adminWaiveUserCancellationFee(account: Account) {
+        if (!_isAdminSession.value) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.waiveUserCancellationFee(account)
+            showMessage("Pending cancellation fee waived for ${account.fullName}! (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.adminWaiveUserCancellationFee(account)
+                .onSuccess { showMessage("Pending cancellation fee waived for ${account.fullName}!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to waive cancellation fee", true) }
+        }
+    }
+
+    fun adminResetUserCancellationWarnings(account: Account) {
+        if (!_isAdminSession.value) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.resetUserCancellationWarnings(account)
+            showMessage("Warnings reset, fees waived & ${account.fullName} unblocked! (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.adminResetUserCancellationWarnings(account)
+                .onSuccess { showMessage("Warnings reset, fees waived & ${account.fullName} unblocked!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to unblock user", true) }
+        }
+    }
+
+    fun adminReEnableUserCod(account: Account) {
+        if (!_isAdminSession.value) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.reEnableUserCod(account)
+            showMessage("COD re-enabled for ${account.fullName}! (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.adminReEnableUserCod(account)
+                .onSuccess { showMessage("Cash on Delivery re-enabled for ${account.fullName}!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to re-enable COD", true) }
+        }
+    }
+
+    fun adminPermanentlySuspendUser(account: Account) {
+        if (!_isAdminSession.value) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.permanentlySuspendUser(account)
+            showMessage("${account.fullName} permanently suspended! (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.adminPermanentlySuspendUser(account)
+                .onSuccess { showMessage("${account.fullName} permanently suspended!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to suspend user", true) }
         }
     }
 
@@ -3372,6 +3606,52 @@ class EmoKartViewModel(
             repository.saveDeliverySettings(updated)
                 .onSuccess { showMessage("Cash on Delivery ${if (enabled) "enabled" else "disabled"}!") }
                 .onFailure { showMessage(it.localizedMessage ?: "Failed to update COD setting", true) }
+        }
+    }
+
+    fun adminSetPlatformFee(amountInr: Double) {
+        if (!_isAdminSession.value) return
+        val sanitized = kotlin.math.round(amountInr.coerceIn(0.0, 1000.0) * 100.0) / 100.0
+        val updated = deliverySettings.value.copy(platformFee = sanitized)
+        val formattedFee = String.format(java.util.Locale.US, "₹%.2f", sanitized)
+        val successText = if (sanitized <= 0.0) {
+            "Platform Fee waived (₹0.00 per order)!"
+        } else {
+            "Platform Fee set to $formattedFee per order!"
+        }
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.deliverySettings.value = updated
+            showMessage("$successText (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveDeliverySettings(updated)
+                .onSuccess { showMessage(successText) }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to update Platform Fee", true) }
+        }
+    }
+
+    fun adminSetOrderGstPercent(percent: Double) {
+        if (!_isAdminSession.value) return
+        val sanitized = kotlin.math.round(percent.coerceIn(0.0, 28.0) * 100.0) / 100.0
+        val updated = deliverySettings.value.copy(orderGstPercent = sanitized)
+        val formattedPct = if (sanitized % 1.0 == 0.0) "${sanitized.toInt()}%"
+        else String.format(java.util.Locale.US, "%.2f%%", sanitized)
+        val successText = if (sanitized <= 0.0) {
+            "Order GST disabled (0% — No GST charged at checkout)!"
+        } else {
+            val half = String.format(java.util.Locale.US, "%.2f", sanitized / 2.0).trimEnd('0').trimEnd('.')
+            "Order GST set to $formattedPct (CGST $half% + SGST $half%)!"
+        }
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.deliverySettings.value = updated
+            showMessage("$successText (Demo Mode)")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveDeliverySettings(updated)
+                .onSuccess { showMessage(successText) }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to update Order GST", true) }
         }
     }
 
