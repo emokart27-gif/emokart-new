@@ -242,7 +242,6 @@ fun CustomerPortalScreen(
     val mapsConfig by vm.mapsConfigSettings.collectAsStateWithLifecycle()
     val deliverySettings by vm.deliverySettings.collectAsStateWithLifecycle()
     val cancellationFeePolicy by vm.cancellationFeePolicy.collectAsStateWithLifecycle()
-    val googlePayConfig by vm.googlePayConfigSettings.collectAsStateWithLifecycle()
     val paymentGatewayConfig by vm.paymentGatewayConfig.collectAsStateWithLifecycle()
     val activeGatewaySession by vm.activeGatewaySession.collectAsStateWithLifecycle()
     val gatewayCheckoutBusy by vm.gatewayCheckoutBusy.collectAsStateWithLifecycle()
@@ -595,7 +594,6 @@ fun CustomerPortalScreen(
                         customerLng = currentLng,
                         cartVendor = cartVendor,
                         deliverySettings = deliverySettings,
-                        googlePayConfig = googlePayConfig,
                         paymentGatewayConfig = paymentGatewayConfig,
                         activeGatewaySession = activeGatewaySession,
                         gatewayCheckoutBusy = gatewayCheckoutBusy,
@@ -2291,7 +2289,6 @@ private fun CustomerCartCheckoutTab(
     customerLng: Double,
     cartVendor: Vendor?,
     deliverySettings: DeliverySettings,
-    googlePayConfig: com.example.model.GooglePayConfigSettings,
     paymentGatewayConfig: PaymentGatewayPublicConfig,
     activeGatewaySession: ActiveGatewayCheckoutSession?,
     gatewayCheckoutBusy: Boolean,
@@ -2345,19 +2342,16 @@ private fun CustomerCartCheckoutTab(
     }
     fun resolveDefaultOption(): String = when {
         selectableGateways.isNotEmpty() -> selectableGateways.first().code
-        googlePayConfig.isReadyForCheckout() -> "GOOGLE_PAY"
         isCodAllowedForAccount -> "COD"
-        googlePayConfig.googlePayEnabled -> "GOOGLE_PAY"
         else -> "ONLINE"
     }
 
     var paymentMethod by remember { mutableStateOf(resolveDefaultOption()) }
     var selectedGatewaySubMethod by remember { mutableStateOf(GatewayPaymentMethod.UPI) }
 
-    LaunchedEffect(selectableGateways, googlePayConfig.googlePayEnabled, isCodAllowedForAccount) {
+    LaunchedEffect(selectableGateways, isCodAllowedForAccount) {
         val allowed = buildList {
             selectableGateways.forEach { add(it.code) }
-            if (googlePayConfig.googlePayEnabled) add("GOOGLE_PAY")
             if (isCodAllowedForAccount) add("COD")
             if (selectableGateways.isEmpty()) add("ONLINE")
         }
@@ -2375,45 +2369,6 @@ private fun CustomerCartCheckoutTab(
     LaunchedEffect(availableSubMethods) {
         if (availableSubMethods.isNotEmpty() && selectedGatewaySubMethod !in availableSubMethods) {
             selectedGatewaySubMethod = availableSubMethods.first()
-        }
-    }
-
-    var googlePayRef by remember { mutableStateOf("") }
-    var googlePayStatusMsg by remember { mutableStateOf<String?>(null) }
-    var showGooglePayModal by remember { mutableStateOf(false) }
-    var pendingGooglePayCoupon by remember { mutableStateOf<CouponOffer?>(null) }
-    var pendingGooglePayAmount by remember { mutableStateOf(0.0) }
-
-    fun launchGooglePayApp(amountInr: Double) {
-        val tn = "${googlePayConfig.transactionNotePrefix} #${System.currentTimeMillis() % 100000}"
-        val uri = Uri.parse("upi://pay").buildUpon()
-            .appendQueryParameter("pa", googlePayConfig.merchantVpa.trim())
-            .appendQueryParameter("pn", googlePayConfig.merchantName.ifBlank { "EmoKart Marketplace" })
-            .appendQueryParameter("mc", googlePayConfig.merchantCategoryCode.ifBlank { "5411" })
-            .appendQueryParameter("tn", tn)
-            .appendQueryParameter("am", "%.2f".format(amountInr))
-            .appendQueryParameter("cu", "INR")
-            .build()
-        val gpayIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-            setPackage("com.google.android.apps.nbu.paisa.user")
-        }
-        val launchedDirect = runCatching {
-            context.startActivity(gpayIntent)
-            true
-        }.getOrDefault(false)
-        if (launchedDirect) {
-            googlePayStatusMsg = "Google Pay opened. Complete payment in Google Pay and enter the Transaction Ref / UTR ID below to confirm your order."
-        } else {
-            val fallbackChooser = Intent.createChooser(
-                Intent(Intent.ACTION_VIEW, uri),
-                "Pay ${FormatUtils.inr(amountInr)} with Google Pay"
-            )
-            runCatching {
-                context.startActivity(fallbackChooser)
-                googlePayStatusMsg = "Google Pay app was not found directly; payment app chooser opened. Complete payment and enter the Transaction Ref / UTR ID below."
-            }.onFailure {
-                googlePayStatusMsg = "Google Pay app is not installed on this device. Copy the Google Pay Business VPA above to pay from another device, then enter your Transaction Ref / UTR ID below."
-            }
         }
     }
 
@@ -2817,22 +2772,6 @@ private fun CustomerCartCheckoutTab(
                                         modifier = Modifier.testTag("payment_gateway_${gw.code.lowercase()}_chip")
                                     )
                                 }
-                                if (googlePayConfig.googlePayEnabled) {
-                                    FilterChip(
-                                        selected = paymentMethod == "GOOGLE_PAY",
-                                        onClick = { paymentMethod = "GOOGLE_PAY" },
-                                        label = {
-                                            Text(
-                                                if (googlePayConfig.environment == "TEST" && googlePayConfig.isReadyForCheckout()) {
-                                                    "Google Pay (Test)"
-                                                } else {
-                                                    "Google Pay"
-                                                }
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("payment_google_pay_chip")
-                                    )
-                                }
                                 if (isCodAllowedForAccount) {
                                     FilterChip(
                                         selected = paymentMethod == "COD",
@@ -2845,7 +2784,7 @@ private fun CustomerCartCheckoutTab(
                                     FilterChip(
                                         selected = paymentMethod == "ONLINE",
                                         onClick = { paymentMethod = "ONLINE" },
-                                        label = { Text("Card / NetBanking") },
+                                        label = { Text("Card/NetBanking/Wallet/ UPI") },
                                         modifier = Modifier.testTag("payment_online_chip")
                                     )
                                 }
@@ -2927,85 +2866,16 @@ private fun CustomerCartCheckoutTab(
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            "Card / NetBanking Gateway Not Active",
+                                            "Card/NetBanking/Wallet/ UPI Gateway Not Active",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
                                         Text(
-                                            "Online Card & NetBanking checkout requires Razorpay or Paytm to be enabled in Admin -> Payment Gateways. Please choose Google Pay or Cash on Delivery, or ask Admin to configure a payment gateway.",
+                                            "Online Card/NetBanking/Wallet/ UPI checkout requires Razorpay or Paytm to be enabled in Admin -> Payment Gateways. Please choose Cash on Delivery or ask Admin to configure a payment gateway.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
-                                    }
-                                }
-                            }
-
-                            if (paymentMethod == "GOOGLE_PAY" && googlePayConfig.googlePayEnabled) {
-                                if (googlePayConfig.isReadyForCheckout()) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("checkout_google_pay_ready_card")
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    "Pay with Google Pay (${googlePayConfig.merchantName})",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (googlePayConfig.environment == "TEST") {
-                                                    Surface(
-                                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                                        shape = RoundedCornerShape(6.dp)
-                                                    ) {
-                                                        Text(
-                                                            "TEST",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Text(
-                                                "Google Pay VPA: ${googlePayConfig.merchantVpa} • Amount: ${FormatUtils.inr(breakdown.totalAmount)}",
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                            Text(
-                                                "Tap Pay with Google Pay below to open Google Pay and verify your Transaction Ref / UTR ID before confirming the order.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
-                                        modifier = Modifier.fillMaxWidth().testTag("checkout_google_pay_unconfigured_notice")
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(
-                                                "Google Pay Integration Pending Setup",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                            Text(
-                                                "Google Pay merchant credentials have not been configured yet. Admin can activate Google Pay anytime under Admin -> Payment Gateways. Please select Cash on Delivery or another active payment option.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -3057,7 +2927,7 @@ private fun CustomerCartCheckoutTab(
                             }
                             HorizontalDivider()
                             val displayMethodLabel = selectedGatewayProvider?.let { "${it.displayName} • ${selectedGatewaySubMethod.label}" }
-                                ?: if (paymentMethod == "GOOGLE_PAY") "Google Pay" else paymentMethod
+                                ?: if (paymentMethod == "ONLINE") "Card/NetBanking/Wallet/ UPI" else paymentMethod
                             BillRow("Grand Total ($displayMethodLabel)", FormatUtils.inr(breakdown.totalAmount), bold = true)
 
                             CheckoutLegalConsentFooter(
@@ -3123,7 +2993,6 @@ private fun CustomerCartCheckoutTab(
                                     )
                                 }
                                 val isUnconfiguredOnline = paymentMethod == "ONLINE" && selectedGatewayProvider == null
-                                val isGooglePayReady = paymentMethod != "GOOGLE_PAY" || googlePayConfig.isReadyForCheckout()
                                 Button(
                                     onClick = {
                                         val validCoupon = if (couponEval?.applicable == true) selectedCoupon else null
@@ -3137,13 +3006,6 @@ private fun CustomerCartCheckoutTab(
                                                     validCoupon
                                                 )
                                             }
-                                            paymentMethod == "GOOGLE_PAY" -> {
-                                                pendingGooglePayCoupon = validCoupon
-                                                pendingGooglePayAmount = breakdown.totalAmount
-                                                googlePayStatusMsg = null
-                                                showGooglePayModal = true
-                                                launchGooglePayApp(breakdown.totalAmount)
-                                            }
                                             paymentMethod == "COD" -> {
                                                 onPlaceOrder(deliveryAddress, "COD", useWallet, null, validCoupon)
                                             }
@@ -3155,8 +3017,7 @@ private fun CustomerCartCheckoutTab(
                                         !placingOrder &&
                                         checkoutLegalAccepted &&
                                         !isOrderingBlocked &&
-                                        !isUnconfiguredOnline &&
-                                        isGooglePayReady,
+                                        !isUnconfiguredOnline,
                                     modifier = Modifier.fillMaxWidth().height(52.dp).testTag("place_order_button")
                                 ) {
                                     if (gatewayCheckoutBusy || placingOrder) {
@@ -3171,12 +3032,8 @@ private fun CustomerCartCheckoutTab(
                                         Text(if (isAccountSuspended) "Account Suspended" else "Ordering Paused (Cooldown Active)")
                                     } else if (isUnconfiguredOnline) {
                                         Text("Payment Gateway Not Configured")
-                                    } else if (paymentMethod == "GOOGLE_PAY" && !googlePayConfig.isReadyForCheckout()) {
-                                        Text("Google Pay Not Configured Yet")
                                     } else if (selectedGatewayProvider != null) {
                                         Text("Pay via ${selectedGatewayProvider.displayName} • ${FormatUtils.inr(breakdown.totalAmount)}")
-                                    } else if (paymentMethod == "GOOGLE_PAY") {
-                                        Text("Pay with Google Pay • ${FormatUtils.inr(breakdown.totalAmount)}")
                                     } else {
                                         Text("${strings.placeOrder} • ${FormatUtils.inr(breakdown.totalAmount)}")
                                     }
@@ -3187,133 +3044,6 @@ private fun CustomerCartCheckoutTab(
                 }
             }
         }
-    }
-
-    if (showGooglePayModal) {
-        val cleanRef = googlePayRef.trim()
-        val refTooShort = cleanRef.isNotEmpty() && cleanRef.length < 8
-        val refInvalidChars = cleanRef.isNotEmpty() && !cleanRef.all { it.isLetterOrDigit() || it == '-' || it == '_' }
-        val canConfirmGooglePay = cleanRef.length >= 8 && !refInvalidChars && !placingOrder
-
-        AlertDialog(
-            onDismissRequest = { if (!placingOrder) showGooglePayModal = false },
-            icon = {
-                Icon(
-                    Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            },
-            title = { Text("Complete Google Pay Payment") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Amount Payable: ${FormatUtils.inr(pendingGooglePayAmount)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "Merchant: ${googlePayConfig.merchantName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Google Pay VPA: ${googlePayConfig.merchantVpa}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("EmoKart Google Pay VPA", googlePayConfig.merchantVpa))
-                                        googlePayStatusMsg = "Google Pay Business VPA copied to clipboard."
-                                    },
-                                    modifier = Modifier.testTag("copy_google_pay_vpa_button")
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copy Google Pay VPA",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { launchGooglePayApp(pendingGooglePayAmount) },
-                        modifier = Modifier.fillMaxWidth().testTag("launch_google_pay_app_button")
-                    ) {
-                        Text("Open Google Pay App")
-                    }
-
-                    if (!googlePayStatusMsg.isNullOrBlank()) {
-                        Text(
-                            text = googlePayStatusMsg!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = googlePayRef,
-                        onValueChange = { googlePayRef = it.take(32) },
-                        label = { Text("Google Pay Transaction Ref / UTR ID *") },
-                        placeholder = { Text("e.g. 412345678901") },
-                        singleLine = true,
-                        isError = refTooShort || refInvalidChars,
-                        supportingText = {
-                            Text(
-                                when {
-                                    refInvalidChars -> "Use letters, numbers, '-' or '_' only"
-                                    refTooShort -> "Enter at least 8 characters from your Google Pay receipt"
-                                    else -> "Required: Enter the Transaction Ref / UTR ID shown after paying in Google Pay"
-                                }
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("google_pay_ref_input")
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showGooglePayModal = false
-                        onPlaceOrder(deliveryAddress, "GOOGLE_PAY", useWallet, cleanRef, pendingGooglePayCoupon)
-                    },
-                    enabled = canConfirmGooglePay,
-                    modifier = Modifier.testTag("confirm_google_pay_paid_order_button")
-                ) {
-                    Text("Confirm Paid Order")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showGooglePayModal = false },
-                    enabled = !placingOrder
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 
     checkoutLegalDialog?.let { (title, body) ->

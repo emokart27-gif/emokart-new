@@ -67,7 +67,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.model.GooglePayConfigSettings
 import com.example.payment.GatewayEnvironmentMode
 import com.example.payment.GatewayPaymentMethod
 import com.example.payment.PaymentGatewayProvider
@@ -87,8 +86,7 @@ fun AdminPaymentGatewaysTab(
     publicConfig: PaymentGatewayPublicConfig,
     secretVault: PaymentGatewaySecretVault,
     vaultSecretMask: String,
-    paymentLogs: List<PaymentTransactionLog>,
-    googlePayConfig: GooglePayConfigSettings = GooglePayConfigSettings()
+    paymentLogs: List<PaymentTransactionLog>
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = Gateway Settings, 1 = Transaction & Payment Logs
     var refundTargetLog by remember { mutableStateOf<PaymentTransactionLog?>(null) }
@@ -122,8 +120,7 @@ fun AdminPaymentGatewaysTab(
                 vm = vm,
                 publicConfig = publicConfig,
                 secretVault = secretVault,
-                vaultSecretMask = vaultSecretMask,
-                googlePayConfig = googlePayConfig
+                vaultSecretMask = vaultSecretMask
             )
         } else {
             AdminPaymentLogsPanel(
@@ -151,20 +148,9 @@ private fun AdminGatewaySettingsPanel(
     vm: EmoKartViewModel,
     publicConfig: PaymentGatewayPublicConfig,
     secretVault: PaymentGatewaySecretVault,
-    vaultSecretMask: String,
-    googlePayConfig: GooglePayConfigSettings
+    vaultSecretMask: String
 ) {
     val clipboard = LocalClipboardManager.current
-
-    var gpayEnabled by remember(googlePayConfig) { mutableStateOf(googlePayConfig.googlePayEnabled) }
-    var gpayEnv by remember(googlePayConfig) { mutableStateOf(googlePayConfig.environment) }
-    var gpayMerchantId by remember(googlePayConfig) { mutableStateOf(googlePayConfig.merchantId) }
-    var gpayMerchantName by remember(googlePayConfig) { mutableStateOf(googlePayConfig.merchantName) }
-    var gpayMerchantVpa by remember(googlePayConfig) { mutableStateOf(googlePayConfig.merchantVpa) }
-    var gpayGatewayName by remember(googlePayConfig) { mutableStateOf(googlePayConfig.gatewayName) }
-    var gpayGatewayMerchantId by remember(googlePayConfig) { mutableStateOf(googlePayConfig.gatewayMerchantId) }
-    var gpayMcc by remember(googlePayConfig) { mutableStateOf(googlePayConfig.merchantCategoryCode) }
-    var gpayTxPrefix by remember(googlePayConfig) { mutableStateOf(googlePayConfig.transactionNotePrefix) }
 
     var rzpEnabled by remember { mutableStateOf(publicConfig.razorpayEnabled) }
     var rzpMode by remember { mutableStateOf(publicConfig.razorpayMode) }
@@ -227,200 +213,6 @@ private fun AdminGatewaySettingsPanel(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 0. Google Pay Integration System (Live + Future API Ready)
-        item {
-            val gpayDraft = GooglePayConfigSettings(
-                googlePayEnabled = gpayEnabled,
-                environment = gpayEnv,
-                merchantId = gpayMerchantId.trim(),
-                merchantName = gpayMerchantName.trim().ifBlank { "EmoKart Marketplace" },
-                merchantVpa = gpayMerchantVpa.trim(),
-                gatewayName = gpayGatewayName.trim(),
-                gatewayMerchantId = gpayGatewayMerchantId.trim(),
-                merchantCategoryCode = gpayMcc.trim().ifBlank { "5411" },
-                transactionNotePrefix = gpayTxPrefix.trim().ifBlank { "EmoKart Order" }
-            )
-            val statusSummary = when {
-                !gpayEnabled -> "DISABLED • Hidden from customer checkout"
-                gpayDraft.hasDirectGpayVpa() && gpayDraft.hasFutureApiIntegration() ->
-                    "ACTIVE ($gpayEnv) • Google Pay App + API Credentials Ready"
-                gpayDraft.hasDirectGpayVpa() ->
-                    "ACTIVE ($gpayEnv) • Google Pay App Checkout Ready"
-                gpayDraft.hasFutureApiIntegration() ->
-                    "CONFIGURED ($gpayEnv) • Future Google Pay Business API Saved (add Business VPA for instant GPay app launch)"
-                else ->
-                    "PENDING SETUP • Enter Google Pay Business VPA or Merchant ID below to activate"
-            }
-
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = BorderStroke(
-                    width = 1.5.dp,
-                    color = if (gpayEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier.fillMaxWidth().testTag("admin_google_pay_config_card")
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                Icons.Rounded.AccountBalanceWallet,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text(
-                                    "Google Pay Integration System",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    if (gpayEnabled) "ENABLED • $gpayEnv" else "DISABLED",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (gpayEnabled) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = gpayEnabled,
-                            onCheckedChange = { gpayEnabled = it },
-                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.testTag("admin_gpay_enabled_switch")
-                        )
-                    }
-
-                    Surface(
-                        color = if (gpayDraft.isReadyForCheckout()) {
-                            ZomatoEmerald.copy(alpha = 0.12f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = statusSummary,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (gpayDraft.isReadyForCheckout()) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-
-                    Text("Google Pay Environment", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("TEST" to "TEST (Sandbox)", "PRODUCTION" to "PRODUCTION (Live)").forEach { (code, label) ->
-                            FilterChip(
-                                selected = gpayEnv == code,
-                                onClick = { gpayEnv = code },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("admin_gpay_env_${code.lowercase()}")
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = gpayMerchantName,
-                        onValueChange = { gpayMerchantName = it },
-                        label = { Text("Merchant Display Name") },
-                        placeholder = { Text("EmoKart Marketplace") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("admin_gpay_merchant_name_input")
-                    )
-
-                    OutlinedTextField(
-                        value = gpayMerchantVpa,
-                        onValueChange = { gpayMerchantVpa = it },
-                        label = { Text("Google Pay Business VPA / Payee Address") },
-                        placeholder = { Text("e.g. emokart@okicici or merchant@okaxis") },
-                        supportingText = {
-                            Text("Launches the Google Pay app directly at customer checkout. Leave blank until your GPay Business account is active.")
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("admin_gpay_vpa_input")
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        "Future Google Pay Business API & Processor Credentials (Optional)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    OutlinedTextField(
-                        value = gpayMerchantId,
-                        onValueChange = { gpayMerchantId = it },
-                        label = { Text("Google Pay Merchant ID (Google Pay Business Console)") },
-                        placeholder = { Text("e.g. BCR2DN4T...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("admin_gpay_merchant_id_input")
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = gpayGatewayName,
-                            onValueChange = { gpayGatewayName = it },
-                            label = { Text("Processor / Gateway") },
-                            placeholder = { Text("razorpay / stripe") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("admin_gpay_gateway_name_input")
-                        )
-                        OutlinedTextField(
-                            value = gpayGatewayMerchantId,
-                            onValueChange = { gpayGatewayMerchantId = it },
-                            label = { Text("Gateway Merchant ID") },
-                            placeholder = { Text("Processor MID") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("admin_gpay_gateway_mid_input")
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = gpayMcc,
-                            onValueChange = { gpayMcc = it.filter(Char::isDigit).take(6) },
-                            label = { Text("Merchant Code (MCC)") },
-                            placeholder = { Text("5411") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("admin_gpay_mcc_input")
-                        )
-                        OutlinedTextField(
-                            value = gpayTxPrefix,
-                            onValueChange = { gpayTxPrefix = it },
-                            label = { Text("Tx Note Prefix") },
-                            placeholder = { Text("EmoKart Order") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("admin_gpay_tx_prefix_input")
-                        )
-                    }
-
-                    Button(
-                        onClick = { vm.adminSaveGooglePayConfig(gpayDraft) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("admin_save_google_pay_config_button"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Save Google Pay Integration", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
         // 1. Global Routing & Checkout Behaviour
         item {
             Card(
@@ -984,19 +776,11 @@ private fun AdminPaymentLogsPanel(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("ALL", "GOOGLE_PAY", "RAZORPAY", "PAYTM").forEach { gw ->
+                    listOf("ALL", "RAZORPAY", "PAYTM").forEach { gw ->
                         FilterChip(
                             selected = gatewayFilter == gw,
                             onClick = { gatewayFilter = gw },
-                            label = {
-                                Text(
-                                    when (gw) {
-                                        "ALL" -> "All Gateways"
-                                        "GOOGLE_PAY" -> "Google Pay"
-                                        else -> gw
-                                    }
-                                )
-                            }
+                            label = { Text(if (gw == "ALL") "All Gateways" else gw) }
                         )
                     }
                 }

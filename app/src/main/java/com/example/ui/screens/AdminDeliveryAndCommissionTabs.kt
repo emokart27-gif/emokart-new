@@ -467,7 +467,7 @@ fun AdminDeliverySettingsTab(
                     ) {
                         Text(
                             text = if (codEnabled) "COD Status: ENABLED (Instant live switch)"
-                            else "COD Status: DISABLED — Only Google Pay & Online payments allowed",
+                            else "COD Status: DISABLED — Only Card/NetBanking/Wallet/ UPI online payments allowed",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (codEnabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,

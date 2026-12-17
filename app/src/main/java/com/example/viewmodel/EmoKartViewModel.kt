@@ -1502,24 +1502,14 @@ class EmoKartViewModel(
         if (!FormatUtils.isValidIndianPin(effectivePin)) {
             return showMessage("Please set your delivery location & 6-digit PIN code first", true)
         }
-        if (paymentMethod.equals("ONLINE", ignoreCase = true)) {
+        if (paymentMethod.equals("ONLINE", ignoreCase = true) ||
+            paymentMethod.equals("UPI", ignoreCase = true) ||
+            paymentMethod.equals("GOOGLE_PAY", ignoreCase = true)
+        ) {
             return showMessage(
-                "Card / NetBanking requires an active payment gateway (Razorpay or Paytm) configured in Admin -> Payment Gateways.",
+                "Card/NetBanking/Wallet/ UPI requires an active payment gateway (Razorpay or Paytm) configured in Admin -> Payment Gateways.",
                 true
             )
-        }
-        if (paymentMethod.equals("UPI", ignoreCase = true)) {
-            return showMessage("Direct UPI has been replaced by Google Pay. Please select Google Pay or another active payment option.", true)
-        }
-        if (paymentMethod.equals("GOOGLE_PAY", ignoreCase = true)) {
-            val gpay = googlePayConfigSettings.value
-            if (!gpay.isReadyForCheckout()) {
-                return showMessage("Google Pay is not configured yet. Ask Admin to configure Google Pay in Admin -> Payment Gateways.", true)
-            }
-            val cleanRef = upiTransactionRef?.trim().orEmpty()
-            if (cleanRef.length < 8 || !cleanRef.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
-                return showMessage("Complete payment in Google Pay and enter a valid Transaction Ref / UTR ID (min 8 chars).", true)
-            }
         }
 
         val subtotal = items.sumOf { it.product.price * it.quantity }

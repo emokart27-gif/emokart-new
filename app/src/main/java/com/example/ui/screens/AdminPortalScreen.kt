@@ -105,7 +105,6 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
     val referSettings by vm.referEarnSettings.collectAsStateWithLifecycle()
     val mapsConfig by vm.mapsConfigSettings.collectAsStateWithLifecycle()
     val deliverySettings by vm.deliverySettings.collectAsStateWithLifecycle()
-    val googlePayConfig by vm.googlePayConfigSettings.collectAsStateWithLifecycle()
     val paymentGatewayConfig by vm.paymentGatewayConfig.collectAsStateWithLifecycle()
     val paymentGatewaySecrets by vm.adminPaymentGatewaySecrets.collectAsStateWithLifecycle()
     val paymentVaultSecretMask by vm.adminPaymentVaultSecretMask.collectAsStateWithLifecycle()
@@ -237,8 +236,7 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                     publicConfig = paymentGatewayConfig,
                     secretVault = paymentGatewaySecrets,
                     vaultSecretMask = paymentVaultSecretMask,
-                    paymentLogs = paymentLogs,
-                    googlePayConfig = googlePayConfig
+                    paymentLogs = paymentLogs
                 )
                 3 -> AdminCouponsAndOffersTab(
                     vm = vm,
