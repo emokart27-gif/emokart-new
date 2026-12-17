@@ -819,6 +819,7 @@ fun ServiceableAreaCard(
             onError("Location permission denied. Search your address or enter your 6-digit PIN manually.")
         }
     }
+    var showGpsRationale by remember { mutableStateOf(false) }
 
     // Auto-fetch area ONLY when the user actively types a new 6-digit PIN (never on initial render)
     LaunchedEffect(pinInput, userEditedPin) {
@@ -874,12 +875,7 @@ fun ServiceableAreaCard(
                         .fillMaxWidth()
                         .clickable(enabled = !detecting) {
                             if (tracker.hasLocationPermission()) fetchGps()
-                            else permLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
-                            )
+                            else showGpsRationale = true
                         }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                         .testTag("gps_detect_button"),
@@ -1268,12 +1264,7 @@ fun ServiceableAreaCard(
                             checked = liveGpsEnabled,
                             onCheckedChange = { wantEnable ->
                                 if (wantEnable && !tracker.hasLocationPermission()) {
-                                    permLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
+                                    showGpsRationale = true
                                 } else {
                                     onToggleLiveGps(wantEnable)
                                 }
@@ -1301,6 +1292,41 @@ fun ServiceableAreaCard(
                 content()
             }
         }
+    }
+
+    if (showGpsRationale) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationale = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Use Location to Find Nearby Stores?") },
+            text = {
+                Text(
+                    "EmoKart uses your foreground location only when you choose GPS detection to find restaurants, groceries, and delivery fees for your area. Location access is optional — you can always search your address or enter a 6-digit PIN manually."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGpsRationale = false
+                        permLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsRationale = false }) { Text("Enter Manually") }
+            }
+        )
     }
 }
 

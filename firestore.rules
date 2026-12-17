@@ -72,7 +72,7 @@ service cloud.firestore {
     }
 
     function isValidAppSetting(settingId, data) {
-      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'admin_credentials'] &&
+      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'admin_credentials'] &&
              data.keys().hasAll(['updatedAt']) &&
              isValidTimestamp(data.updatedAt) &&
              (
@@ -100,6 +100,26 @@ service cloud.firestore {
                  data.merchantUpiId is string && data.merchantUpiId.size() <= 120 &&
                  data.merchantPayeeName is string && data.merchantPayeeName.size() >= 1 && data.merchantPayeeName.size() <= 120 &&
                  data.merchantCode is string && data.merchantCode.size() <= 20 &&
+                 data.transactionNotePrefix is string && data.transactionNotePrefix.size() <= 80) ||
+               (settingId == 'google_pay_config' &&
+                 data.keys().hasAll([
+                   'googlePayEnabled', 'environment', 'merchantId', 'merchantName',
+                   'merchantVpa', 'gatewayName', 'gatewayMerchantId',
+                   'merchantCategoryCode', 'transactionNotePrefix', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'googlePayEnabled', 'environment', 'merchantId', 'merchantName',
+                   'merchantVpa', 'gatewayName', 'gatewayMerchantId',
+                   'merchantCategoryCode', 'transactionNotePrefix', 'updatedAt'
+                 ]) &&
+                 data.googlePayEnabled is bool &&
+                 data.environment in ['TEST', 'PRODUCTION'] &&
+                 data.merchantId is string && data.merchantId.size() <= 120 &&
+                 data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 120 &&
+                 data.merchantVpa is string && data.merchantVpa.size() <= 120 &&
+                 data.gatewayName is string && data.gatewayName.size() <= 80 &&
+                 data.gatewayMerchantId is string && data.gatewayMerchantId.size() <= 120 &&
+                 data.merchantCategoryCode is string && data.merchantCategoryCode.size() <= 20 &&
                  data.transactionNotePrefix is string && data.transactionNotePrefix.size() <= 80) ||
                (settingId == 'delivery_settings' &&
                  data.keys().hasAll([
@@ -718,9 +738,9 @@ service cloud.firestore {
              (!('cancellationFeeAmount' in data) || (data.cancellationFeeAmount is number && data.cancellationFeeAmount >= 0 && data.cancellationFeeAmount <= 50000)) &&
              (!('previousCancellationFeeDue' in data) || (data.previousCancellationFeeDue is number && data.previousCancellationFeeDue >= 0 && data.previousCancellationFeeDue <= 50000)) &&
              (!('partnerPayoutSnapshot' in data) || data.partnerPayoutSnapshot == null || data.partnerPayoutSnapshot is map) &&
-             (!('paymentMethod' in data) || data.paymentMethod in ['ONLINE', 'UPI', 'COD', 'RAZORPAY', 'PAYTM']) &&
-             (!('paymentGateway' in data) || data.paymentGateway == null || data.paymentGateway in ['RAZORPAY', 'PAYTM', 'UPI_DIRECT', 'COD']) &&
-             (!('paymentSubMethod' in data) || data.paymentSubMethod == null || data.paymentSubMethod in ['UPI', 'CARD', 'NETBANKING', 'WALLET', 'COD']) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['ONLINE', 'UPI', 'GOOGLE_PAY', 'COD', 'RAZORPAY', 'PAYTM']) &&
+             (!('paymentGateway' in data) || data.paymentGateway == null || data.paymentGateway in ['RAZORPAY', 'PAYTM', 'GOOGLE_PAY', 'UPI_DIRECT', 'COD']) &&
+             (!('paymentSubMethod' in data) || data.paymentSubMethod == null || data.paymentSubMethod in ['UPI', 'GOOGLE_PAY', 'CARD', 'NETBANKING', 'WALLET', 'COD']) &&
              (!('gatewayMode' in data) || data.gatewayMode == null || data.gatewayMode in ['SANDBOX', 'LIVE']) &&
              (!('refundAmount' in data) || data.refundAmount == null || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= 1000000)) &&
              (!('refundStatus' in data) || data.refundStatus == null || data.refundStatus in ['NONE', 'INITIATED', 'PROCESSED', 'FAILED']) &&
@@ -968,9 +988,9 @@ service cloud.firestore {
              data.customerName is string && data.customerName.size() <= 120 &&
              data.vendorId is string && data.vendorId.size() <= 128 &&
              data.vendorName is string && data.vendorName.size() <= 120 &&
-             data.gateway in ['RAZORPAY', 'PAYTM'] &&
+             data.gateway in ['RAZORPAY', 'PAYTM', 'GOOGLE_PAY'] &&
              data.mode in ['SANDBOX', 'LIVE'] &&
-             data.paymentMethod in ['UPI', 'CARD', 'NETBANKING', 'WALLET'] &&
+             data.paymentMethod in ['UPI', 'GOOGLE_PAY', 'CARD', 'NETBANKING', 'WALLET'] &&
              data.status in ['CREATED', 'PENDING', 'CAPTURED', 'FAILED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED', 'PARTIAL_REFUND'] &&
              data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
              data.currency is string && data.currency.size() == 3 &&
@@ -997,7 +1017,7 @@ service cloud.firestore {
     }
 
     match /app_settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy'] || isAdmin());
+      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy'] || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
       allow update: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());

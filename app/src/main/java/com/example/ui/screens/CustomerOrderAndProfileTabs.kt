@@ -985,6 +985,7 @@ fun CustomerProfileTab(
     var address by remember(account.id) { mutableStateOf(account.address ?: "") }
     var pinLoading by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showGpsRationale by remember { mutableStateOf(false) }
     var legalDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun detectGps() {
@@ -1117,7 +1118,7 @@ fun CustomerProfileTab(
                         OutlinedButton(
                             onClick = {
                                 if (tracker.hasLocationPermission()) detectGps()
-                                else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                else showGpsRationale = true
                             },
                             modifier = Modifier.height(54.dp)
                         ) {
@@ -1221,7 +1222,7 @@ fun CustomerProfileTab(
                         ) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Delete Profile")
+                            Text("Delete Account")
                         }
                     }
                 }
@@ -1229,11 +1230,52 @@ fun CustomerProfileTab(
         }
     }
 
+    if (showGpsRationale) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationale = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Use Location for Delivery Address?") },
+            text = {
+                Text(
+                    "EmoKart uses your foreground location only when you tap GPS to fill your 6-digit PIN code and delivery address accurately. You can always type your PIN and address manually if you decline."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGpsRationale = false
+                        permLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsRationale = false }) { Text("Enter Manually") }
+            }
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Request Profile Deletion?") },
-            text = { Text("This submits a profile deletion request to Admin and logs you out of your EmoKart profile.") },
+            title = { Text("Delete Account & Data?") },
+            text = {
+                Text(
+                    "Confirming submits permanent account deletion for @${account.username} and immediately signs you out.\n\n" +
+                        "Data deleted: your profile details, WhatsApp/phone number, saved delivery address, preferences, and active login session.\n\n" +
+                        "Note: Completed tax invoices and financial ledger records may be retained strictly as required by applicable law."
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1241,7 +1283,7 @@ fun CustomerProfileTab(
                         vm.requestDeleteProfile()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Confirm Request") }
+                ) { Text("Delete Account") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }

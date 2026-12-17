@@ -222,9 +222,10 @@ fun LandingPortalScreen(
         ) {
             autoFillGpsForRegistration()
         } else {
-            vm.showMessage("Location permission denied", true)
+            vm.showMessage("Location permission denied. You can still enter your 6-digit PIN manually.", true)
         }
     }
+    var showGpsRationale by remember { mutableStateOf(false) }
 
     val whatsAppError = regWhatsApp.isNotBlank() && !FormatUtils.isValidIndianWhatsApp(regWhatsApp)
 
@@ -483,6 +484,37 @@ fun LandingPortalScreen(
                                         Text("${strings.login} as $roleTitle")
                                     }
                                 }
+
+                                HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+                                Text(
+                                    text = "By continuing, you agree to EmoKart's policies:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { activeLegalModal = "Terms & Conditions" to legalSettings.termsAndConditions },
+                                        modifier = Modifier.testTag("login_terms_link")
+                                    ) {
+                                        Text("Terms & Conditions")
+                                    }
+                                    TextButton(
+                                        onClick = { activeLegalModal = "Privacy Policy" to legalSettings.privacyPolicy },
+                                        modifier = Modifier.testTag("login_privacy_link")
+                                    ) {
+                                        Text("Privacy Policy")
+                                    }
+                                    TextButton(
+                                        onClick = { activeLegalModal = "Refund Policy" to legalSettings.refundRules },
+                                        modifier = Modifier.testTag("login_refund_link")
+                                    ) {
+                                        Text("Refund Policy")
+                                    }
+                                }
                             }
 
                             1 -> {
@@ -617,9 +649,7 @@ fun LandingPortalScreen(
                                     OutlinedButton(
                                         onClick = {
                                             if (tracker.hasLocationPermission()) autoFillGpsForRegistration()
-                                            else gpsPermLauncher.launch(
-                                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                                            )
+                                            else showGpsRationale = true
                                         },
                                         modifier = Modifier.height(54.dp)
                                     ) {
@@ -863,6 +893,45 @@ fun LandingPortalScreen(
                 loginUsername = username
                 loginPassword = ""
                 showForgotPasswordDialog = false
+            }
+        )
+    }
+
+    if (showGpsRationale) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationale = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Use Location to Auto-Fill Address?") },
+            text = {
+                Text(
+                    "EmoKart uses your foreground location only when you tap GPS to auto-fill your 6-digit PIN code and locality. Location access is optional — you can always type your 6-digit PIN and address manually."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGpsRationale = false
+                        gpsPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsRationale = false }) {
+                    Text("Enter Manually")
+                }
             }
         )
     }

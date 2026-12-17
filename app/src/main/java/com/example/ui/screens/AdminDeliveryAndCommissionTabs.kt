@@ -58,7 +58,6 @@ import com.example.model.Account
 import com.example.model.CommissionEngineSettings
 import com.example.model.DeliverySettings
 import com.example.model.Order
-import com.example.model.UpiConfigSettings
 import com.example.model.Vendor
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
@@ -380,8 +379,7 @@ fun AdminOrderGstSetupCard(
 @Composable
 fun AdminDeliverySettingsTab(
     vm: EmoKartViewModel,
-    settings: DeliverySettings,
-    upiConfig: UpiConfigSettings = UpiConfigSettings()
+    settings: DeliverySettings
 ) {
     var enableShopWiseMinOrder by remember(settings) { mutableStateOf(settings.enableShopWiseMinOrder) }
     var globalMinOrder by remember(settings) { mutableStateOf(settings.globalMinOrderAmount.toString()) }
@@ -392,12 +390,6 @@ fun AdminDeliverySettingsTab(
     var partnerDispatchRadiusKm by remember(settings) { mutableStateOf(settings.partnerDispatchRadiusKm.toString()) }
     var offerTimeoutSec by remember(settings) { mutableStateOf(settings.offerTimeoutSeconds.toString()) }
     var codEnabled by remember(settings) { mutableStateOf(settings.codEnabled) }
-
-    var upiEnabled by remember(upiConfig) { mutableStateOf(upiConfig.upiEnabled) }
-    var merchantUpiId by remember(upiConfig) { mutableStateOf(upiConfig.merchantUpiId) }
-    var merchantPayeeName by remember(upiConfig) { mutableStateOf(upiConfig.merchantPayeeName) }
-    var merchantCode by remember(upiConfig) { mutableStateOf(upiConfig.merchantCode) }
-    var txNotePrefix by remember(upiConfig) { mutableStateOf(upiConfig.transactionNotePrefix) }
 
     val parsedBase = baseDeliveryCharge.toDoubleOrNull() ?: settings.baseDeliveryCharge
     val parsedPerKm = perKmCharge.toDoubleOrNull() ?: settings.perKmCharge
@@ -475,7 +467,7 @@ fun AdminDeliverySettingsTab(
                     ) {
                         Text(
                             text = if (codEnabled) "COD Status: ENABLED (Instant live switch)"
-                            else "COD Status: DISABLED — Only UPI & Online payments allowed",
+                            else "COD Status: DISABLED — Only Google Pay & Online payments allowed",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (codEnabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
@@ -605,74 +597,6 @@ fun AdminDeliverySettingsTab(
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_save_delivery_settings_button")
                     ) {
                         Text("Save Delivery Settings")
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("UPI Payment Gateway Configuration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Enable Customer UPI Payments", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = upiEnabled,
-                            onCheckedChange = { upiEnabled = it },
-                            modifier = Modifier.testTag("admin_upi_enabled_switch")
-                        )
-                    }
-                    OutlinedTextField(
-                        value = merchantUpiId,
-                        onValueChange = { merchantUpiId = it },
-                        label = { Text("Merchant VPA / UPI ID (e.g., emokart@okaxis)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("admin_upi_id_input")
-                    )
-                    OutlinedTextField(
-                        value = merchantPayeeName,
-                        onValueChange = { merchantPayeeName = it },
-                        label = { Text("Payee Display Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = merchantCode,
-                            onValueChange = { merchantCode = it },
-                            label = { Text("Merchant Code (MCC)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = txNotePrefix,
-                            onValueChange = { txNotePrefix = it },
-                            label = { Text("Tx Note Prefix") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            vm.adminSaveUpiConfig(
-                                UpiConfigSettings(
-                                    upiEnabled = upiEnabled,
-                                    merchantUpiId = merchantUpiId.trim().ifBlank { "emokart@okaxis" },
-                                    merchantPayeeName = merchantPayeeName.trim().ifBlank { "EmoKart Marketplace" },
-                                    merchantCode = merchantCode.trim().ifBlank { "5411" },
-                                    transactionNotePrefix = txNotePrefix.trim().ifBlank { "EmoKart Order" }
-                                )
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_save_upi_config_button")
-                    ) {
-                        Text("Save UPI Configuration")
                     }
                 }
             }

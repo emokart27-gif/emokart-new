@@ -35,6 +35,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -390,7 +391,7 @@ fun CheckoutLegalConsentFooter(
             }
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
@@ -400,8 +401,9 @@ fun CheckoutLegalConsentFooter(
                     color = ext.legalLink,
                     textDecoration = TextDecoration.Underline,
                     modifier = Modifier
-                        .clickable(onClick = onReadTerms)
-                        .padding(vertical = 6.dp)
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button, onClick = onReadTerms)
+                        .padding(horizontal = 4.dp, vertical = 12.dp)
                         .testTag("checkout_link_terms")
                 )
                 Text(
@@ -411,8 +413,9 @@ fun CheckoutLegalConsentFooter(
                     color = ext.legalLink,
                     textDecoration = TextDecoration.Underline,
                     modifier = Modifier
-                        .clickable(onClick = onReadPrivacy)
-                        .padding(vertical = 6.dp)
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button, onClick = onReadPrivacy)
+                        .padding(horizontal = 4.dp, vertical = 12.dp)
                         .testTag("checkout_link_privacy")
                 )
                 Text(
@@ -422,8 +425,9 @@ fun CheckoutLegalConsentFooter(
                     color = ext.legalLink,
                     textDecoration = TextDecoration.Underline,
                     modifier = Modifier
-                        .clickable(onClick = onReadRefund)
-                        .padding(vertical = 6.dp)
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button, onClick = onReadRefund)
+                        .padding(horizontal = 4.dp, vertical = 12.dp)
                         .testTag("checkout_link_refund")
                 )
             }

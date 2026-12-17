@@ -26,6 +26,7 @@ import com.example.model.Product
 import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
 import com.example.model.SupportTicket
+import com.example.model.GooglePayConfigSettings
 import com.example.model.UpiConfigSettings
 import com.example.model.Vendor
 import com.example.model.VendorCommissionConfig
@@ -75,7 +76,7 @@ class DemoAdminStore {
     val referEarnSettings = MutableStateFlow(ReferEarnSettings())
     val mapsConfigSettings = MutableStateFlow(MapsConfigSettings(googleMapsApiKey = "", defaultCommissionPercent = 12.0))
     val deliverySettings = MutableStateFlow(DeliverySettings())
-    val upiConfigSettings = MutableStateFlow(UpiConfigSettings())
+    val googlePayConfigSettings = MutableStateFlow(GooglePayConfigSettings())
     val commissionEngineSettings = MutableStateFlow(CommissionEngineSettings())
     val partnerPayoutSettings = MutableStateFlow(PartnerPayoutSettings())
     val vendorCommissionConfig = MutableStateFlow(VendorCommissionConfig())

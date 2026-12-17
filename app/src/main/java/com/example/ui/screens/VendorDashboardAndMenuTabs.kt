@@ -714,7 +714,7 @@ fun VendorMenuAndInventoryTab(
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Add Dish")
+                            Text("Add Item")
                         }
                     }
 
@@ -740,7 +740,7 @@ fun VendorMenuAndInventoryTab(
             item {
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "No dishes match this filter. Tap 'Add Dish' to build your menu with prices, stock, and add-ons.",
+                        "No items match this filter. Tap 'Add Item' to build your menu with prices, stock, and add-ons.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -881,7 +881,7 @@ fun VendorMenuAndInventoryTab(
 
     if (showAddDialog && vendor != null) {
         VendorDishEditorDialog(
-            title = "Add New Dish / Item",
+            title = "Add New Item",
             existing = null,
             defaultCategory = vendor.category,
             categoryOptions = categoryOptions,

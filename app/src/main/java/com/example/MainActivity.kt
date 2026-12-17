@@ -16,12 +16,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -133,17 +139,57 @@ private fun AppContent(
         val notifLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
         ) { _ -> }
+        var showNotifRationale by remember(activeSessionUid) { mutableStateOf(false) }
+        var notifPromptedForSession by remember(activeSessionUid) { mutableStateOf(false) }
 
         LaunchedEffect(activeSessionUid) {
-            if (activeSessionUid.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (activeSessionUid.isNotBlank() &&
+                !notifPromptedForSession &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ) {
                 val granted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!granted) {
-                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    notifPromptedForSession = true
+                    showNotifRationale = true
                 }
             }
+        }
+
+        if (showNotifRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            AlertDialog(
+                onDismissRequest = { showNotifRationale = false },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                title = { Text("Enable Order & Delivery Alerts") },
+                text = {
+                    Text(
+                        "EmoKart uses notifications to alert you about live order acceptance, food preparation, delivery arrival OTPs, and important account updates. You can still browse and order normally if you decline."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showNotifRationale = false
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    ) {
+                        Text("Allow Notifications")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showNotifRationale = false }) {
+                        Text("Not Now")
+                    }
+                }
+            )
         }
 
         val notifications by vm.myNotifications.collectAsStateWithLifecycle()

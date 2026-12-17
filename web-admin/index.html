@@ -464,43 +464,67 @@
               <button type="submit" class="btn btn-primary full-width">Save Cancellation Policy</button>
             </form>
           </div>
-
-          <form id="upiConfigForm" class="card form-stack section-spacer">
-            <h3 class="card-title">Direct UPI Merchant Configuration</h3>
-            <label class="checkbox-field">
-              <input id="inputUpiEnabled" type="checkbox" />
-              <span>Enable Direct UPI Checkout</span>
-            </label>
-            <div class="grid-2">
-              <label class="field">
-                <span>Merchant UPI ID (VPA)</span>
-                <input id="inputMerchantUpiId" type="text" class="input" placeholder="emokart@okaxis" />
-              </label>
-              <label class="field">
-                <span>Merchant Payee Name</span>
-                <input id="inputMerchantPayeeName" type="text" class="input" placeholder="EmoKart Marketplace" required />
-              </label>
-            </div>
-            <div class="grid-2">
-              <label class="field">
-                <span>Merchant Category Code (MCC)</span>
-                <input id="inputMerchantCode" type="text" class="input" placeholder="5411" />
-              </label>
-              <label class="field">
-                <span>Transaction Note Prefix</span>
-                <input id="inputTxNotePrefix" type="text" class="input" placeholder="EmoKart Order" />
-              </label>
-            </div>
-            <button type="submit" class="btn btn-primary">Save UPI Settings</button>
-          </form>
         </section>
 
         <!-- 11. Payment Gateways & Logs Tab -->
         <section id="tab-gateways" class="tab-panel hidden">
           <div class="section-header">
-            <h2>Payment Gateways (Razorpay / Paytm) &amp; Transaction Logs</h2>
+            <h2>Payment Gateways (Google Pay / Razorpay / Paytm) &amp; Transaction Logs</h2>
           </div>
-          <form id="paymentGatewayForm" class="card form-stack">
+
+          <form id="googlePayConfigForm" class="card form-stack">
+            <h3 class="card-title">Google Pay Integration System (Live + Future API Ready)</h3>
+            <label class="checkbox-field">
+              <input id="inputGpayEnabled" type="checkbox" />
+              <span>Enable Google Pay Payment Option at Customer Checkout</span>
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>Google Pay Environment</span>
+                <select id="inputGpayEnvironment" class="input">
+                  <option value="TEST">TEST (Sandbox)</option>
+                  <option value="PRODUCTION">PRODUCTION (Live)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Merchant Display Name</span>
+                <input id="inputGpayMerchantName" type="text" class="input" placeholder="EmoKart Marketplace" required />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Google Pay Business VPA (for GPay App Checkout)</span>
+                <input id="inputGpayMerchantVpa" type="text" class="input" placeholder="e.g. emokart@okicici" />
+              </label>
+              <label class="field">
+                <span>Google Pay Merchant ID (Future API / Business Console)</span>
+                <input id="inputGpayMerchantId" type="text" class="input" placeholder="e.g. BCR2DN4T..." />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Future Processor / Gateway Name</span>
+                <input id="inputGpayGatewayName" type="text" class="input" placeholder="razorpay / paytm / stripe" />
+              </label>
+              <label class="field">
+                <span>Gateway Merchant ID</span>
+                <input id="inputGpayGatewayMerchantId" type="text" class="input" placeholder="Processor MID" />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Merchant Category Code (MCC)</span>
+                <input id="inputGpayMcc" type="text" class="input" placeholder="5411" />
+              </label>
+              <label class="field">
+                <span>Transaction Note Prefix</span>
+                <input id="inputGpayTxPrefix" type="text" class="input" placeholder="EmoKart Order" />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Google Pay Integration</button>
+          </form>
+
+          <form id="paymentGatewayForm" class="card form-stack section-spacer">
             <h3 class="card-title">Public Gateway Configuration</h3>
             <div class="two-col-grid">
               <div class="subcard form-stack">

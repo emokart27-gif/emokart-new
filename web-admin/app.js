@@ -39,7 +39,7 @@ import {
   bindAllForms,
   populateDeliverySettingsForm,
   populateCancellationPolicyForm,
-  populateUpiConfigForm,
+  populateGooglePayConfigForm,
   populatePaymentGatewayForm,
   populateVendorCommissionForm,
   populateCommissionEngineForm,
@@ -72,7 +72,7 @@ export const state = {
   adminAuditLogs: [],
   deliverySettings: null,
   cancellationPolicy: null,
-  upiConfig: null,
+  googlePayConfig: null,
   paymentGatewayPublic: null,
   vendorCommissionConfig: null,
   commissionEngine: null,
@@ -420,9 +420,9 @@ function startRealtimeSubscriptions() {
     state.cancellationPolicy = data;
     populateCancellationPolicyForm();
   });
-  watchSettingDoc("upi_config", (data) => {
-    state.upiConfig = data;
-    populateUpiConfigForm();
+  watchSettingDoc("google_pay_config", (data) => {
+    state.googlePayConfig = data;
+    populateGooglePayConfigForm();
   });
   watchSettingDoc("payment_gateways_public", (data) => {
     state.paymentGatewayPublic = data;

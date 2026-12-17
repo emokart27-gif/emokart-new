@@ -46,6 +46,7 @@ import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
 import com.example.model.StoreCategory
 import com.example.model.SupportTicket
+import com.example.model.GooglePayConfigSettings
 import com.example.model.UpiConfigSettings
 import com.example.model.Vendor
 import com.example.model.VendorCommissionCalculator
@@ -240,10 +241,16 @@ class EmoKartViewModel(
     private val _gatewayCheckoutBusy = MutableStateFlow(false)
     val gatewayCheckoutBusy: StateFlow<Boolean> = _gatewayCheckoutBusy.asStateFlow()
 
-    val upiConfigSettings: StateFlow<UpiConfigSettings> =
+    private val _placingOrder = MutableStateFlow(false)
+    val placingOrder: StateFlow<Boolean> = _placingOrder.asStateFlow()
+
+    private val _adminResetBusy = MutableStateFlow(false)
+    val adminResetBusy: StateFlow<Boolean> = _adminResetBusy.asStateFlow()
+
+    val googlePayConfigSettings: StateFlow<GooglePayConfigSettings> =
         _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.upiConfigSettings else repository.observeUpiConfigSettings()
-        }.safeStateIn(UpiConfigSettings(), "upi_config")
+            if (demo) demoAdminStore.googlePayConfigSettings else repository.observeGooglePayConfigSettings()
+        }.safeStateIn(GooglePayConfigSettings(), "google_pay_config")
 
     val paymentGatewayConfig: StateFlow<PaymentGatewayPublicConfig> =
         _isDemoAdminMode.flatMapLatest { demo ->
@@ -1008,7 +1015,8 @@ class EmoKartViewModel(
         sessionStore?.clearSelectedLocation()
     }
 
-    fun applyDetectedLocation(loc: DetectedLocation) {
+    fun applyDetectedLocation(loc: DetectedLocation, silent: Boolean = false) {
+        val acc = activeAccount.value
         val validPin = loc.pinCode.trim().takeIf { FormatUtils.isValidIndianPin(it) }
         if (validPin != null) {
             _selectedPinCode.value = validPin
@@ -1025,40 +1033,61 @@ class EmoKartViewModel(
             _currentLat.value = loc.latitude
             _currentLng.value = loc.longitude
         }
-        if (validPin != null) {
+        val effectivePin = validPin
+            ?: _selectedPinCode.value.trim().takeIf { FormatUtils.isValidIndianPin(it) }
+            ?: acc?.pinCode?.trim()?.takeIf { FormatUtils.isValidIndianPin(it) }
+            ?: ""
+        if (validPin != null || FormatUtils.isValidIndianPin(effectivePin)) {
+            if (effectivePin.isNotBlank() && _selectedPinCode.value.isBlank()) {
+                _selectedPinCode.value = effectivePin
+            }
             _hasValidatedPin.value = true
-        } else {
+        } else if (!silent && acc?.role != "PARTNER") {
             showMessage("Full address selected — please verify your 6-digit PIN code.", true)
         }
         persistCurrentLocation()
 
-        val effectivePin = validPin ?: _selectedPinCode.value
         val effectiveLat = if (loc.latitude == 0.0 && loc.longitude == 0.0) _currentLat.value else loc.latitude
         val effectiveLng = if (loc.latitude == 0.0 && loc.longitude == 0.0) _currentLng.value else loc.longitude
 
         // Also update active account GPS if logged in
-        val acc = activeAccount.value
-        if (acc != null && currentAuthUid.isNotBlank() && FormatUtils.isValidIndianPin(effectivePin)) {
+        if (acc != null && currentAuthUid.isNotBlank()) {
             viewModelScope.launch {
-                repository.updateAccountProfile(
-                    accountId = acc.id,
-                    fullName = acc.fullName,
-                    phone = acc.phone,
-                    pinCode = effectivePin,
-                    address = cleanFullAddress.ifBlank { acc.address ?: "" },
-                    lat = effectiveLat,
-                    lng = effectiveLng,
-                    vehicleType = acc.vehicleType,
-                    vehicleNumber = acc.vehicleNumber
-                )
-                // If delivery partner has an active order or is online, push live coordinates
                 if (acc.role == "PARTNER") {
-                    if (acc.online == true) {
-                        repository.setPartnerOnline(acc, true, effectiveLat, effectiveLng)
+                    // For Delivery Partners, push live GPS coordinates cleanly without overwriting saved profile address on periodic ticks
+                    if (!(effectiveLat == 0.0 && effectiveLng == 0.0)) {
+                        if (acc.online == true) {
+                            repository.setPartnerOnline(acc, true, effectiveLat, effectiveLng)
+                        }
+                        partnerAssignedOrders.value
+                            .filter { it.status in listOf("DRIVER_ASSIGNED", "REACHED_SHOP", "PICKED_UP", "OUT_FOR_DELIVERY") }
+                            .forEach { repository.updatePartnerLiveCoordinates(it.id, effectiveLat, effectiveLng) }
                     }
-                    partnerAssignedOrders.value
-                        .filter { it.status in listOf("DRIVER_ASSIGNED", "REACHED_SHOP", "PICKED_UP", "OUT_FOR_DELIVERY") }
-                        .forEach { repository.updatePartnerLiveCoordinates(it.id, effectiveLat, effectiveLng) }
+                    if (!silent && FormatUtils.isValidIndianPin(effectivePin)) {
+                        repository.updateAccountProfile(
+                            accountId = acc.id,
+                            fullName = acc.fullName,
+                            phone = acc.phone,
+                            pinCode = effectivePin,
+                            address = cleanFullAddress.ifBlank { acc.address ?: "" },
+                            lat = effectiveLat,
+                            lng = effectiveLng,
+                            vehicleType = acc.vehicleType,
+                            vehicleNumber = acc.vehicleNumber
+                        )
+                    }
+                } else if (FormatUtils.isValidIndianPin(effectivePin)) {
+                    repository.updateAccountProfile(
+                        accountId = acc.id,
+                        fullName = acc.fullName,
+                        phone = acc.phone,
+                        pinCode = effectivePin,
+                        address = cleanFullAddress.ifBlank { acc.address ?: "" },
+                        lat = effectiveLat,
+                        lng = effectiveLng,
+                        vehicleType = acc.vehicleType,
+                        vehicleNumber = acc.vehicleNumber
+                    )
                 }
             }
         }
@@ -1361,6 +1390,48 @@ class EmoKartViewModel(
         }
     }
 
+    fun resetAdminPassword(
+        newPassword: String,
+        confirmPassword: String,
+        targetUsername: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (_adminResetBusy.value) return
+        val cleanPass = newPassword.trim()
+        val cleanConfirm = confirmPassword.trim()
+        if (cleanPass.length < 8) {
+            onError("Password must be at least 8 characters")
+            return
+        }
+        if (!cleanPass.any { it.isLetter() } || !cleanPass.any { it.isDigit() }) {
+            onError("Include at least one letter and one number")
+            return
+        }
+        if (cleanPass != cleanConfirm) {
+            onError("Passwords do not match")
+            return
+        }
+        viewModelScope.launch {
+            _adminResetBusy.value = true
+            try {
+                repository.resetAdminPasswordWithGoogleAuth(
+                    newPassword = cleanPass,
+                    targetUsername = targetUsername
+                ).onSuccess { resolvedUsername ->
+                    showMessage("Admin password reset successfully for $resolvedUsername. You can now log in.")
+                    onSuccess(resolvedUsername)
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Failed to reset Admin password"
+                    showMessage(msg, true)
+                    onError(msg)
+                }
+            } finally {
+                _adminResetBusy.value = false
+            }
+        }
+    }
+
     fun logoutRoleSession() {
         sessionStore?.clear()
         _cachedActiveAccount.value = null
@@ -1416,6 +1487,7 @@ class EmoKartViewModel(
         appliedCoupon: CouponOffer? = null,
         onSuccess: () -> Unit
     ) {
+        if (_placingOrder.value || _gatewayCheckoutBusy.value) return
         val acc = activeAccount.value ?: return showMessage("Please login first", true)
         val items = _cart.value
         if (items.isEmpty()) return showMessage("Your cart is empty", true)
@@ -1429,6 +1501,25 @@ class EmoKartViewModel(
         val effectivePin = _selectedPinCode.value.trim().ifBlank { acc.pinCode.trim() }
         if (!FormatUtils.isValidIndianPin(effectivePin)) {
             return showMessage("Please set your delivery location & 6-digit PIN code first", true)
+        }
+        if (paymentMethod.equals("ONLINE", ignoreCase = true)) {
+            return showMessage(
+                "Card / NetBanking requires an active payment gateway (Razorpay or Paytm) configured in Admin -> Payment Gateways.",
+                true
+            )
+        }
+        if (paymentMethod.equals("UPI", ignoreCase = true)) {
+            return showMessage("Direct UPI has been replaced by Google Pay. Please select Google Pay or another active payment option.", true)
+        }
+        if (paymentMethod.equals("GOOGLE_PAY", ignoreCase = true)) {
+            val gpay = googlePayConfigSettings.value
+            if (!gpay.isReadyForCheckout()) {
+                return showMessage("Google Pay is not configured yet. Ask Admin to configure Google Pay in Admin -> Payment Gateways.", true)
+            }
+            val cleanRef = upiTransactionRef?.trim().orEmpty()
+            if (cleanRef.length < 8 || !cleanRef.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+                return showMessage("Complete payment in Google Pay and enter a valid Transaction Ref / UTR ID (min 8 chars).", true)
+            }
         }
 
         val subtotal = items.sumOf { it.product.price * it.quantity }
@@ -1518,30 +1609,35 @@ class EmoKartViewModel(
         }
 
         viewModelScope.launch {
-            repository.placeOrder(
-                customerAccount = acc,
-                vendor = vendor,
-                deliveryAddress = deliveryAddress,
-                pinCode = _selectedPinCode.value,
-                customerLat = _currentLat.value,
-                customerLng = _currentLng.value,
-                items = orderItemsMap,
-                paymentMethod = paymentMethod,
-                upiTransactionRef = upiTransactionRef,
-                surgeMultiplier = engine.defaultSurgeMultiplier,
-                breakdown = breakdown,
-                appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
-                appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon?.id else null,
-                couponDiscountAmount = couponDiscount,
-                walletDiscountAmount = walletDiscount
-            ).onSuccess {
-                _cart.value = emptyList()
-                _appliedCouponCode.value = ""
-                _activeGatewaySession.value = null
-                showMessage("Order placed! Share your 4-digit OTP shown in Track Orders at delivery.")
-                onSuccess()
-            }.onFailure { err ->
-                showMessage(err.localizedMessage ?: "Failed to place order", true)
+            _placingOrder.value = true
+            try {
+                repository.placeOrder(
+                    customerAccount = acc,
+                    vendor = vendor,
+                    deliveryAddress = deliveryAddress.trim(),
+                    pinCode = effectivePin,
+                    customerLat = effLat,
+                    customerLng = effLng,
+                    items = orderItemsMap,
+                    paymentMethod = paymentMethod,
+                    upiTransactionRef = upiTransactionRef,
+                    surgeMultiplier = engine.defaultSurgeMultiplier,
+                    breakdown = breakdown,
+                    appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
+                    appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon?.id else null,
+                    couponDiscountAmount = couponDiscount,
+                    walletDiscountAmount = walletDiscount
+                ).onSuccess {
+                    _cart.value = emptyList()
+                    _appliedCouponCode.value = ""
+                    _activeGatewaySession.value = null
+                    showMessage("Order placed! Share your 4-digit OTP shown in Track Orders at delivery.")
+                    onSuccess()
+                }.onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to place order", true)
+                }
+            } finally {
+                _placingOrder.value = false
             }
         }
     }
@@ -1560,6 +1656,7 @@ class EmoKartViewModel(
         applyWalletDiscount: Boolean,
         appliedCoupon: CouponOffer? = null
     ) {
+        if (_gatewayCheckoutBusy.value || _placingOrder.value) return
         val acc = activeAccount.value ?: return showMessage("Please login first", true)
         val placementGuard = CancellationAbuseEngine.canPlaceOrder(
             account = acc,
@@ -3669,16 +3766,16 @@ class EmoKartViewModel(
         }
     }
 
-    fun adminSaveUpiConfig(settings: UpiConfigSettings) {
+    fun adminSaveGooglePayConfig(settings: GooglePayConfigSettings) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.upiConfigSettings.value = settings
-            showMessage("UPI Gateway configuration saved! (Demo Mode)")
+            demoAdminStore.googlePayConfigSettings.value = settings
+            showMessage("Google Pay integration settings saved! (Demo Mode)")
             return
         }
         viewModelScope.launch {
-            repository.saveUpiConfigSettings(settings)
-                .onSuccess { showMessage("UPI Gateway configuration saved!") }
-                .onFailure { showMessage(it.localizedMessage ?: "Failed to save UPI configuration", true) }
+            repository.saveGooglePayConfigSettings(settings)
+                .onSuccess { showMessage("Google Pay integration settings saved!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to save Google Pay settings", true) }
         }
     }
 

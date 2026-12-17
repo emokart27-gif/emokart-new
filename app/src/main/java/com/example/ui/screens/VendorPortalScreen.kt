@@ -103,6 +103,7 @@ import com.example.ui.components.GoogleAddressAutocompleteField
 import com.example.ui.components.HelpSupportDialog
 import com.example.ui.components.IndianLanguagePickerDialog
 import com.example.ui.components.LanguagePickerIconButton
+import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.components.NotificationsDialog
 import com.example.ui.components.SuspiciousCancelAlertBanner
 import com.example.ui.components.OrderChatDialog
@@ -737,8 +738,8 @@ private fun VendorEarningsTab(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(FormatUtils.inr(tx.amount), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
-                        IconButton(onClick = { onFlagDispute(tx.orderId, tx.id) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.Flag, contentDescription = "Flag dispute", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        IconButton(onClick = { onFlagDispute(tx.orderId, tx.id) }) {
+                            Icon(Icons.Rounded.Flag, contentDescription = "Flag dispute", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -793,6 +794,9 @@ private fun VendorStoreProfileTab(
     var storeImageBase64 by remember(vendor) { mutableStateOf(vendor?.imageData) }
     var storeLogoBase64 by remember(vendor) { mutableStateOf(vendor?.logoData) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showGpsRationale by remember { mutableStateOf(false) }
+    var legalDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val legalSettings by vm.legalSettings.collectAsStateWithLifecycle()
 
     val isAdminLocked = vendor?.isAdminOverrideLocked() == true
 
@@ -1033,7 +1037,7 @@ private fun VendorStoreProfileTab(
                                         vm.applyDetectedLocation(loc)
                                     }
                                 }
-                            } else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            } else showGpsRationale = true
                         }) {
                             Icon(Icons.Rounded.GpsFixed, contentDescription = "GPS", modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -1162,12 +1166,23 @@ private fun VendorStoreProfileTab(
                         Spacer(Modifier.width(6.dp))
                         Text("Help & Support")
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { legalDialog = "Terms & Conditions" to legalSettings.termsAndConditions }) {
+                            Text("Terms")
+                        }
+                        TextButton(onClick = { legalDialog = "Privacy Policy" to legalSettings.privacyPolicy }) {
+                            Text("Privacy Policy")
+                        }
+                        TextButton(onClick = { legalDialog = "Refund Policy" to legalSettings.refundRules }) {
+                            Text("Refunds")
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { vm.logoutRoleSession() }, modifier = Modifier.weight(1f)) { Text("Logout") }
                         Button(onClick = { confirmDelete = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Delete")
+                            Text("Delete Account")
                         }
                     }
                 }
@@ -1175,15 +1190,60 @@ private fun VendorStoreProfileTab(
         }
     }
 
+    if (showGpsRationale) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationale = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Use Location for Store Coordinates?") },
+            text = {
+                Text(
+                    "EmoKart uses your foreground location only when you tap GPS to set your store's accurate pickup coordinates and 6-digit PIN code. You can also enter your PIN and store address manually."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGpsRationale = false
+                        permLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsRationale = false }) { Text("Enter Manually") }
+            }
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Request Profile Deletion?") },
-            text = { Text("This submits a deletion request to Admin and logs you out.") },
+            title = { Text("Delete Account & Store Data?") },
+            text = {
+                Text(
+                    "Confirming submits permanent account deletion for @${account.username} and immediately signs you out.\n\n" +
+                        "Data deleted: your merchant profile, phone/WhatsApp number, store address, payout info, and active login session.\n\n" +
+                        "Note: Completed tax invoices and settlement ledger records may be retained strictly as required by applicable law."
+                )
+            },
             confirmButton = {
-                Button(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Confirm") }
+                Button(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Delete Account") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
+    }
+
+    legalDialog?.let { (t, b) ->
+        LegalDocumentDialog(title = t, body = b, onDismiss = { legalDialog = null })
     }
 }

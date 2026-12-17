@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -41,10 +44,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -236,10 +242,12 @@ fun CustomerPortalScreen(
     val mapsConfig by vm.mapsConfigSettings.collectAsStateWithLifecycle()
     val deliverySettings by vm.deliverySettings.collectAsStateWithLifecycle()
     val cancellationFeePolicy by vm.cancellationFeePolicy.collectAsStateWithLifecycle()
-    val upiConfig by vm.upiConfigSettings.collectAsStateWithLifecycle()
+    val googlePayConfig by vm.googlePayConfigSettings.collectAsStateWithLifecycle()
     val paymentGatewayConfig by vm.paymentGatewayConfig.collectAsStateWithLifecycle()
     val activeGatewaySession by vm.activeGatewaySession.collectAsStateWithLifecycle()
     val gatewayCheckoutBusy by vm.gatewayCheckoutBusy.collectAsStateWithLifecycle()
+    val placingOrder by vm.placingOrder.collectAsStateWithLifecycle()
+    val adminResetBusy by vm.adminResetBusy.collectAsStateWithLifecycle()
     val commissionEngine by vm.commissionEngineSettings.collectAsStateWithLifecycle()
     val currentLat by vm.currentLat.collectAsStateWithLifecycle()
     val currentLng by vm.currentLng.collectAsStateWithLifecycle()
@@ -254,7 +262,7 @@ fun CustomerPortalScreen(
     LaunchedEffect(Unit) {
         if (currentPin.isBlank() && tracker.hasLocationPermission() && tracker.isDeviceLocationEnabled()) {
             tracker.detectCurrentLocation().onSuccess { loc ->
-                vm.applyDetectedLocation(loc)
+                vm.applyDetectedLocation(loc, silent = true)
             }
         }
     }
@@ -351,12 +359,11 @@ fun CustomerPortalScreen(
                             )
                             ThemeToggleIconButton(
                                 currentMode = themeMode,
-                                onClick = { showThemeDialog = true },
-                                modifier = Modifier.size(36.dp)
+                                onClick = { showThemeDialog = true }
                             )
                             LanguagePickerIconButton(
                                 onClick = { showLanguageDialog = true },
-                                modifier = Modifier.size(36.dp).testTag("header_language_button")
+                                modifier = Modifier.testTag("header_language_button")
                             )
                             if (account == null) {
                                 OutlinedButton(
@@ -369,7 +376,7 @@ fun CustomerPortalScreen(
                                     Icon(
                                         Icons.Rounded.AdminPanelSettings,
                                         contentDescription = "Admin Login",
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(16.dp),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(Modifier.width(3.dp))
@@ -377,21 +384,19 @@ fun CustomerPortalScreen(
                                 }
                             } else {
                                 IconButton(
-                                    onClick = { showSupportDialog = true },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = { showSupportDialog = true }
                                 ) {
-                                    Icon(Icons.Rounded.HelpOutline, contentDescription = "Help and support")
+                                    Icon(Icons.Rounded.HelpOutline, contentDescription = "Help and support", modifier = Modifier.size(22.dp))
                                 }
                                 IconButton(
-                                    onClick = { showNotificationsDialog = true },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = { showNotificationsDialog = true }
                                 ) {
                                     BadgedBox(
                                         badge = {
                                             if (unreadCount > 0) Badge { Text("$unreadCount") }
                                         }
                                     ) {
-                                        Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
+                                        Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", modifier = Modifier.size(22.dp))
                                     }
                                 }
                             }
@@ -590,10 +595,11 @@ fun CustomerPortalScreen(
                         customerLng = currentLng,
                         cartVendor = cartVendor,
                         deliverySettings = deliverySettings,
-                        upiConfig = upiConfig,
+                        googlePayConfig = googlePayConfig,
                         paymentGatewayConfig = paymentGatewayConfig,
                         activeGatewaySession = activeGatewaySession,
                         gatewayCheckoutBusy = gatewayCheckoutBusy,
+                        placingOrder = placingOrder,
                         commissionEngine = commissionEngine,
                         legalSettings = legalSettings,
                         googleMapsApiKey = mapsConfig.googleMapsApiKey,
@@ -867,28 +873,56 @@ fun CustomerPortalScreen(
         var adminUser by remember { mutableStateOf("EmoKart@Admin") }
         var adminPass by remember { mutableStateOf("") }
         var showAdminPass by remember { mutableStateOf(false) }
+        var isResetMode by remember { mutableStateOf(false) }
+        var resetNewPass by remember { mutableStateOf("") }
+        var resetConfirmPass by remember { mutableStateOf("") }
+        var showResetPass by remember { mutableStateOf(false) }
+        var resetError by remember { mutableStateOf<String?>(null) }
+
+        val resetPassTooShort = resetNewPass.isNotEmpty() && resetNewPass.trim().length < 8
+        val resetPassWeak = resetNewPass.trim().length >= 8 &&
+            (!resetNewPass.any { it.isLetter() } || !resetNewPass.any { it.isDigit() })
+        val resetPassMismatch = resetConfirmPass.isNotEmpty() && resetNewPass.trim() != resetConfirmPass.trim()
 
         AlertDialog(
-            onDismissRequest = { showAdminLoginDialog = false },
+            onDismissRequest = { if (!adminResetBusy) showAdminLoginDialog = false },
             icon = {
                 Icon(
-                    Icons.Rounded.AdminPanelSettings,
+                    if (isResetMode) Icons.Rounded.LockReset else Icons.Rounded.AdminPanelSettings,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
             },
-            title = { Text("EmoKart Admin Login") },
+            title = {
+                Text(if (isResetMode) "Reset Admin Password" else "EmoKart Admin Login")
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (authUser == null) {
                         Text(
-                            "Sign in with Google for live Admin access, or enter Demo Admin credentials directly below without Google Sign-In.",
+                            if (isResetMode) {
+                                "Sign in with your authorized Admin Google account first to securely reset the Admin Console password."
+                            } else {
+                                "Sign in with Google for live Admin access, or enter Demo Admin credentials directly below without Google Sign-In."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         GoogleSignInButton(
-                            onAuthSuccess = { vm.showMessage("Google verified! Enter Admin credentials.") },
-                            onAuthError = { vm.showMessage(it, true) }
+                            onAuthSuccess = {
+                                resetError = null
+                                vm.showMessage(
+                                    if (isResetMode) "Google verified! Enter your new Admin password below."
+                                    else "Google verified! Enter Admin credentials."
+                                )
+                            },
+                            onAuthError = {
+                                resetError = it
+                                vm.showMessage(it, true)
+                            }
                         )
                     } else {
                         Surface(
@@ -922,58 +956,198 @@ fun CustomerPortalScreen(
                             }
                         }
                     }
+
                     OutlinedTextField(
                         value = adminUser,
-                        onValueChange = { adminUser = it },
+                        onValueChange = {
+                            adminUser = it
+                            resetError = null
+                        },
                         label = { Text("Admin Username") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("admin_username_input")
                     )
-                    OutlinedTextField(
-                        value = adminPass,
-                        onValueChange = { adminPass = it },
-                        label = { Text("Admin Password") },
-                        singleLine = true,
-                        visualTransformation = if (showAdminPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showAdminPass = !showAdminPass }) {
+
+                    if (!isResetMode) {
+                        OutlinedTextField(
+                            value = adminPass,
+                            onValueChange = { adminPass = it },
+                            label = { Text("Admin Password") },
+                            singleLine = true,
+                            visualTransformation = if (showAdminPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showAdminPass = !showAdminPass }) {
+                                    Icon(
+                                        if (showAdminPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle password"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("admin_password_input")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    isResetMode = true
+                                    resetError = null
+                                    resetNewPass = ""
+                                    resetConfirmPass = ""
+                                },
+                                modifier = Modifier.testTag("admin_forgot_password_button")
+                            ) {
                                 Icon(
-                                    if (showAdminPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle password"
+                                    Icons.Rounded.LockReset,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Forgot Admin Password?")
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("admin_password_input")
-                    )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = resetNewPass,
+                            onValueChange = {
+                                resetNewPass = it
+                                resetError = null
+                            },
+                            label = { Text("New Admin Password (min 8 chars)") },
+                            singleLine = true,
+                            isError = resetPassTooShort || resetPassWeak,
+                            supportingText = {
+                                Text(
+                                    when {
+                                        resetPassTooShort -> "Must be at least 8 characters"
+                                        resetPassWeak -> "Include at least one letter and one number"
+                                        else -> "Use at least 8 characters with letters & numbers"
+                                    }
+                                )
+                            },
+                            visualTransformation = if (showResetPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showResetPass = !showResetPass }) {
+                                    Icon(
+                                        if (showResetPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle new password visibility"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("admin_reset_new_password_input")
+                        )
+                        OutlinedTextField(
+                            value = resetConfirmPass,
+                            onValueChange = {
+                                resetConfirmPass = it
+                                resetError = null
+                            },
+                            label = { Text("Confirm New Admin Password") },
+                            singleLine = true,
+                            isError = resetPassMismatch,
+                            supportingText = {
+                                if (resetPassMismatch) {
+                                    Text("Passwords do not match")
+                                }
+                            },
+                            visualTransformation = if (showResetPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth().testTag("admin_reset_confirm_password_input")
+                        )
+                        resetError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("admin_reset_error_text")
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                isResetMode = false
+                                resetError = null
+                            },
+                            enabled = !adminResetBusy,
+                            modifier = Modifier.testTag("admin_back_to_login_button")
+                        ) {
+                            Text("Back to Admin Login")
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        when {
-                            PasswordHasher.verifyDemoAdminCredentials(adminUser, adminPass) -> {
-                                vm.loginAdmin(adminUser, adminPass)
-                                showAdminLoginDialog = false
+                if (!isResetMode) {
+                    Button(
+                        onClick = {
+                            when {
+                                PasswordHasher.verifyDemoAdminCredentials(adminUser, adminPass) -> {
+                                    vm.loginAdmin(adminUser, adminPass)
+                                    showAdminLoginDialog = false
+                                }
+                                PasswordHasher.isDeveloperBypassUserId(adminUser) -> {
+                                    vm.loginAdmin(adminUser, adminPass)
+                                }
+                                authUser == null -> {
+                                    vm.showMessage("Please verify with Google first", true)
+                                }
+                                else -> {
+                                    vm.loginAdmin(adminUser, adminPass)
+                                    showAdminLoginDialog = false
+                                }
                             }
-                            PasswordHasher.isDeveloperBypassUserId(adminUser) -> {
-                                vm.loginAdmin(adminUser, adminPass)
+                        },
+                        modifier = Modifier.testTag("admin_login_button")
+                    ) {
+                        Text("Unlock Admin Portal")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (authUser == null) {
+                                resetError = "Please sign in with your authorized Admin Google account first."
+                                return@Button
                             }
-                            authUser == null -> {
-                                vm.showMessage("Please verify with Google first", true)
-                            }
-                            else -> {
-                                vm.loginAdmin(adminUser, adminPass)
-                                showAdminLoginDialog = false
-                            }
+                            vm.resetAdminPassword(
+                                newPassword = resetNewPass,
+                                confirmPassword = resetConfirmPass,
+                                targetUsername = adminUser,
+                                onSuccess = { resolvedUsername ->
+                                    adminUser = resolvedUsername
+                                    adminPass = resetNewPass.trim()
+                                    resetNewPass = ""
+                                    resetConfirmPass = ""
+                                    resetError = null
+                                    isResetMode = false
+                                },
+                                onError = { err ->
+                                    resetError = err
+                                }
+                            )
+                        },
+                        enabled = !adminResetBusy && authUser != null &&
+                            resetNewPass.trim().length >= 8 && !resetPassWeak && !resetPassMismatch &&
+                            resetConfirmPass.isNotBlank(),
+                        modifier = Modifier.testTag("admin_reset_password_submit_button")
+                    ) {
+                        if (adminResetBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Resetting...")
+                        } else {
+                            Text("Reset Password")
                         }
-                    },
-                    modifier = Modifier.testTag("admin_login_button")
-                ) {
-                    Text("Unlock Admin Portal")
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAdminLoginDialog = false }) {
+                TextButton(
+                    onClick = { showAdminLoginDialog = false },
+                    enabled = !adminResetBusy
+                ) {
                     Text("Cancel")
                 }
             }
@@ -2076,8 +2250,8 @@ private fun ZomatoAddStepper(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            modifier = modifier.height(36.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            modifier = modifier
         ) {
             Text("ADD +", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
         }
@@ -2085,11 +2259,11 @@ private fun ZomatoAddStepper(
         Surface(
             color = MaterialTheme.colorScheme.primary,
             shape = RoundedCornerShape(10.dp),
-            modifier = modifier.height(36.dp)
+            modifier = modifier
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onDelta(-1) }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                IconButton(onClick = { onDelta(-1) }) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
                 }
                 Text(
                     "$quantity",
@@ -2098,8 +2272,8 @@ private fun ZomatoAddStepper(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                IconButton(onClick = { onDelta(1) }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                IconButton(onClick = { onDelta(1) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -2117,10 +2291,11 @@ private fun CustomerCartCheckoutTab(
     customerLng: Double,
     cartVendor: Vendor?,
     deliverySettings: DeliverySettings,
-    upiConfig: com.example.model.UpiConfigSettings,
+    googlePayConfig: com.example.model.GooglePayConfigSettings,
     paymentGatewayConfig: PaymentGatewayPublicConfig,
     activeGatewaySession: ActiveGatewayCheckoutSession?,
     gatewayCheckoutBusy: Boolean,
+    placingOrder: Boolean,
     commissionEngine: CommissionEngineSettings,
     legalSettings: com.example.model.LegalSettings = com.example.model.LegalSettings(),
     googleMapsApiKey: String,
@@ -2170,18 +2345,19 @@ private fun CustomerCartCheckoutTab(
     }
     fun resolveDefaultOption(): String = when {
         selectableGateways.isNotEmpty() -> selectableGateways.first().code
-        upiConfig.upiEnabled -> "UPI"
+        googlePayConfig.isReadyForCheckout() -> "GOOGLE_PAY"
         isCodAllowedForAccount -> "COD"
+        googlePayConfig.googlePayEnabled -> "GOOGLE_PAY"
         else -> "ONLINE"
     }
 
     var paymentMethod by remember { mutableStateOf(resolveDefaultOption()) }
     var selectedGatewaySubMethod by remember { mutableStateOf(GatewayPaymentMethod.UPI) }
 
-    LaunchedEffect(selectableGateways, upiConfig.upiEnabled, isCodAllowedForAccount) {
+    LaunchedEffect(selectableGateways, googlePayConfig.googlePayEnabled, isCodAllowedForAccount) {
         val allowed = buildList {
             selectableGateways.forEach { add(it.code) }
-            if (upiConfig.upiEnabled) add("UPI")
+            if (googlePayConfig.googlePayEnabled) add("GOOGLE_PAY")
             if (isCodAllowedForAccount) add("COD")
             if (selectableGateways.isEmpty()) add("ONLINE")
         }
@@ -2202,8 +2378,44 @@ private fun CustomerCartCheckoutTab(
         }
     }
 
-    var upiRef by remember { mutableStateOf("") }
-    var upiStatusMsg by remember { mutableStateOf<String?>(null) }
+    var googlePayRef by remember { mutableStateOf("") }
+    var googlePayStatusMsg by remember { mutableStateOf<String?>(null) }
+    var showGooglePayModal by remember { mutableStateOf(false) }
+    var pendingGooglePayCoupon by remember { mutableStateOf<CouponOffer?>(null) }
+    var pendingGooglePayAmount by remember { mutableStateOf(0.0) }
+
+    fun launchGooglePayApp(amountInr: Double) {
+        val tn = "${googlePayConfig.transactionNotePrefix} #${System.currentTimeMillis() % 100000}"
+        val uri = Uri.parse("upi://pay").buildUpon()
+            .appendQueryParameter("pa", googlePayConfig.merchantVpa.trim())
+            .appendQueryParameter("pn", googlePayConfig.merchantName.ifBlank { "EmoKart Marketplace" })
+            .appendQueryParameter("mc", googlePayConfig.merchantCategoryCode.ifBlank { "5411" })
+            .appendQueryParameter("tn", tn)
+            .appendQueryParameter("am", "%.2f".format(amountInr))
+            .appendQueryParameter("cu", "INR")
+            .build()
+        val gpayIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.google.android.apps.nbu.paisa.user")
+        }
+        val launchedDirect = runCatching {
+            context.startActivity(gpayIntent)
+            true
+        }.getOrDefault(false)
+        if (launchedDirect) {
+            googlePayStatusMsg = "Google Pay opened. Complete payment in Google Pay and enter the Transaction Ref / UTR ID below to confirm your order."
+        } else {
+            val fallbackChooser = Intent.createChooser(
+                Intent(Intent.ACTION_VIEW, uri),
+                "Pay ${FormatUtils.inr(amountInr)} with Google Pay"
+            )
+            runCatching {
+                context.startActivity(fallbackChooser)
+                googlePayStatusMsg = "Google Pay app was not found directly; payment app chooser opened. Complete payment and enter the Transaction Ref / UTR ID below."
+            }.onFailure {
+                googlePayStatusMsg = "Google Pay app is not installed on this device. Copy the Google Pay Business VPA above to pay from another device, then enter your Transaction Ref / UTR ID below."
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2513,10 +2725,9 @@ private fun CustomerCartCheckoutTab(
                                                 color = MaterialTheme.colorScheme.error
                                             )
                                             IconButton(
-                                                onClick = onDismissPendingSession,
-                                                modifier = Modifier.size(28.dp)
+                                                onClick = onDismissPendingSession
                                             ) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss payment alert", modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss payment alert", modifier = Modifier.size(18.dp))
                                             }
                                         }
                                         Text(
@@ -2606,12 +2817,20 @@ private fun CustomerCartCheckoutTab(
                                         modifier = Modifier.testTag("payment_gateway_${gw.code.lowercase()}_chip")
                                     )
                                 }
-                                if (upiConfig.upiEnabled) {
+                                if (googlePayConfig.googlePayEnabled) {
                                     FilterChip(
-                                        selected = paymentMethod == "UPI",
-                                        onClick = { paymentMethod = "UPI" },
-                                        label = { Text("Direct UPI") },
-                                        modifier = Modifier.testTag("payment_upi_chip")
+                                        selected = paymentMethod == "GOOGLE_PAY",
+                                        onClick = { paymentMethod = "GOOGLE_PAY" },
+                                        label = {
+                                            Text(
+                                                if (googlePayConfig.environment == "TEST" && googlePayConfig.isReadyForCheckout()) {
+                                                    "Google Pay (Test)"
+                                                } else {
+                                                    "Google Pay"
+                                                }
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("payment_google_pay_chip")
                                     )
                                 }
                                 if (isCodAllowedForAccount) {
@@ -2699,54 +2918,93 @@ private fun CustomerCartCheckoutTab(
                                 )
                             }
 
-                            if (paymentMethod == "UPI" && upiConfig.upiEnabled) {
+                            if (paymentMethod == "ONLINE" && selectedGatewayProvider == null) {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
+                                    modifier = Modifier.fillMaxWidth().testTag("checkout_gateway_unconfigured_notice")
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            "Pay via UPI App (${upiConfig.merchantPayeeName})",
+                                            "Card / NetBanking Gateway Not Active",
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
                                         Text(
-                                            "UPI ID: ${upiConfig.merchantUpiId} • Amount: ${FormatUtils.inr(breakdown.totalAmount)}",
-                                            style = MaterialTheme.typography.bodySmall
+                                            "Online Card & NetBanking checkout requires Razorpay or Paytm to be enabled in Admin -> Payment Gateways. Please choose Google Pay or Cash on Delivery, or ask Admin to configure a payment gateway.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
-                                        OutlinedButton(
-                                            onClick = {
-                                                val tn = "${upiConfig.transactionNotePrefix} #${System.currentTimeMillis() % 100000}"
-                                                val uri = Uri.parse("upi://pay").buildUpon()
-                                                    .appendQueryParameter("pa", upiConfig.merchantUpiId)
-                                                    .appendQueryParameter("pn", upiConfig.merchantPayeeName)
-                                                    .appendQueryParameter("mc", upiConfig.merchantCode)
-                                                    .appendQueryParameter("tn", tn)
-                                                    .appendQueryParameter("am", "%.2f".format(breakdown.totalAmount))
-                                                    .appendQueryParameter("cu", "INR")
-                                                    .build()
-                                                val intent = Intent(Intent.ACTION_VIEW, uri)
-                                                runCatching {
-                                                    context.startActivity(intent)
-                                                    upiStatusMsg = "UPI app opened — paste UTR / Ref ID below or tap Place Order."
-                                                }.onFailure {
-                                                    upiStatusMsg = "No UPI app installed on device. Enter UPI Ref or tap Place Order to confirm."
+                                    }
+                                }
+                            }
+
+                            if (paymentMethod == "GOOGLE_PAY" && googlePayConfig.googlePayEnabled) {
+                                if (googlePayConfig.isReadyForCheckout()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_google_pay_ready_card")
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    "Pay with Google Pay (${googlePayConfig.merchantName})",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (googlePayConfig.environment == "TEST") {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            "TEST",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
                                                 }
-                                            },
-                                            modifier = Modifier.fillMaxWidth().testTag("launch_upi_app_button")
-                                        ) {
-                                            Text("Open UPI App (GPay / PhonePe / Paytm)")
+                                            }
+                                            Text(
+                                                "Google Pay VPA: ${googlePayConfig.merchantVpa} • Amount: ${FormatUtils.inr(breakdown.totalAmount)}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                "Tap Pay with Google Pay below to open Google Pay and verify your Transaction Ref / UTR ID before confirming the order.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
-                                        OutlinedTextField(
-                                            value = upiRef,
-                                            onValueChange = { upiRef = it },
-                                            label = { Text("UPI Transaction Ref / UTR (optional)") },
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth().testTag("upi_ref_input")
-                                        )
-                                        if (!upiStatusMsg.isNullOrBlank()) {
-                                            Text(upiStatusMsg!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                } else {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_google_pay_unconfigured_notice")
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                "Google Pay Integration Pending Setup",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            Text(
+                                                "Google Pay merchant credentials have not been configured yet. Admin can activate Google Pay anytime under Admin -> Payment Gateways. Please select Cash on Delivery or another active payment option.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
                                         }
                                     }
                                 }
@@ -2798,7 +3056,8 @@ private fun CustomerCartCheckoutTab(
                                 BillRow("Wallet Discount", "-${FormatUtils.inr(walletDiscount)}")
                             }
                             HorizontalDivider()
-                            val displayMethodLabel = selectedGatewayProvider?.let { "${it.displayName} • ${selectedGatewaySubMethod.label}" } ?: paymentMethod
+                            val displayMethodLabel = selectedGatewayProvider?.let { "${it.displayName} • ${selectedGatewaySubMethod.label}" }
+                                ?: if (paymentMethod == "GOOGLE_PAY") "Google Pay" else paymentMethod
                             BillRow("Grand Total ($displayMethodLabel)", FormatUtils.inr(breakdown.totalAmount), bold = true)
 
                             CheckoutLegalConsentFooter(
@@ -2863,37 +3122,61 @@ private fun CustomerCartCheckoutTab(
                                         modifier = Modifier.testTag("checkout_consent_required_hint")
                                     )
                                 }
+                                val isUnconfiguredOnline = paymentMethod == "ONLINE" && selectedGatewayProvider == null
+                                val isGooglePayReady = paymentMethod != "GOOGLE_PAY" || googlePayConfig.isReadyForCheckout()
                                 Button(
                                     onClick = {
                                         val validCoupon = if (couponEval?.applicable == true) selectedCoupon else null
-                                        if (selectedGatewayProvider != null) {
-                                            onStartGatewayCheckout(
-                                                deliveryAddress,
-                                                selectedGatewayProvider,
-                                                selectedGatewaySubMethod,
-                                                useWallet,
-                                                validCoupon
-                                            )
-                                        } else {
-                                            val finalRef = if (paymentMethod == "UPI") upiRef.trim().ifBlank { "UPI_${System.currentTimeMillis() % 1000000}" } else null
-                                            onPlaceOrder(deliveryAddress, paymentMethod, useWallet, finalRef, validCoupon)
+                                        when {
+                                            selectedGatewayProvider != null -> {
+                                                onStartGatewayCheckout(
+                                                    deliveryAddress,
+                                                    selectedGatewayProvider,
+                                                    selectedGatewaySubMethod,
+                                                    useWallet,
+                                                    validCoupon
+                                                )
+                                            }
+                                            paymentMethod == "GOOGLE_PAY" -> {
+                                                pendingGooglePayCoupon = validCoupon
+                                                pendingGooglePayAmount = breakdown.totalAmount
+                                                googlePayStatusMsg = null
+                                                showGooglePayModal = true
+                                                launchGooglePayApp(breakdown.totalAmount)
+                                            }
+                                            paymentMethod == "COD" -> {
+                                                onPlaceOrder(deliveryAddress, "COD", useWallet, null, validCoupon)
+                                            }
                                         }
                                     },
-                                    enabled = breakdown.meetsMinOrder && breakdown.withinRadius && !gatewayCheckoutBusy && checkoutLegalAccepted && !isOrderingBlocked,
+                                    enabled = breakdown.meetsMinOrder &&
+                                        breakdown.withinRadius &&
+                                        !gatewayCheckoutBusy &&
+                                        !placingOrder &&
+                                        checkoutLegalAccepted &&
+                                        !isOrderingBlocked &&
+                                        !isUnconfiguredOnline &&
+                                        isGooglePayReady,
                                     modifier = Modifier.fillMaxWidth().height(52.dp).testTag("place_order_button")
                                 ) {
-                                    if (gatewayCheckoutBusy) {
+                                    if (gatewayCheckoutBusy || placingOrder) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp),
                                             strokeWidth = 2.dp,
                                             color = MaterialTheme.colorScheme.onPrimary
                                         )
                                         Spacer(Modifier.width(8.dp))
-                                        Text("Initializing Secure Payment...")
+                                        Text(if (gatewayCheckoutBusy) "Initializing Secure Payment..." else "Placing Order...")
                                     } else if (isOrderingBlocked) {
                                         Text(if (isAccountSuspended) "Account Suspended" else "Ordering Paused (Cooldown Active)")
+                                    } else if (isUnconfiguredOnline) {
+                                        Text("Payment Gateway Not Configured")
+                                    } else if (paymentMethod == "GOOGLE_PAY" && !googlePayConfig.isReadyForCheckout()) {
+                                        Text("Google Pay Not Configured Yet")
                                     } else if (selectedGatewayProvider != null) {
                                         Text("Pay via ${selectedGatewayProvider.displayName} • ${FormatUtils.inr(breakdown.totalAmount)}")
+                                    } else if (paymentMethod == "GOOGLE_PAY") {
+                                        Text("Pay with Google Pay • ${FormatUtils.inr(breakdown.totalAmount)}")
                                     } else {
                                         Text("${strings.placeOrder} • ${FormatUtils.inr(breakdown.totalAmount)}")
                                     }
@@ -2904,6 +3187,133 @@ private fun CustomerCartCheckoutTab(
                 }
             }
         }
+    }
+
+    if (showGooglePayModal) {
+        val cleanRef = googlePayRef.trim()
+        val refTooShort = cleanRef.isNotEmpty() && cleanRef.length < 8
+        val refInvalidChars = cleanRef.isNotEmpty() && !cleanRef.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+        val canConfirmGooglePay = cleanRef.length >= 8 && !refInvalidChars && !placingOrder
+
+        AlertDialog(
+            onDismissRequest = { if (!placingOrder) showGooglePayModal = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Complete Google Pay Payment") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Amount Payable: ${FormatUtils.inr(pendingGooglePayAmount)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Merchant: ${googlePayConfig.merchantName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Google Pay VPA: ${googlePayConfig.merchantVpa}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("EmoKart Google Pay VPA", googlePayConfig.merchantVpa))
+                                        googlePayStatusMsg = "Google Pay Business VPA copied to clipboard."
+                                    },
+                                    modifier = Modifier.testTag("copy_google_pay_vpa_button")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy Google Pay VPA",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { launchGooglePayApp(pendingGooglePayAmount) },
+                        modifier = Modifier.fillMaxWidth().testTag("launch_google_pay_app_button")
+                    ) {
+                        Text("Open Google Pay App")
+                    }
+
+                    if (!googlePayStatusMsg.isNullOrBlank()) {
+                        Text(
+                            text = googlePayStatusMsg!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = googlePayRef,
+                        onValueChange = { googlePayRef = it.take(32) },
+                        label = { Text("Google Pay Transaction Ref / UTR ID *") },
+                        placeholder = { Text("e.g. 412345678901") },
+                        singleLine = true,
+                        isError = refTooShort || refInvalidChars,
+                        supportingText = {
+                            Text(
+                                when {
+                                    refInvalidChars -> "Use letters, numbers, '-' or '_' only"
+                                    refTooShort -> "Enter at least 8 characters from your Google Pay receipt"
+                                    else -> "Required: Enter the Transaction Ref / UTR ID shown after paying in Google Pay"
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("google_pay_ref_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGooglePayModal = false
+                        onPlaceOrder(deliveryAddress, "GOOGLE_PAY", useWallet, cleanRef, pendingGooglePayCoupon)
+                    },
+                    enabled = canConfirmGooglePay,
+                    modifier = Modifier.testTag("confirm_google_pay_paid_order_button")
+                ) {
+                    Text("Confirm Paid Order")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showGooglePayModal = false },
+                    enabled = !placingOrder
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     checkoutLegalDialog?.let { (title, body) ->

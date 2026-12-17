@@ -61,13 +61,17 @@ export function populateCancellationPolicyForm() {
   setChk("inputNotifyRider", p.notifyRiderOnSuspiciousCancel !== false);
 }
 
-export function populateUpiConfigForm() {
-  const u = state.upiConfig || {};
-  setChk("inputUpiEnabled", u.upiEnabled !== false);
-  setVal("inputMerchantUpiId", u.merchantUpiId ?? "emokart@okaxis");
-  setVal("inputMerchantPayeeName", u.merchantPayeeName ?? "EmoKart Marketplace");
-  setVal("inputMerchantCode", u.merchantCode ?? "5411");
-  setVal("inputTxNotePrefix", u.transactionNotePrefix ?? "EmoKart Order");
+export function populateGooglePayConfigForm() {
+  const g = state.googlePayConfig || {};
+  setChk("inputGpayEnabled", g.googlePayEnabled !== false);
+  setVal("inputGpayEnvironment", g.environment || "TEST");
+  setVal("inputGpayMerchantName", g.merchantName ?? "EmoKart Marketplace");
+  setVal("inputGpayMerchantVpa", g.merchantVpa ?? "");
+  setVal("inputGpayMerchantId", g.merchantId ?? "");
+  setVal("inputGpayGatewayName", g.gatewayName ?? "");
+  setVal("inputGpayGatewayMerchantId", g.gatewayMerchantId ?? "");
+  setVal("inputGpayMcc", g.merchantCategoryCode ?? "5411");
+  setVal("inputGpayTxPrefix", g.transactionNotePrefix ?? "EmoKart Order");
 }
 
 export function populatePaymentGatewayForm() {
@@ -214,17 +218,21 @@ export function bindAllForms() {
     showToast("Cancellation policy saved!");
   });
 
-  // UPI Config
-  onForm("upiConfigForm", async () => {
-    await setDoc(doc(state.db, "app_settings", "upi_config"), {
-      upiEnabled: getChk("inputUpiEnabled"),
-      merchantUpiId: getStr("inputMerchantUpiId"),
-      merchantPayeeName: getStr("inputMerchantPayeeName") || "EmoKart Marketplace",
-      merchantCode: getStr("inputMerchantCode") || "5411",
-      transactionNotePrefix: getStr("inputTxNotePrefix") || "EmoKart Order",
+  // Google Pay Integration Config
+  onForm("googlePayConfigForm", async () => {
+    await setDoc(doc(state.db, "app_settings", "google_pay_config"), {
+      googlePayEnabled: getChk("inputGpayEnabled"),
+      environment: getStr("inputGpayEnvironment") === "PRODUCTION" ? "PRODUCTION" : "TEST",
+      merchantId: getStr("inputGpayMerchantId"),
+      merchantName: getStr("inputGpayMerchantName") || "EmoKart Marketplace",
+      merchantVpa: getStr("inputGpayMerchantVpa"),
+      gatewayName: getStr("inputGpayGatewayName"),
+      gatewayMerchantId: getStr("inputGpayGatewayMerchantId"),
+      merchantCategoryCode: getStr("inputGpayMcc") || "5411",
+      transactionNotePrefix: getStr("inputGpayTxPrefix") || "EmoKart Order",
       updatedAt: serverTimestamp(),
     });
-    showToast("Direct UPI configuration saved!");
+    showToast("Google Pay integration settings saved!");
   });
 
   // Payment Gateways Public Config

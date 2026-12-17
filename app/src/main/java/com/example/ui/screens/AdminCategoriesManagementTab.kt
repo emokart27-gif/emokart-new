@@ -392,33 +392,29 @@ fun AdminCategoriesManagementTab(
                                                 }
                                                 IconButton(
                                                     onClick = { vm.adminReorderSubCategory(sub, childSubs, moveUp = true) },
-                                                    enabled = subIdx > 0,
-                                                    modifier = Modifier.size(32.dp)
+                                                    enabled = subIdx > 0
                                                 ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move Up", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move Up", modifier = Modifier.size(20.dp))
                                                 }
                                                 IconButton(
                                                     onClick = { vm.adminReorderSubCategory(sub, childSubs, moveUp = false) },
-                                                    enabled = subIdx < childSubs.lastIndex,
-                                                    modifier = Modifier.size(32.dp)
+                                                    enabled = subIdx < childSubs.lastIndex
                                                 ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move Down", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move Down", modifier = Modifier.size(20.dp))
                                                 }
                                                 IconButton(
                                                     onClick = {
                                                         subModalTarget = sub
                                                         subModalDefaultParent = cat
                                                         showSubCategoryModal = true
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
+                                                    }
                                                 ) {
-                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit subcategory", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit subcategory", modifier = Modifier.size(20.dp))
                                                 }
                                                 IconButton(
-                                                    onClick = { vm.adminDeleteSubCategory(sub.id) },
-                                                    modifier = Modifier.size(32.dp)
+                                                    onClick = { vm.adminDeleteSubCategory(sub.id) }
                                                 ) {
-                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete subcategory", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete subcategory", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                                                 }
                                             }
                                         }

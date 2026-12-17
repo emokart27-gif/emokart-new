@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -235,7 +236,7 @@ fun PartnerPortalScreen(
         if ((liveGpsEnabled || activeDeliveries.isNotEmpty()) && liveLocationReady) {
             foregroundLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 tracker.observeLiveLocationUpdates(6_000L).collect { loc ->
-                    vm.applyDetectedLocation(loc)
+                    vm.applyDetectedLocation(loc, silent = true)
                 }
             }
         }
@@ -253,7 +254,7 @@ fun PartnerPortalScreen(
         scope.launch {
             tracker.detectCurrentLocation()
                 .onSuccess { loc ->
-                    vm.applyDetectedLocation(loc)
+                    vm.applyDetectedLocation(loc, silent = true)
                     vm.showMessage("Live GPS broadcasted: ${"%.4f".format(loc.latitude)}, ${"%.4f".format(loc.longitude)}")
                 }
                 .onFailure { vm.showMessage(it.localizedMessage ?: "Enable Device GPS", true) }
@@ -289,12 +290,13 @@ fun PartnerPortalScreen(
         }
     }
 
+    var showGpsRationale by remember { mutableStateOf(false) }
+
     fun requireMandatoryLiveGps(onReady: () -> Unit) {
         refreshLocationStatus()
         when {
             !tracker.hasLocationPermission() -> {
-                vm.showMessage("Grant Location permission to accept or complete deliveries.", true)
-                gpsPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                showGpsRationale = true
             }
             !tracker.isDeviceLocationEnabled() -> {
                 vm.showMessage("Device Live Location (GPS) must be ON during delivery for customer tracking.", true)
@@ -305,6 +307,41 @@ fun PartnerPortalScreen(
                 onReady()
             }
         }
+    }
+
+    if (showGpsRationale) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationale = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Location Access for Active Deliveries") },
+            text = {
+                Text(
+                    "EmoKart uses foreground location while you are online or delivering an order to match nearby pickups, provide turn-by-turn navigation, and share live delivery progress with customers."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGpsRationale = false
+                        gpsPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsRationale = false }) { Text("Not Now") }
+            }
+        )
     }
 
     Scaffold(
@@ -320,7 +357,7 @@ fun PartnerPortalScreen(
                         Text("${account.vehicleType ?: "Rider"} • PIN ${account.pinCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SosEmergencyPillButton(onClick = { showSosDialog = true })
-                    LanguagePickerIconButton(onClick = { showLanguageDialog = true }, modifier = Modifier.size(36.dp))
+                    LanguagePickerIconButton(onClick = { showLanguageDialog = true })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(
                             checked = account.online == true,
@@ -334,13 +371,13 @@ fun PartnerPortalScreen(
                             modifier = Modifier.testTag("partner_online_switch")
                         )
                     }
-                    IconButton(onClick = { showNotifications = true }, modifier = Modifier.size(36.dp).testTag("partner_notifications_button")) {
+                    IconButton(onClick = { showNotifications = true }, modifier = Modifier.testTag("partner_notifications_button")) {
                         BadgedBox(badge = { if (unreadCount > 0) Badge { Text("$unreadCount") } }) {
-                            Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
+                            Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", modifier = Modifier.size(22.dp))
                         }
                     }
-                    IconButton(onClick = { showSupport = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.HelpOutline, contentDescription = "Support") }
-                    IconButton(onClick = { vm.logoutRoleSession() }, modifier = Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout") }
+                    IconButton(onClick = { showSupport = true }) { Icon(Icons.Rounded.HelpOutline, contentDescription = "Support", modifier = Modifier.size(22.dp)) }
+                    IconButton(onClick = { vm.logoutRoleSession() }) { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout", modifier = Modifier.size(22.dp)) }
                 }
             }
         },
@@ -406,11 +443,7 @@ fun PartnerPortalScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (!hasLocationPerm) {
                                                 Button(
-                                                    onClick = {
-                                                        gpsPermLauncher.launch(
-                                                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                                                        )
-                                                    },
+                                                    onClick = { showGpsRationale = true },
                                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                                                     modifier = Modifier.weight(1f).testTag("partner_grant_gps_perm_button")
                                                 ) { Text("Allow Location") }
@@ -1072,8 +1105,8 @@ private fun PartnerEarningsTab(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(FormatUtils.inr(tx.amount), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
-                        IconButton(onClick = { onFlagDispute(tx.orderId, tx.id) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.Flag, contentDescription = "Flag dispute", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        IconButton(onClick = { onFlagDispute(tx.orderId, tx.id) }) {
+                            Icon(Icons.Rounded.Flag, contentDescription = "Flag dispute", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

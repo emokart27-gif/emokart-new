@@ -34,6 +34,7 @@ import com.example.model.ProductAddon
 import com.example.model.Rating
 import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
+import com.example.model.GooglePayConfigSettings
 import com.example.model.SupportTicket
 import com.example.model.UpiConfigSettings
 import com.example.model.Vendor
@@ -209,6 +210,25 @@ class EmoKartRepository(
                 )
             }
             .handleStreamErrors("app_settings/upi_config", operationType = OperationType.GET)
+
+    fun observeGooglePayConfigSettings(): Flow<GooglePayConfigSettings> =
+        db.collection("app_settings").document("google_pay_config")
+            .snapshots()
+            .map { snap ->
+                if (!snap.exists()) GooglePayConfigSettings()
+                else GooglePayConfigSettings(
+                    googlePayEnabled = snap.getBoolean("googlePayEnabled") ?: true,
+                    environment = snap.getString("environment")?.uppercase()?.takeIf { it in listOf("TEST", "PRODUCTION") } ?: "TEST",
+                    merchantId = snap.getString("merchantId") ?: "",
+                    merchantName = snap.getString("merchantName") ?: "EmoKart Marketplace",
+                    merchantVpa = snap.getString("merchantVpa") ?: "",
+                    gatewayName = snap.getString("gatewayName") ?: "",
+                    gatewayMerchantId = snap.getString("gatewayMerchantId") ?: "",
+                    merchantCategoryCode = snap.getString("merchantCategoryCode") ?: "5411",
+                    transactionNotePrefix = snap.getString("transactionNotePrefix") ?: "EmoKart Order"
+                )
+            }
+            .handleStreamErrors("app_settings/google_pay_config", operationType = OperationType.GET)
 
     suspend fun getCurrentFirebaseIdToken(): String? = try {
         auth.currentUser?.getIdToken(false)?.await()?.token
@@ -2598,9 +2618,10 @@ class EmoKartRepository(
         val orderId = newId("ord")
         val cleanPaymentMethod = when (paymentMethod.uppercase()) {
             "COD" -> "COD"
-            "UPI" -> "UPI"
+            "GOOGLE_PAY" -> "GOOGLE_PAY"
             else -> "ONLINE"
         }
+        val paymentGatewayTag = if (cleanPaymentMethod == "GOOGLE_PAY") "GOOGLE_PAY" else null
         val paymentStatus = if (cleanPaymentMethod == "COD") "PENDING_COD" else "PAID"
         val deliveryOtp = (1000..9999).random().toString()
 
@@ -2647,6 +2668,7 @@ class EmoKartRepository(
             "partnerCommissionAmount" to pBreakdown.commissionDeduction,
             "partnerPayoutAmount" to pBreakdown.netPayout,
             "paymentMethod" to cleanPaymentMethod,
+            "paymentGateway" to paymentGatewayTag,
             "distanceKm" to breakdown.distanceKm,
             "platformFee" to breakdown.platformFee,
             "packagingFee" to breakdown.packagingFee,
@@ -4094,6 +4116,76 @@ class EmoKartRepository(
         Result.failure(e)
     }
 
+    /**
+     * Resets the Admin Console password when the Admin forgets it.
+     * Security is enforced both client-side and server-side by Firestore rules on
+     * `app_settings/admin_credentials`, which strictly allow writes only for verified
+     * authorized Admin Google accounts (`isAdmin()`).
+     */
+    suspend fun resetAdminPasswordWithGoogleAuth(
+        newPassword: String,
+        targetUsername: String? = null
+    ): Result<String> = try {
+        val uid = requireAdminGoogleUid()
+        val trimmedPass = newPassword.trim()
+        if (trimmedPass.length < 8) {
+            return Result.failure(IllegalArgumentException("New Admin password must be at least 8 characters long"))
+        }
+        if (!trimmedPass.any { it.isLetter() } || !trimmedPass.any { it.isDigit() }) {
+            return Result.failure(IllegalArgumentException("New Admin password must include at least one letter and one number"))
+        }
+        val docRef = db.collection("app_settings").document("admin_credentials")
+        val snap = runCatching { docRef.get().await() }.getOrNull()
+        val existingUser = snap?.getString("adminUsername")?.trim().orEmpty()
+            .ifBlank { PasswordHasher.DEFAULT_ADMIN_USERNAME }
+        val requestedUser = targetUsername?.trim().orEmpty()
+        if (requestedUser.isNotBlank() && PasswordHasher.isDeveloperBypassUserId(requestedUser)) {
+            return Result.failure(IllegalArgumentException("Demo username cannot be used for live Admin credentials"))
+        }
+        val resolvedUsername = when {
+            requestedUser.length in 3..100 -> requestedUser
+            else -> existingUser
+        }
+
+        val newSalt = PasswordHasher.generateSalt()
+        val newHash = PasswordHasher.hashPassword(trimmedPass, newSalt)
+        docRef.set(
+            mapOf(
+                "adminUsername" to resolvedUsername,
+                "passwordHash" to newHash,
+                "passwordSalt" to newSalt,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        // Ensure /admins/{uid} marker exists for fast rule checks
+        val email = auth.currentUser?.email ?: "admin@emokart.in"
+        runCatching {
+            val markerRef = db.collection("admins").document(uid)
+            if (!markerRef.get().await().exists()) {
+                markerRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "email" to email,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        }
+        Result.success(resolvedUsername)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "app_settings/admin_credentials")
+        val email = auth.currentUser?.email ?: "not signed in"
+        Result.failure(
+            IllegalStateException(
+                "Google account ($email) is not authorized to reset the Admin password. Please sign in with an authorized Admin Google email."
+            )
+        )
+    }
+
     suspend fun saveLegalSettings(terms: String, privacy: String, refund: String): Result<Unit> = try {
         requireUserId()
         db.collection("app_settings").document("legal").set(
@@ -4234,6 +4326,31 @@ class EmoKartRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, "app_settings/upi_config")
+        Result.failure(e)
+    }
+
+    suspend fun saveGooglePayConfigSettings(settings: GooglePayConfigSettings): Result<Unit> = try {
+        requireAdminGoogleUid()
+        val env = if (settings.environment.uppercase() == "PRODUCTION") "PRODUCTION" else "TEST"
+        db.collection("app_settings").document("google_pay_config").set(
+            mapOf(
+                "googlePayEnabled" to settings.googlePayEnabled,
+                "environment" to env,
+                "merchantId" to settings.merchantId.trim().take(120),
+                "merchantName" to settings.merchantName.trim().ifBlank { "EmoKart Marketplace" }.take(120),
+                "merchantVpa" to settings.merchantVpa.trim().take(120),
+                "gatewayName" to settings.gatewayName.trim().take(80),
+                "gatewayMerchantId" to settings.gatewayMerchantId.trim().take(120),
+                "merchantCategoryCode" to settings.merchantCategoryCode.trim().take(20),
+                "transactionNotePrefix" to settings.transactionNotePrefix.trim().ifBlank { "EmoKart Order" }.take(80),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "app_settings/google_pay_config")
         Result.failure(e)
     }
 

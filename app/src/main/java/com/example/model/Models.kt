@@ -776,12 +776,29 @@ data class DeliverySettings(
 }
 
 data class UpiConfigSettings(
-    val upiEnabled: Boolean = true,
-    val merchantUpiId: String = "emokart@okaxis",
+    val upiEnabled: Boolean = false,
+    val merchantUpiId: String = "",
     val merchantPayeeName: String = "EmoKart Marketplace",
     val merchantCode: String = "5411",
     val transactionNotePrefix: String = "EmoKart Order"
 )
+
+data class GooglePayConfigSettings(
+    val googlePayEnabled: Boolean = true,
+    val environment: String = "TEST", // TEST or PRODUCTION
+    val merchantId: String = "",
+    val merchantName: String = "EmoKart Marketplace",
+    val merchantVpa: String = "",
+    val gatewayName: String = "",
+    val gatewayMerchantId: String = "",
+    val merchantCategoryCode: String = "5411",
+    val transactionNotePrefix: String = "EmoKart Order"
+) {
+    fun hasDirectGpayVpa(): Boolean = merchantVpa.trim().isNotBlank()
+    fun hasFutureApiIntegration(): Boolean =
+        merchantId.trim().isNotBlank() || (gatewayName.trim().isNotBlank() && gatewayMerchantId.trim().isNotBlank())
+    fun isReadyForCheckout(): Boolean = googlePayEnabled && hasDirectGpayVpa()
+}
 
 data class CommissionEngineSettings(
     val foodCommissionPercent: Double = 18.0,

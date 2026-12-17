@@ -499,6 +499,7 @@ fun PartnerProfileScreenTab(
     var notificationsEnabled by remember(account.id) { mutableStateOf(account.notificationsEnabled) }
     var emergencyContact by remember(account.id) { mutableStateOf(account.emergencyContact ?: "112") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showGpsRationale by remember { mutableStateOf(false) }
     var legalDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -750,7 +751,7 @@ fun PartnerProfileScreenTab(
                                         vm.applyDetectedLocation(loc)
                                     }
                                 }
-                            } else permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            } else showGpsRationale = true
                         }) {
                             Icon(Icons.Rounded.GpsFixed, contentDescription = "GPS", modifier = Modifier.size(16.dp))
                         }
@@ -876,7 +877,7 @@ fun PartnerProfileScreenTab(
                         ) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Delete")
+                            Text("Delete Account")
                         }
                     }
                 }
@@ -884,13 +885,54 @@ fun PartnerProfileScreenTab(
         }
     }
 
+    if (showGpsRationale) {
+        AlertDialog(
+            onDismissRequest = { showGpsRationale = false },
+            icon = {
+                Icon(
+                    Icons.Rounded.GpsFixed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Use Location for Rider Base Address?") },
+            text = {
+                Text(
+                    "EmoKart uses your foreground location when you tap GPS to fill your 6-digit PIN code and base delivery zone. You can also enter your PIN and address manually."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showGpsRationale = false
+                        permLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGpsRationale = false }) { Text("Enter Manually") }
+            }
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Request Profile Deletion?") },
-            text = { Text("This submits a deletion request to Admin and logs you out.") },
+            title = { Text("Delete Account & Data?") },
+            text = {
+                Text(
+                    "Confirming submits permanent account deletion for @${account.username} and immediately signs you out.\n\n" +
+                        "Data deleted: your rider profile, phone/WhatsApp number, vehicle info, emergency contact, payout details, and active session.\n\n" +
+                        "Note: Completed payout ledger records may be retained strictly as required by applicable tax or financial regulations."
+                )
+            },
             confirmButton = {
-                Button(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Confirm") }
+                Button(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Delete Account") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
