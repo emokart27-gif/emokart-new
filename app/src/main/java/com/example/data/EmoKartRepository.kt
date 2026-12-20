@@ -6,6 +6,7 @@ import com.example.model.Account
 import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
+import com.example.model.AppReleaseConfig
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -36,12 +37,16 @@ import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
 import com.example.model.GooglePayConfigSettings
 import com.example.model.SupportTicket
+import com.example.model.SyncBroadcastEvent
 import com.example.model.UpiConfigSettings
+import com.example.model.UserNotificationState
 import com.example.model.Vendor
 import com.example.model.VendorCommissionCalculator
 import com.example.model.VendorCommissionConfig
 import com.example.model.VendorOrderStateMachine
 import com.example.model.WithdrawalRequest
+import com.example.notifications.NotificationPopupGuard
+import com.example.sync.FirestoreSyncManager
 import com.example.payment.GatewayEnvironmentMode
 import com.example.payment.GatewayPaymentMethod
 import com.example.payment.PaymentGatewayProvider
@@ -55,6 +60,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -63,7 +69,9 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -81,6 +89,10 @@ class EmoKartRepository(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
     )
+
+    init {
+        FirestoreSyncManager.configureOfflinePersistence(db)
+    }
 
     @Volatile
     private var activeSessionUid: String = ""
@@ -991,12 +1003,33 @@ class EmoKartRepository(
             "vehicleNumber" to vehicleNumber?.trim()?.takeIf { it.isNotBlank() },
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null }
-        db.collection("accounts").document(accountId).update(updates).await()
+        val idempotencyKey = FirestoreSyncManager.generateIdempotencyKey(
+            scope = "USER_TO_ADMIN",
+            entityType = "ACCOUNT",
+            entityId = accountId,
+            actionToken = "${pinCode.trim()}_${lat}_${lng}"
+        )
+        FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "UPDATE_PROFILE",
+            direction = "USERS_TO_ADMIN",
+            idempotencyKey = idempotencyKey
+        ) {
+            db.collection("accounts").document(accountId).update(updates).await()
+        }
         val snap = db.collection("accounts").document(accountId).get().await()
         val acc = snap.toObject(Account::class.java)
         if (acc?.role == "PARTNER") {
             syncPartnerPresenceFromAccount(acc.copy(latitude = lat, longitude = lng))
         }
+        publishSyncBroadcastEvent(
+            scope = "USER_TO_ADMIN",
+            eventType = "PROFILE_ADDRESS_UPDATED",
+            entityType = "ACCOUNT",
+            entityId = accountId,
+            actorRole = acc?.role ?: "CUSTOMER",
+            actionToken = "${pinCode.trim()}_${System.currentTimeMillis() / 10_000L}",
+            summary = "${acc?.role ?: "USER"} updated profile/address (PIN ${pinCode.trim()})"
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -2495,7 +2528,28 @@ class EmoKartRepository(
             ?.let { payload["categoryCode"] = it.take(40) }
         badgeText?.trim()?.takeIf { it.isNotBlank() }?.let { payload["badgeText"] = it.take(40) }
 
-        db.collection("coupons").document(docId).set(payload).await()
+        val idempotencyKey = FirestoreSyncManager.generateIdempotencyKey(
+            scope = "GLOBAL",
+            entityType = "COUPON",
+            entityId = docId,
+            actionToken = "${cleanCode}_${active}_${discountValue}"
+        )
+        FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "SAVE_COUPON",
+            direction = "ADMIN_TO_USERS",
+            idempotencyKey = idempotencyKey
+        ) {
+            db.collection("coupons").document(docId).set(payload).await()
+        }
+        publishSyncBroadcastEvent(
+            scope = "GLOBAL",
+            eventType = "PROMO_UPDATED",
+            entityType = "COUPON",
+            entityId = docId,
+            actorRole = "ADMIN",
+            actionToken = "${cleanCode}_${active}_${System.currentTimeMillis() / 5_000L}",
+            summary = "Promotion $cleanCode ${if (active) "activated" else "paused"} across all devices"
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -2759,7 +2813,9 @@ class EmoKartRepository(
             orderId = orderId,
             title = "Order Placed at ${vendor.shopName}",
             body = "Order #${orderId.takeLast(6)} ($cleanPaymentMethod) confirmed! Share Delivery OTP: $deliveryOtp with rider.",
-            type = "PLACED"
+            type = "PLACED",
+            targetRole = "CUSTOMER",
+            orderStatus = "PLACED"
         )
         if (vendor.ownerAuthUid.isNotBlank() && vendor.ownerAuthUid != uid) {
             sendNotification(
@@ -2767,7 +2823,9 @@ class EmoKartRepository(
                 orderId = orderId,
                 title = "New Order #${orderId.takeLast(6)} (${FormatUtils.inr(breakdown.totalAmount)})",
                 body = "${customerAccount.fullName} ordered ${items.size} item(s) • $cleanPaymentMethod • PIN $pinCode.",
-                type = "NEW_ORDER"
+                type = "NEW_ORDER",
+                targetRole = "VENDOR",
+                orderStatus = "PLACED"
             )
         }
         if (!appliedCouponId.isNullOrBlank()) {
@@ -2825,7 +2883,8 @@ class EmoKartRepository(
                 orderId = order.id,
                 title = "Incoming Order Offer: ${FormatUtils.inr(order.partnerPayoutAmount)}",
                 body = "${order.vendorName} -> PIN ${order.pinCode} ($pickupDist km pickup). Accept within ${offerTimeoutSeconds}s!",
-                type = "ORDER_OFFER"
+                type = "ORDER_OFFER",
+                targetRole = "PARTNER"
             )
         }
         Result.success(chosen?.fullName)
@@ -2884,7 +2943,9 @@ class EmoKartRepository(
             orderId = order.id,
             title = title,
             body = body,
-            type = cleanNext
+            type = cleanNext,
+            targetRole = "CUSTOMER",
+            orderStatus = cleanNext
         )
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -2928,7 +2989,9 @@ class EmoKartRepository(
             orderId = order.id,
             title = "Order Refunded",
             body = "Order #${order.id.takeLast(6)} (${FormatUtils.inr(order.totalAmount)}) has been refunded. Reason: $cleanReason",
-            type = "REFUNDED"
+            type = "REFUNDED",
+            targetRole = "CUSTOMER",
+            orderStatus = "REFUNDED"
         )
         recordAdminAuditLog(
             actorAuthUid = uid,
@@ -2986,7 +3049,9 @@ class EmoKartRepository(
             orderId = order.id,
             title = title,
             body = body,
-            type = newStatus
+            type = newStatus,
+            targetRole = "CUSTOMER",
+            orderStatus = newStatus
         )
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -3161,7 +3226,9 @@ class EmoKartRepository(
             orderId = order.id,
             title = "Delivery Partner Assigned",
             body = "${partnerAccount.fullName} accepted your order and is heading to ${order.vendorName}.",
-            type = "DRIVER_ASSIGNED"
+            type = "DRIVER_ASSIGNED",
+            targetRole = "CUSTOMER",
+            orderStatus = "DRIVER_ASSIGNED"
         )
         if (order.vendorOwnerAuthUid.isNotBlank() && order.vendorOwnerAuthUid != uid) {
             sendNotification(
@@ -3169,7 +3236,9 @@ class EmoKartRepository(
                 orderId = order.id,
                 title = "Rider Assigned: ${partnerAccount.fullName}",
                 body = "${partnerAccount.fullName} (${partnerAccount.vehicleType ?: "Bike"}) is on the way to pick up #${order.id.takeLast(6)}.",
-                type = "DRIVER_ASSIGNED"
+                type = "DRIVER_ASSIGNED",
+                targetRole = "VENDOR",
+                orderStatus = "DRIVER_ASSIGNED"
             )
         }
         Result.success(Unit)
@@ -3314,7 +3383,9 @@ class EmoKartRepository(
                 orderId = order.id,
                 title = "Delivery Completed! +${FormatUtils.inr(finalizedOrder.partnerPayoutAmount)}",
                 body = "Order #${order.id.takeLast(6)} verified with OTP & credited to your wallet.",
-                type = "DELIVERED"
+                type = "DELIVERED",
+                targetRole = "PARTNER",
+                orderStatus = "DELIVERED"
             )
         }
 
@@ -3330,7 +3401,9 @@ class EmoKartRepository(
             orderId = order.id,
             title = custTitle,
             body = custBody,
-            type = nextStatus
+            type = nextStatus,
+            targetRole = "CUSTOMER",
+            orderStatus = nextStatus
         )
         if (order.vendorOwnerAuthUid.isNotBlank() && order.vendorOwnerAuthUid != uid) {
             sendNotification(
@@ -3338,7 +3411,9 @@ class EmoKartRepository(
                 orderId = order.id,
                 title = "Order #${order.id.takeLast(6)}: $nextStatus",
                 body = "${partnerAccount.fullName} updated status to $nextStatus.",
-                type = nextStatus
+                type = nextStatus,
+                targetRole = "VENDOR",
+                orderStatus = nextStatus
             )
         }
         Result.success(finalizedOrder.partnerPayoutAmount)
@@ -3894,33 +3969,171 @@ class EmoKartRepository(
     }
 
     // --- NOTIFICATIONS, SUPPORT, REFERRALS ---
+    sealed interface LiveNotificationSnapshotEvent {
+        data class InitialBaseline(val notifications: List<AppNotification>) : LiveNotificationSnapshotEvent
+        data class LiveAdded(val notification: AppNotification) : LiveNotificationSnapshotEvent
+    }
+
+    /**
+     * Read-only Inbox / Notification Center stream.
+     * Kept completely separate from live popup/OS-alert triggers so historical items
+     * remain browsable without ever replaying popups on app open.
+     */
     fun observeMyNotifications(uid: String): Flow<List<AppNotification>> =
         db.collection("notifications")
             .whereEqualTo("recipientAuthUid", uid)
             .snapshots()
             .map { snap ->
                 snap.toObjects(AppNotification::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .filter { !it.dismissed }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("notifications", uid)
+
+    /**
+     * Real-time live notification stream strictly filtered for post-cutoff events:
+     * 1. Absorbs the initial attach snapshot as [LiveNotificationSnapshotEvent.InitialBaseline]
+     *    so historical DB records NEVER replay as popups on app launch or listener attach.
+     * 2. Emits [LiveNotificationSnapshotEvent.LiveAdded] ONLY for subsequent newly added docs
+     *    whose `createdAt` is strictly greater than [sinceMillis].
+     * 3. Automatically detaches the Firestore snapshot listener via [awaitClose] on logout,
+     *    account switch, or ViewModel unmount.
+     */
+    fun observeLiveNotificationEvents(
+        uid: String,
+        sinceMillis: Long
+    ): Flow<LiveNotificationSnapshotEvent> = callbackFlow {
+        if (uid.isBlank()) {
+            close()
+            return@callbackFlow
+        }
+        var initialSnapshotHandled = false
+        val registration = db.collection("notifications")
+            .whereEqualTo("recipientAuthUid", uid)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    handleFirestoreError(error, OperationType.LIST, "notifications(live/$uid)")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+
+                if (!initialSnapshotHandled) {
+                    initialSnapshotHandled = true
+                    val baseline = snap.toObjects(AppNotification::class.java, ServerTimestampBehavior.ESTIMATE)
+                    trySend(LiveNotificationSnapshotEvent.InitialBaseline(baseline))
+                    return@addSnapshotListener
+                }
+
+                snap.documentChanges
+                    .filter { it.type == DocumentChange.Type.ADDED }
+                    .forEach { change ->
+                        val notif = runCatching {
+                            change.document.toObject(AppNotification::class.java, ServerTimestampBehavior.ESTIMATE)
+                        }.getOrNull() ?: return@forEach
+                        val createdMs = notif.createdAt?.toDate()?.time ?: 0L
+                        if (createdMs > sinceMillis) {
+                            trySend(LiveNotificationSnapshotEvent.LiveAdded(notif))
+                        } else {
+                            NotificationPopupGuard.logDecision(
+                                shown = false,
+                                notificationId = notif.id,
+                                collapseKey = NotificationPopupGuard.computeCollapseKey(notif),
+                                reason = NotificationPopupGuard.SkipReason.OLDER_THAN_CUTOFF.code
+                            )
+                        }
+                    }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun loadUserNotificationState(uid: String): UserNotificationState? = try {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) {
+            null
+        } else {
+            val doc = db.collection("notification_states").document(cleanUid).get().await()
+            if (!doc.exists()) null
+            else doc.toObject(UserNotificationState::class.java, ServerTimestampBehavior.ESTIMATE)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun saveUserNotificationState(
+        uid: String,
+        lastSeenNotificationId: String,
+        lastReadAtMillis: Long,
+        lastSessionTimestampMillis: Long,
+        seenNotificationIds: Collection<String>
+    ): Result<Unit> = try {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) {
+            Result.success(Unit)
+        } else {
+            val boundedIds = seenNotificationIds.map { it.trim() }.filter { it.isNotBlank() }.distinct().takeLast(200)
+            db.collection("notification_states").document(cleanUid).set(
+                mapOf(
+                    "lastSeenNotificationId" to lastSeenNotificationId.trim().take(128),
+                    "lastReadAtMillis" to lastReadAtMillis.coerceAtLeast(0L),
+                    "lastSessionTimestampMillis" to lastSessionTimestampMillis.coerceAtLeast(0L),
+                    "seenNotificationIds" to boundedIds,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
 
     suspend fun sendNotification(
         recipientAuthUid: String,
         orderId: String,
         title: String,
         body: String,
-        type: String
+        type: String,
+        targetRole: String = "",
+        orderStatus: String = "",
+        ttlMillis: Long? = null
     ) {
         try {
             val notifId = newId("ntf")
+            val normalizedType = type.trim().ifBlank { "ORDER_UPDATE" }
+            val resolvedOrderStatus = orderStatus.trim().uppercase().ifBlank {
+                if (NotificationPopupGuard.isOrderStatusNotification(normalizedType)) {
+                    if (normalizedType.equals("ORDER_CANCELLED", ignoreCase = true)) "CANCELLED" else normalizedType.uppercase()
+                } else ""
+            }
+            val collapseKey = when {
+                orderId.isNotBlank() && resolvedOrderStatus.isNotBlank() ->
+                    "order_${orderId.trim()}_$resolvedOrderStatus"
+                orderId.isNotBlank() ->
+                    "order_${orderId.trim()}_${normalizedType.uppercase()}"
+                else -> "notif_$notifId"
+            }.take(160)
+            val resolvedTtl = ttlMillis ?: NotificationPopupGuard.computeDefaultTtlMillis(normalizedType, resolvedOrderStatus)
+            val expiresAtMillis = System.currentTimeMillis() + resolvedTtl
+            val cleanRole = targetRole.trim().uppercase().takeIf {
+                it in setOf("CUSTOMER", "VENDOR", "PARTNER", "ADMIN")
+            }.orEmpty()
+
             db.collection("notifications").document(notifId).set(
                 mapOf(
                     "recipientAuthUid" to recipientAuthUid,
                     "orderId" to orderId,
                     "title" to title,
                     "body" to body,
-                    "type" to type,
+                    "type" to normalizedType,
                     "read" to false,
+                    "dismissed" to false,
+                    "collapseKey" to collapseKey,
+                    "targetRole" to cleanRole,
+                    "orderStatus" to resolvedOrderStatus,
+                    "expiresAtMillis" to expiresAtMillis,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -3931,6 +4144,38 @@ class EmoKartRepository(
     suspend fun markNotificationRead(notificationId: String): Result<Unit> = try {
         requireUserId()
         db.collection("notifications").document(notificationId).update("read", true).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun dismissNotification(notificationId: String): Result<Unit> = try {
+        requireUserId()
+        db.collection("notifications").document(notificationId).update(
+            mapOf(
+                "read" to true,
+                "dismissed" to true
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun markAllNotificationsRead(notificationIds: List<String>): Result<Unit> = try {
+        requireUserId()
+        val uniqueIds = notificationIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        uniqueIds.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { id ->
+                batch.update(db.collection("notifications").document(id), "read", true)
+            }
+            batch.commit().await()
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -3981,7 +4226,28 @@ class EmoKartRepository(
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null }
-        db.collection("support_tickets").document(id).set(payload).await()
+        val idempotencyKey = FirestoreSyncManager.generateIdempotencyKey(
+            scope = "USER_TO_ADMIN",
+            entityType = "SUPPORT_TICKET",
+            entityId = id,
+            actionToken = "${uid}_${subject.trim().take(24)}"
+        )
+        FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "CREATE_SUPPORT_TICKET",
+            direction = "USERS_TO_ADMIN",
+            idempotencyKey = idempotencyKey
+        ) {
+            db.collection("support_tickets").document(id).set(payload).await()
+        }
+        publishSyncBroadcastEvent(
+            scope = "USER_TO_ADMIN",
+            eventType = "SUPPORT_REQUEST_CREATED",
+            entityType = "SUPPORT_TICKET",
+            entityId = id,
+            actorRole = userRole.trim().uppercase().ifBlank { "CUSTOMER" },
+            actionToken = id,
+            summary = "New support/refund request submitted (${disputeType ?: "GENERAL"})"
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -4241,22 +4507,43 @@ class EmoKartRepository(
 
     suspend fun saveDeliverySettings(settings: DeliverySettings): Result<Unit> = try {
         requireUserId()
-        db.collection("app_settings").document("delivery_settings").set(
-            mapOf(
-                "enableShopWiseMinOrder" to settings.enableShopWiseMinOrder,
-                "globalMinOrderAmount" to settings.globalMinOrderAmount.coerceIn(0.0, 100000.0),
-                "freeDeliveryAmount" to settings.freeDeliveryAmount.coerceIn(0.0, 100000.0),
-                "baseDeliveryCharge" to settings.baseDeliveryCharge.coerceIn(0.0, 10000.0),
-                "perKmCharge" to settings.perKmCharge.coerceIn(0.0, 1000.0),
-                "deliveryRadiusKm" to settings.deliveryRadiusKm.coerceIn(0.0, 500.0),
-                "platformFee" to settings.platformFee.coerceIn(0.0, 1000.0),
-                "orderGstPercent" to settings.orderGstPercent.coerceIn(0.0, 28.0),
-                "partnerDispatchRadiusKm" to settings.partnerDispatchRadiusKm.coerceIn(1.0, 100.0),
-                "offerTimeoutSeconds" to settings.offerTimeoutSeconds.coerceIn(10, 180),
-                "codEnabled" to settings.codEnabled,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val idempotencyKey = FirestoreSyncManager.generateIdempotencyKey(
+            scope = "GLOBAL",
+            entityType = "DELIVERY_SETTINGS",
+            entityId = "delivery_settings",
+            actionToken = "${settings.baseDeliveryCharge}_${settings.platformFee}_${settings.orderGstPercent}_${settings.codEnabled}"
+        )
+        FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "SAVE_DELIVERY_SETTINGS",
+            direction = "ADMIN_TO_USERS",
+            idempotencyKey = idempotencyKey
+        ) {
+            db.collection("app_settings").document("delivery_settings").set(
+                mapOf(
+                    "enableShopWiseMinOrder" to settings.enableShopWiseMinOrder,
+                    "globalMinOrderAmount" to settings.globalMinOrderAmount.coerceIn(0.0, 100000.0),
+                    "freeDeliveryAmount" to settings.freeDeliveryAmount.coerceIn(0.0, 100000.0),
+                    "baseDeliveryCharge" to settings.baseDeliveryCharge.coerceIn(0.0, 10000.0),
+                    "perKmCharge" to settings.perKmCharge.coerceIn(0.0, 1000.0),
+                    "deliveryRadiusKm" to settings.deliveryRadiusKm.coerceIn(0.0, 500.0),
+                    "platformFee" to settings.platformFee.coerceIn(0.0, 1000.0),
+                    "orderGstPercent" to settings.orderGstPercent.coerceIn(0.0, 28.0),
+                    "partnerDispatchRadiusKm" to settings.partnerDispatchRadiusKm.coerceIn(1.0, 100.0),
+                    "offerTimeoutSeconds" to settings.offerTimeoutSeconds.coerceIn(10, 180),
+                    "codEnabled" to settings.codEnabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+        publishSyncBroadcastEvent(
+            scope = "GLOBAL",
+            eventType = "FEES_UPDATED",
+            entityType = "DELIVERY_SETTINGS",
+            entityId = "delivery_settings",
+            actorRole = "ADMIN",
+            actionToken = "${settings.baseDeliveryCharge}_${settings.orderGstPercent}_${System.currentTimeMillis() / 5_000L}",
+            summary = "Delivery fees, GST (${settings.orderGstPercent}%), & COD policy synced to all devices"
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -5222,7 +5509,9 @@ class EmoKartRepository(
             orderId = orderId,
             title = "Payment Confirmed — $vendorName",
             body = "Order #${orderId.takeLast(6)} paid via ${gateway.displayName} (${subMethod.label}).",
-            type = "PLACED"
+            type = "PLACED",
+            targetRole = "CUSTOMER",
+            orderStatus = "PLACED"
         )
         if (vendorOwnerAuthUid.isNotBlank() && vendorOwnerAuthUid != uid) {
             sendNotification(
@@ -5230,7 +5519,9 @@ class EmoKartRepository(
                 orderId = orderId,
                 title = "New Paid Order #${orderId.takeLast(6)} (${FormatUtils.inr(totalAmount)})",
                 body = "${customerAccount.fullName} ordered $itemCount item(s) • ${gateway.displayName} PAID • PIN $pinCode.",
-                type = "NEW_ORDER"
+                type = "NEW_ORDER",
+                targetRole = "VENDOR",
+                orderStatus = "PLACED"
             )
         }
         if (!appliedCouponId.isNullOrBlank()) {
@@ -5757,5 +6048,237 @@ class EmoKartRepository(
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.UPDATE, "accounts/${account.id}")
         Result.failure(e)
+    }
+
+    // =========================================================================
+    // TWO-WAY REAL-TIME SYNC & PLAY-COMPLIANT APP RELEASE CONFIGURATION
+    // =========================================================================
+
+    fun observeAppReleaseConfig(): Flow<AppReleaseConfig> = callbackFlow {
+        FirestoreSyncManager.onListenerAttached("app_settings/app_release")
+        val registration = db.collection("app_settings").document("app_release")
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    handleFirestoreError(error, OperationType.GET, "app_settings/app_release")
+                    trySend(AppReleaseConfig())
+                    return@addSnapshotListener
+                }
+                if (snap == null || !snap.exists()) {
+                    trySend(AppReleaseConfig())
+                } else {
+                    val parsed = runCatching {
+                        snap.toObject(AppReleaseConfig::class.java)
+                    }.getOrNull() ?: AppReleaseConfig()
+                    trySend(parsed)
+                }
+            }
+        awaitClose {
+            registration.remove()
+            FirestoreSyncManager.onListenerDetached("app_settings/app_release")
+        }
+    }
+
+    suspend fun saveAppReleaseConfig(
+        config: AppReleaseConfig,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        val safeMin = config.minSupportedVersionCode.coerceIn(1, 999_999_999)
+        val safeLatest = config.latestVersionCode.coerceIn(safeMin, 999_999_999)
+        val safeMode = when (config.recommendedUpdateMode.trim().uppercase()) {
+            "NONE", "FLEXIBLE", "IMMEDIATE" -> config.recommendedUpdateMode.trim().uppercase()
+            else -> "FLEXIBLE"
+        }
+        val safePkg = config.playStorePackageName.trim()
+            .ifBlank { "com.aistudio.emokart.xkqtzm" }
+            .take(120)
+
+        val idempotencyKey = FirestoreSyncManager.generateIdempotencyKey(
+            scope = "GLOBAL",
+            entityType = "APP_RELEASE",
+            entityId = "app_release",
+            actionToken = "${safeMin}_${safeLatest}_${safeMode}_${config.maintenanceMode}"
+        )
+
+        val newRevision = FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "SAVE_APP_RELEASE",
+            direction = "ADMIN_TO_USERS",
+            idempotencyKey = idempotencyKey
+        ) {
+            val docRef = db.collection("app_settings").document("app_release")
+            db.runTransaction { tx ->
+                val current = tx.get(docRef)
+                val nextRev = (current.getLong("catalogRevision") ?: 0L) + 1L
+                tx.set(
+                    docRef,
+                    mapOf(
+                        "minSupportedVersionCode" to safeMin,
+                        "latestVersionCode" to safeLatest,
+                        "recommendedUpdateMode" to safeMode,
+                        "maintenanceMode" to config.maintenanceMode,
+                        "maintenanceTitle" to config.maintenanceTitle.trim().ifBlank { "Scheduled Maintenance" }.take(100),
+                        "maintenanceMessage" to config.maintenanceMessage.trim().ifBlank {
+                            "EmoKart is undergoing a brief update to serve you better."
+                        }.take(400),
+                        "updateTitle" to config.updateTitle.trim().ifBlank { "Update Available on Google Play" }.take(100),
+                        "updateMessage" to config.updateMessage.trim().ifBlank {
+                            "A newer version of EmoKart is available on Google Play."
+                        }.take(400),
+                        "playStorePackageName" to safePkg,
+                        "playRecoveryPromptEnabled" to config.playRecoveryPromptEnabled,
+                        "releaseNotes" to config.releaseNotes.trim().take(500),
+                        "catalogRevision" to nextRev,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                nextRev
+            }.await()
+        }
+
+        publishSyncBroadcastEvent(
+            scope = "GLOBAL",
+            eventType = "RELEASE_UPDATED",
+            entityType = "APP_RELEASE",
+            entityId = "app_release",
+            actorRole = "ADMIN",
+            actionToken = "rev_$newRevision",
+            summary = "Release config v$safeLatest (min v$safeMin, mode=$safeMode, maintenance=${config.maintenanceMode}) broadcast to all devices"
+        )
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "APP_RELEASE_CONFIG_UPDATE",
+            targetVendorId = null,
+            targetVendorName = null,
+            targetEntityId = "app_release",
+            summary = "Updated Play release policy: min v$safeMin, latest v$safeLatest, mode $safeMode, maintenance=${config.maintenanceMode}",
+            details = config.releaseNotes.trim().take(240)
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "app_settings/app_release")
+        Result.failure(e)
+    }
+
+    /**
+     * Subscribes to live GLOBAL Admin -> All Users broadcast events.
+     * Absorbs the initial snapshot so historical events NEVER replay on app launch,
+     * and emits only post-cutoff newly added events with strict deduplication.
+     */
+    fun observeGlobalSyncEvents(sinceMillis: Long): Flow<SyncBroadcastEvent> = callbackFlow {
+        FirestoreSyncManager.onListenerAttached("sync_events(GLOBAL)")
+        var initialHandled = false
+        val emittedKeys = mutableSetOf<String>()
+        val registration = db.collection("sync_events")
+            .whereEqualTo("scope", "GLOBAL")
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreSyncManager.logSync(
+                        tag = "SYNC_EVENTS_ERR",
+                        direction = "ADMIN_TO_USERS",
+                        status = "ERROR",
+                        message = "Global sync listener error (${error.code})"
+                    )
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                if (!initialHandled) {
+                    initialHandled = true
+                    snap.documents.forEach { d ->
+                        val key = d.getString("idempotencyKey").orEmpty().ifBlank { d.id }
+                        emittedKeys.add(key)
+                    }
+                    return@addSnapshotListener
+                }
+                snap.documentChanges
+                    .filter { it.type == DocumentChange.Type.ADDED }
+                    .forEach { change ->
+                        val evt = runCatching {
+                            change.document.toObject(SyncBroadcastEvent::class.java, ServerTimestampBehavior.ESTIMATE)
+                        }.getOrNull() ?: return@forEach
+                        val dedupKey = evt.idempotencyKey.ifBlank { evt.id }
+                        val createdMs = evt.createdAt?.toDate()?.time ?: 0L
+                        if (createdMs > sinceMillis && emittedKeys.add(dedupKey)) {
+                            FirestoreSyncManager.recordBroadcastReceived(evt.summary, dedupKey)
+                            trySend(evt)
+                        }
+                    }
+            }
+        awaitClose {
+            registration.remove()
+            FirestoreSyncManager.onListenerDetached("sync_events(GLOBAL)")
+        }
+    }
+
+    /**
+     * Real-time Admin stream of recent two-way sync events (Admin -> Users and Users -> Admin).
+     */
+    fun observeAdminSyncEvents(): Flow<List<SyncBroadcastEvent>> = callbackFlow {
+        FirestoreSyncManager.onListenerAttached("sync_events(ADMIN)")
+        val registration = db.collection("sync_events")
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    handleFirestoreError(error, OperationType.LIST, "sync_events")
+                    return@addSnapshotListener
+                }
+                val list = snap?.toObjects(SyncBroadcastEvent::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                    ?.take(40)
+                    ?: emptyList()
+                trySend(list)
+            }
+        awaitClose {
+            registration.remove()
+            FirestoreSyncManager.onListenerDetached("sync_events(ADMIN)")
+        }
+    }
+
+    /**
+     * Writes an idempotent, PII-free sync event with a server timestamp.
+     * Deterministic document ID prevents duplicate broadcasts on retry or offline queue flush.
+     */
+    suspend fun publishSyncBroadcastEvent(
+        scope: String,
+        eventType: String,
+        entityType: String,
+        entityId: String,
+        actorRole: String,
+        actionToken: String,
+        summary: String
+    ) {
+        val actorUid = activeSessionUid.ifBlank { auth.currentUser?.uid.orEmpty() }
+        if (actorUid.isBlank()) return
+        val safeScope = if (scope.equals("GLOBAL", ignoreCase = true)) "GLOBAL" else "USER_TO_ADMIN"
+        val idempotencyKey = FirestoreSyncManager.generateIdempotencyKey(
+            scope = safeScope,
+            entityType = entityType,
+            entityId = entityId,
+            actionToken = actionToken
+        )
+        runCatching {
+            db.collection("sync_events").document(idempotencyKey).set(
+                mapOf(
+                    "scope" to safeScope,
+                    "eventType" to eventType.trim().uppercase().take(48),
+                    "entityType" to entityType.trim().uppercase().take(48),
+                    "entityId" to entityId.trim().take(128),
+                    "actorAuthUid" to actorUid.take(128),
+                    "actorRole" to actorRole.trim().uppercase().take(24),
+                    "idempotencyKey" to idempotencyKey,
+                    "summary" to summary.trim().take(200),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }.onFailure { err ->
+            FirestoreSyncManager.logSync(
+                tag = "SYNC_EVENT_SKIP",
+                direction = if (safeScope == "GLOBAL") "ADMIN_TO_USERS" else "USERS_TO_ADMIN",
+                status = "QUEUED_OFFLINE",
+                message = "Sync event deferred (${err.javaClass.simpleName})",
+                idempotencyKey = idempotencyKey
+            )
+        }
     }
 }

@@ -684,7 +684,23 @@ data class AppNotification(
     val body: String = "",
     val type: String = "ORDER_UPDATE",
     val read: Boolean = false,
+    val dismissed: Boolean = false,
+    val collapseKey: String = "",
+    val targetRole: String = "",
+    val orderStatus: String = "",
+    val expiresAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserNotificationState(
+    @DocumentId val id: String = "",
+    val lastSeenNotificationId: String = "",
+    val lastReadAtMillis: Long = 0L,
+    val lastSessionTimestampMillis: Long = 0L,
+    val seenNotificationIds: List<String> = emptyList(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
 @Keep
@@ -1781,4 +1797,69 @@ object CouponCalculator {
         }
     }
 }
+
+/**
+ * Remote app version & maintenance metadata stored at `app_settings/app_release`.
+ *
+ * Strictly Play Console compliant: directs updates exclusively through Google Play In-App Updates
+ * (Flexible / Immediate) or the official Google Play Store listing — never external APKs or sideloading.
+ */
+@Keep
+@IgnoreExtraProperties
+data class AppReleaseConfig(
+    val minSupportedVersionCode: Int = 1,
+    val latestVersionCode: Int = 1,
+    val recommendedUpdateMode: String = "FLEXIBLE", // NONE, FLEXIBLE, IMMEDIATE
+    val maintenanceMode: Boolean = false,
+    val maintenanceTitle: String = "Scheduled Maintenance",
+    val maintenanceMessage: String = "EmoKart is undergoing a brief update to serve you better. Please check back in a few minutes.",
+    val updateTitle: String = "Update Available on Google Play",
+    val updateMessage: String = "A newer version of EmoKart is available on Google Play with faster delivery tracking and reliability improvements.",
+    val playStorePackageName: String = "com.aistudio.emokart.xkqtzm",
+    val playRecoveryPromptEnabled: Boolean = true,
+    val releaseNotes: String = "",
+    val catalogRevision: Long = 1L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Deduplicated, server-timestamped real-time broadcast record in `sync_events/{eventId}`
+ * for Admin -> All Users (catalog/price/fee/promo/policy/status) and Users -> Admin telemetry.
+ * Contains zero PII or secrets.
+ */
+@Keep
+@IgnoreExtraProperties
+data class SyncBroadcastEvent(
+    @DocumentId val id: String = "",
+    val scope: String = "GLOBAL", // GLOBAL (Admin -> All Users), USER_TO_ADMIN (Users/Riders -> Admin)
+    val eventType: String = "", // CATALOG_UPDATED, FEES_UPDATED, PROMO_UPDATED, ORDER_STATUS_UPDATED, RELEASE_UPDATED, USER_MUTATION
+    val entityType: String = "", // PRODUCT, VENDOR, DELIVERY_SETTINGS, COUPON, ORDER, ACCOUNT, SUPPORT_TICKET, APP_RELEASE
+    val entityId: String = "",
+    val actorAuthUid: String = "",
+    val actorRole: String = "ADMIN", // ADMIN, CUSTOMER, VENDOR, PARTNER
+    val idempotencyKey: String = "",
+    val summary: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+data class SyncLogEntry(
+    val timestampMillis: Long,
+    val tag: String,
+    val direction: String, // ADMIN_TO_USERS, USERS_TO_ADMIN, PLAY_UPDATE
+    val status: String, // OK, RETRYING, QUEUED_OFFLINE, ERROR
+    val message: String,
+    val idempotencyKey: String = ""
+)
+
+data class SyncHealthState(
+    val isOfflinePersistenceEnabled: Boolean = true,
+    val activeListenerCount: Int = 0,
+    val pendingOfflineWrites: Int = 0,
+    val retryCount: Int = 0,
+    val lastSyncedAtMillis: Long = 0L,
+    val lastBroadcastSummary: String = "",
+    val lastErrorMessage: String? = null,
+    val recentLogs: List<SyncLogEntry> = emptyList()
+)
+
 

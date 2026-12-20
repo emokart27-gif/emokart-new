@@ -154,6 +154,21 @@ export function populateLegalForm() {
   setVal("legalRefund", l.refundRules || "");
 }
 
+export function populateAppReleaseForm() {
+  const r = state.appRelease || {};
+  setVal("relMinVersion", r.minSupportedVersionCode ?? 1);
+  setVal("relLatestVersion", r.latestVersionCode ?? 1);
+  setVal("relUpdateMode", r.recommendedUpdateMode || "FLEXIBLE");
+  setVal("relPackageName", r.playStorePackageName || "com.aistudio.emokart.xkqtzm");
+  setChk("relMaintenanceMode", r.maintenanceMode === true);
+  setChk("relPlayRecovery", r.playRecoveryPromptEnabled !== false);
+  setVal("relUpdateTitle", r.updateTitle || "New Update Available on Google Play");
+  setVal("relUpdateMessage", r.updateMessage || "A newer version of EmoKart is available on Google Play with stability and security improvements.");
+  setVal("relMaintenanceTitle", r.maintenanceTitle || "Scheduled Maintenance");
+  setVal("relMaintenanceMessage", r.maintenanceMessage || "EmoKart is undergoing brief maintenance to improve performance. Please check back shortly.");
+  setVal("relNotes", r.releaseNotes || "");
+}
+
 // --- FORM SUBMIT HANDLERS ---
 function onForm(id, handler) {
   const form = document.getElementById(id);
@@ -448,5 +463,52 @@ export function bindAllForms() {
     });
     form.reset();
     showToast(`Created coupon ${code}!`);
+  });
+
+  // Play App Release & Maintenance Mode
+  onForm("appReleaseForm", async () => {
+    const minV = Math.max(1, Math.round(getNum("relMinVersion", 1)));
+    const latestV = Math.max(1, Math.round(getNum("relLatestVersion", 1)));
+    if (latestV < minV) {
+      throw new Error("Latest version code must be greater than or equal to minimum supported version code.");
+    }
+    const pkg = getStr("relPackageName") || "com.aistudio.emokart.xkqtzm";
+    if (!/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(pkg)) {
+      throw new Error("Enter a valid Google Play package name (e.g. com.aistudio.emokart.xkqtzm).");
+    }
+    const mode = ["NONE", "FLEXIBLE", "IMMEDIATE"].includes(getStr("relUpdateMode"))
+      ? getStr("relUpdateMode")
+      : "FLEXIBLE";
+    const prevRev = Number(state.appRelease?.catalogRevision || 0);
+    const nextRev = Number.isFinite(prevRev) && prevRev >= 0 ? prevRev + 1 : 1;
+    const maintenanceMode = getChk("relMaintenanceMode");
+    await setDoc(doc(state.db, "app_settings", "app_release"), {
+      minSupportedVersionCode: minV,
+      latestVersionCode: latestV,
+      recommendedUpdateMode: mode,
+      maintenanceMode,
+      maintenanceTitle: (getStr("relMaintenanceTitle") || "Scheduled Maintenance").slice(0, 120),
+      maintenanceMessage: (getStr("relMaintenanceMessage") || "EmoKart is undergoing brief maintenance.").slice(0, 400),
+      updateTitle: (getStr("relUpdateTitle") || "New Update Available on Google Play").slice(0, 120),
+      updateMessage: (getStr("relUpdateMessage") || "A newer version of EmoKart is available on Google Play.").slice(0, 400),
+      releaseNotes: getStr("relNotes").slice(0, 600),
+      playStorePackageName: pkg,
+      playRecoveryPromptEnabled: getChk("relPlayRecovery"),
+      catalogRevision: nextRev,
+      updatedAt: serverTimestamp(),
+    });
+    const eventId = newDocId("sync");
+    await setDoc(doc(state.db, "sync_events", eventId), {
+      idempotencyKey: `web_release_${nextRev}_${Date.now()}`,
+      scope: "GLOBAL",
+      eventType: maintenanceMode ? "MAINTENANCE_TOGGLED" : "RELEASE_UPDATED",
+      entityType: "APP_RELEASE",
+      entityId: "app_release",
+      actorRole: "ADMIN",
+      actorAuthUid: state.auth?.currentUser?.uid || "admin",
+      summary: `App release v${minV}-${latestV} (${mode}) published from Web Admin`,
+      createdAt: serverTimestamp(),
+    });
+    showToast(maintenanceMode ? "Maintenance Mode enabled & broadcast!" : "Play release policy published to all devices!");
   });
 }

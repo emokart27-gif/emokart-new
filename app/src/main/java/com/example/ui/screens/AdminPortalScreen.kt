@@ -75,6 +75,7 @@ import com.example.model.Order
 import com.example.model.StoreCategory
 import com.example.model.Vendor
 import com.example.model.VendorDietaryType
+import com.example.ui.components.AdminAppReleaseAndSyncTab
 import com.example.ui.components.DietaryTypeBadge
 import com.example.ui.components.GoogleAddressAutocompleteField
 import com.example.ui.components.NotificationsDialog
@@ -122,6 +123,9 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
     val activeSessionUid by vm.activeSessionUid.collectAsStateWithLifecycle()
     val isDemoAdminMode by vm.isDemoAdminMode.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val appReleaseConfig by vm.appReleaseConfig.collectAsStateWithLifecycle()
+    val syncHealth by vm.syncHealth.collectAsStateWithLifecycle()
+    val adminSyncEvents by vm.adminSyncEvents.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var chatOrder by remember { mutableStateOf<Order?>(null) }
@@ -153,7 +157,8 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
         "Orders & Support",
         "Refer & Earn",
         "Maps & Security",
-        "Legal Rules"
+        "Legal Rules",
+        "App Release & Sync"
     )
 
     Scaffold(
@@ -320,6 +325,12 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                 17 -> AdminReferEarnTab(vm = vm, settings = referSettings, referrals = referrals)
                 18 -> AdminMapsAndSecurityTab(vm = vm, mapsConfig = mapsConfig)
                 19 -> AdminLegalPoliciesTab(vm = vm, legal = legalSettings)
+                20 -> AdminAppReleaseAndSyncTab(
+                    releaseConfig = appReleaseConfig,
+                    syncHealth = syncHealth,
+                    recentSyncEvents = adminSyncEvents,
+                    onSaveReleaseConfig = { vm.saveAppReleaseConfig(it) }
+                )
             }
         }
     }
@@ -336,7 +347,9 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
         NotificationsDialog(
             notifications = notifications,
             onMarkRead = { vm.markNotificationRead(it) },
-            onDismiss = { showNotifications = false }
+            onDismiss = { showNotifications = false },
+            onDismissItem = { vm.dismissNotification(it) },
+            onMarkAllRead = { vm.markAllNotificationsRead() }
         )
     }
 

@@ -18,6 +18,14 @@ data class StoredLocation(
     val longitude: Double = 0.0
 )
 
+data class LocalNotificationCursor(
+    val lastSeenNotificationId: String = "",
+    val lastReadAtMillis: Long = 0L,
+    val lastSessionTimestampMillis: Long = 0L,
+    val seenNotificationIds: Set<String> = emptySet(),
+    val lastOrderStatuses: Map<String, String> = emptyMap()
+)
+
 class UserSessionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -130,6 +138,77 @@ class UserSessionStore(context: Context) {
         return !prefs.getString(KEY_PAYMENT_VAULT_SECRET_ENC, null).isNullOrBlank()
     }
 
+    /**
+     * Per-user persisted notification cursor & deduplication state.
+     * Scoped strictly by [uid] so switching accounts or logging out never leaks seen state
+     * or replays old notifications when a user signs back in.
+     */
+    fun loadNotificationState(uid: String): LocalNotificationCursor {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return LocalNotificationCursor()
+        val p = notifKeyPrefix(cleanUid)
+        val lastSeenId = prefs.getString("${p}last_seen_id", "")?.trim().orEmpty()
+        val lastReadAt = prefs.getLong("${p}last_read_at", 0L).coerceAtLeast(0L)
+        val lastSessionTs = prefs.getLong("${p}last_session_ts", 0L).coerceAtLeast(0L)
+        val seenRaw = prefs.getString("${p}seen_ids", "").orEmpty()
+        val seenSet = if (seenRaw.isBlank()) {
+            emptySet()
+        } else {
+            seenRaw.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        }
+        val statusRaw = prefs.getString("${p}order_statuses", "").orEmpty()
+        val statusMap = buildMap {
+            if (statusRaw.isNotBlank()) {
+                statusRaw.split(';').forEach { entry ->
+                    val idx = entry.indexOf('=')
+                    if (idx > 0 && idx < entry.lastIndex) {
+                        val orderId = entry.substring(0, idx).trim()
+                        val st = entry.substring(idx + 1).trim()
+                        if (orderId.isNotBlank() && st.isNotBlank()) put(orderId, st)
+                    }
+                }
+            }
+        }
+        return LocalNotificationCursor(
+            lastSeenNotificationId = lastSeenId,
+            lastReadAtMillis = lastReadAt,
+            lastSessionTimestampMillis = lastSessionTs,
+            seenNotificationIds = seenSet,
+            lastOrderStatuses = statusMap
+        )
+    }
+
+    fun saveNotificationState(uid: String, cursor: LocalNotificationCursor) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return
+        val p = notifKeyPrefix(cleanUid)
+        // Bound stored collections so SharedPreferences stays fast and lightweight
+        val boundedSeen = cursor.seenNotificationIds.toList().takeLast(MAX_PERSISTED_SEEN_IDS)
+        val boundedStatuses = cursor.lastOrderStatuses.entries.toList().takeLast(MAX_PERSISTED_ORDER_STATUSES)
+        val statusEncoded = boundedStatuses.joinToString(";") { (k, v) ->
+            "${k.replace(";", "").replace("=", "")}=${v.replace(";", "").replace("=", "")}"
+        }
+        prefs.edit()
+            .putString("${p}last_seen_id", cursor.lastSeenNotificationId.take(128))
+            .putLong("${p}last_read_at", cursor.lastReadAtMillis.coerceAtLeast(0L))
+            .putLong("${p}last_session_ts", cursor.lastSessionTimestampMillis.coerceAtLeast(0L))
+            .putString("${p}seen_ids", boundedSeen.joinToString(","))
+            .putString("${p}order_statuses", statusEncoded)
+            .apply()
+    }
+
+    fun recordLastSessionTimestamp(uid: String, timestampMillis: Long = System.currentTimeMillis()) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return
+        val p = notifKeyPrefix(cleanUid)
+        val existing = prefs.getLong("${p}last_session_ts", 0L)
+        if (timestampMillis > existing) {
+            prefs.edit().putLong("${p}last_session_ts", timestampMillis).apply()
+        }
+    }
+
+    private fun notifKeyPrefix(uid: String): String = "notif_state_${uid.hashCode()}_${uid.take(24)}_"
+
     fun clear() {
         val lang = loadLanguage()
         val theme = loadThemeMode()
@@ -170,5 +249,7 @@ class UserSessionStore(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_PAYMENT_VAULT_SECRET_ENC = "admin_payment_vault_secret_enc"
         private const val KEY_PAYMENT_VAULT_SECRET_MASK = "admin_payment_vault_secret_mask"
+        private const val MAX_PERSISTED_SEEN_IDS = 250
+        private const val MAX_PERSISTED_ORDER_STATUSES = 100
     }
 }

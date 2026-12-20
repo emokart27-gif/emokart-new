@@ -15,8 +15,9 @@ import java.io.OutputStream
 import java.util.Locale
 
 /**
- * Generates clean, printable A4 Tax Invoice / Order Bill PDFs for EmoKart customer orders
- * using Android's built-in PdfDocument API and saves them with zero storage permissions
+ * Generates clean, printable A4 Tax Invoice / Order Bill PDFs for delivered EmoKart customer orders
+ * tailored to the customer's selected payment preference (Cash on Delivery vs Online Payment),
+ * using Android's built-in PdfDocument API with zero storage permissions
  * (MediaStore.Downloads on Android 10+ and SAF CreateDocument fallback on Android 7-9).
  */
 object OrderBillPdfGenerator {
@@ -25,6 +26,139 @@ object OrderBillPdfGenerator {
     private const val PAGE_HEIGHT = 842
     private const val MARGIN = 36f
     private const val RIGHT_X = PAGE_WIDTH - MARGIN
+
+    data class BillPaymentSummary(
+        val isCod: Boolean,
+        val preferenceTitle: String,
+        val invoiceSubtitle: String,
+        val paymentChannel: String,
+        val paymentStatusBadge: String,
+        val paymentReference: String?,
+        val gatewayOrderReference: String?,
+        val collectedByLabel: String?,
+        val settlementLineLabel: String,
+        val amountPaid: Double,
+        val balanceDue: Double,
+        val footerNote: String
+    )
+
+    /**
+     * Customers may only view/download tax bills once the order has been delivered.
+     */
+    fun isBillDownloadAllowed(order: Order): Boolean =
+        order.status.trim().equals("DELIVERED", ignoreCase = true)
+
+    fun isCodOrder(order: Order): Boolean {
+        val method = order.paymentMethod.trim().uppercase(Locale.US)
+        val gateway = order.paymentGateway?.trim()?.uppercase(Locale.US).orEmpty()
+        val subMethod = order.paymentSubMethod?.trim()?.uppercase(Locale.US).orEmpty()
+        return method == "COD" || method == "CASH_ON_DELIVERY" || gateway == "COD" || subMethod == "COD"
+    }
+
+    private fun friendlyGatewayLabel(raw: String?): String {
+        return when (raw?.trim()?.uppercase(Locale.US).orEmpty()) {
+            "RAZORPAY" -> "Razorpay"
+            "PAYTM" -> "Paytm"
+            "CASHFREE" -> "Cashfree"
+            "PHONEPE" -> "PhonePe"
+            "STRIPE" -> "Stripe"
+            "UPI_DIRECT", "UPI" -> "UPI"
+            "ONLINE", "ONLINE_PAYMENT" -> "Online Payment"
+            "" -> ""
+            else -> raw!!.trim().replace("_", " ")
+                .lowercase(Locale.US)
+                .replaceFirstChar { it.titlecase(Locale.US) }
+        }
+    }
+
+    private fun friendlySubMethodLabel(raw: String?): String {
+        return when (raw?.trim()?.uppercase(Locale.US).orEmpty()) {
+            "UPI" -> "UPI"
+            "CARD", "CARDS" -> "Card"
+            "NETBANKING", "NET_BANKING" -> "NetBanking"
+            "WALLET" -> "Wallet"
+            "ONLINE", "CARD_NETBANKING" -> "Card / NetBanking / Wallet / UPI"
+            "COD", "" -> ""
+            else -> raw!!.trim().replace("_", " ")
+                .lowercase(Locale.US)
+                .replaceFirstChar { it.titlecase(Locale.US) }
+        }
+    }
+
+    fun buildPaymentSummary(order: Order): BillPaymentSummary {
+        val isCod = isCodOrder(order)
+        val delivered = isBillDownloadAllowed(order)
+        val paidFlag = order.paymentStatus.trim().equals("PAID", ignoreCase = true)
+
+        if (isCod) {
+            val cashCollected = order.codCollected || paidFlag || delivered
+            val statusBadge = if (cashCollected) {
+                "PAID (Cash Collected on Delivery)"
+            } else {
+                "Cash Payable on Delivery"
+            }
+            val collectedBy = buildString {
+                if (order.partnerName.isNotBlank()) {
+                    append(order.partnerName.trim())
+                    if (order.otpVerified) append(" • OTP Verified")
+                } else if (order.otpVerified) {
+                    append("Delivery Partner • OTP Verified")
+                }
+            }.ifBlank { null }
+
+            return BillPaymentSummary(
+                isCod = true,
+                preferenceTitle = "Cash on Delivery (COD)",
+                invoiceSubtitle = "TAX INVOICE • CASH ON DELIVERY (COD)",
+                paymentChannel = "Cash Collected at Doorstep",
+                paymentStatusBadge = statusBadge,
+                paymentReference = null,
+                gatewayOrderReference = null,
+                collectedByLabel = collectedBy,
+                settlementLineLabel = if (cashCollected) "Amount Paid (Cash on Delivery)" else "Amount Payable on Delivery",
+                amountPaid = if (cashCollected) order.totalAmount else 0.0,
+                balanceDue = if (cashCollected) 0.0 else order.totalAmount,
+                footerNote = "Paid via Cash on Delivery (COD). Thank you for ordering with EmoKart! System-generated tax invoice."
+            )
+        }
+
+        val gatewayLabel = friendlyGatewayLabel(order.paymentGateway)
+        val subMethodLabel = friendlySubMethodLabel(order.paymentSubMethod)
+        val methodFallback = friendlyGatewayLabel(order.paymentMethod)
+        val channel = when {
+            gatewayLabel.isNotBlank() && subMethodLabel.isNotBlank() &&
+                !gatewayLabel.equals(subMethodLabel, ignoreCase = true) ->
+                "$gatewayLabel ($subMethodLabel)"
+            gatewayLabel.isNotBlank() -> gatewayLabel
+            subMethodLabel.isNotBlank() -> subMethodLabel
+            methodFallback.isNotBlank() -> methodFallback
+            else -> "Online Payment"
+        }
+        val paymentRef = order.gatewayPaymentId?.trim()?.takeIf { it.isNotBlank() }
+            ?: order.upiTransactionRef?.trim()?.takeIf { it.isNotBlank() }
+        val gatewayOrderRef = order.gatewayOrderId?.trim()?.takeIf { it.isNotBlank() }
+        val statusBadge = when (order.paymentStatus.trim().uppercase(Locale.US)) {
+            "PAID", "SUCCESS", "CAPTURED" -> "PAID ONLINE (Prepaid)"
+            "REFUNDED" -> "REFUNDED"
+            else -> if (delivered) "PAID ONLINE (Prepaid)" else order.paymentStatus.replace("_", " ")
+        }
+        val paidOnline = order.paymentStatus.trim().uppercase(Locale.US) in setOf("PAID", "SUCCESS", "CAPTURED") || delivered
+
+        return BillPaymentSummary(
+            isCod = false,
+            preferenceTitle = "Online Payment (Prepaid)",
+            invoiceSubtitle = "TAX INVOICE • ONLINE PAYMENT (PREPAID)",
+            paymentChannel = channel,
+            paymentStatusBadge = statusBadge,
+            paymentReference = paymentRef,
+            gatewayOrderReference = gatewayOrderRef,
+            collectedByLabel = null,
+            settlementLineLabel = "Amount Paid Online ($channel)",
+            amountPaid = if (paidOnline) order.totalAmount else 0.0,
+            balanceDue = if (paidOnline) 0.0 else order.totalAmount,
+            footerNote = "Prepaid online via $channel. No cash due at delivery. Thank you for ordering with EmoKart!"
+        )
+    }
 
     fun formatPercent(value: Double): String {
         val clean = kotlin.math.round(value * 100.0) / 100.0
@@ -39,11 +173,15 @@ object OrderBillPdfGenerator {
 
     fun suggestedFileName(order: Order): String {
         val suffix = order.id.takeLast(6).uppercase(Locale.US).ifBlank { "BILL" }
-        return "EmoKart_Bill_$suffix.pdf"
+        val modeTag = if (isCodOrder(order)) "COD" else "Online"
+        return "EmoKart_${modeTag}_Bill_$suffix.pdf"
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     fun saveBillToDownloads(context: Context, order: Order): Result<String> = runCatching {
+        require(isBillDownloadAllowed(order)) {
+            "Bill can only be downloaded after the order is delivered."
+        }
         val fileName = suggestedFileName(order)
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -71,6 +209,10 @@ object OrderBillPdfGenerator {
     }
 
     fun writePdfToStream(order: Order, outputStream: OutputStream) {
+        require(isBillDownloadAllowed(order)) {
+            "Bill can only be downloaded after the order is delivered."
+        }
+        val paymentSummary = buildPaymentSummary(order)
         val document = PdfDocument()
         try {
             var pageNumber = 1
@@ -88,7 +230,7 @@ object OrderBillPdfGenerator {
             }
             val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(255, 232, 232)
-                textSize = 11f
+                textSize = 10.5f
             }
             val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(30, 30, 34)
@@ -113,6 +255,20 @@ object OrderBillPdfGenerator {
                 color = Color.rgb(45, 45, 50)
                 textSize = 10.5f
                 textAlign = Paint.Align.RIGHT
+            }
+            val paymentBoxBgPaint = Paint().apply {
+                color = if (paymentSummary.isCod) Color.rgb(255, 248, 235) else Color.rgb(236, 247, 240)
+                style = Paint.Style.FILL
+            }
+            val paymentBoxBorderPaint = Paint().apply {
+                color = if (paymentSummary.isCod) Color.rgb(217, 130, 43) else Color.rgb(28, 135, 76)
+                style = Paint.Style.STROKE
+                strokeWidth = 1f
+            }
+            val paymentAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (paymentSummary.isCod) Color.rgb(166, 92, 14) else Color.rgb(20, 110, 60)
+                textSize = 11f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val grandTotalBgPaint = Paint().apply {
                 color = Color.rgb(248, 240, 240)
@@ -141,7 +297,7 @@ object OrderBillPdfGenerator {
                 pageNumber += 1
                 page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                 canvas = page.canvas
-                canvas.drawText("EmoKart — Tax Invoice (Page $pageNumber)", MARGIN, 36f, mutedPaint)
+                canvas.drawText("EmoKart — ${paymentSummary.invoiceSubtitle} (Page $pageNumber)", MARGIN, 36f, mutedPaint)
                 canvas.drawLine(MARGIN, 44f, RIGHT_X, 44f, dividerPaint)
                 return 64f
             }
@@ -149,7 +305,7 @@ object OrderBillPdfGenerator {
             // Top Brand Header
             canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 86f, headerBgPaint)
             canvas.drawText("EmoKart", MARGIN, 38f, brandTitlePaint)
-            canvas.drawText("TAX INVOICE / CUSTOMER ORDER BILL", MARGIN, 58f, headerSubPaint)
+            canvas.drawText(paymentSummary.invoiceSubtitle, MARGIN, 58f, headerSubPaint)
             val invoiceRightPaint = Paint(headerSubPaint).apply {
                 textAlign = Paint.Align.RIGHT
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -157,7 +313,7 @@ object OrderBillPdfGenerator {
             }
             canvas.drawText(invoiceNumber(order), RIGHT_X, 38f, invoiceRightPaint)
             val dateRightPaint = Paint(headerSubPaint).apply { textAlign = Paint.Align.RIGHT }
-            canvas.drawText(FormatUtils.dateTime(order.createdAt), RIGHT_X, 58f, dateRightPaint)
+            canvas.drawText("Delivered • ${FormatUtils.dateTime(order.updatedAt ?: order.createdAt)}", RIGHT_X, 58f, dateRightPaint)
 
             var y = 110f
 
@@ -182,12 +338,9 @@ object OrderBillPdfGenerator {
                 255f
             )
             val rightMeta = buildList {
-                add("Order Status: ${order.status.replace("_", " ")}")
-                val methodLabel = order.paymentGateway?.takeIf { it.isNotBlank() } ?: order.paymentMethod
-                add("Payment: $methodLabel (${order.paymentStatus.replace("_", " ")})")
-                val ref = order.gatewayPaymentId?.takeIf { it.isNotBlank() }
-                    ?: order.upiTransactionRef?.takeIf { it.isNotBlank() }
-                if (!ref.isNullOrBlank()) add("Payment Ref: $ref")
+                add("Order Status: DELIVERED")
+                add("Order Date: ${FormatUtils.dateTime(order.createdAt)}")
+                add("Payment Mode: ${paymentSummary.preferenceTitle}")
             }
 
             val metaRows = maxOf(addrLines.size, rightMeta.size)
@@ -197,11 +350,39 @@ object OrderBillPdfGenerator {
                 y += 14f
             }
 
-            y += 10f
-            canvas.drawLine(MARGIN, y, RIGHT_X, y, dividerPaint)
-            y += 16f
+            y += 8f
+
+            // Payment Preference Highlight Box (COD vs Online Payment)
+            val paymentDetailLines = buildList {
+                add("Payment Channel: ${paymentSummary.paymentChannel}")
+                add("Payment Status: ${paymentSummary.paymentStatusBadge}")
+                if (paymentSummary.isCod) {
+                    paymentSummary.collectedByLabel?.let { add("Collected By: $it") }
+                } else {
+                    paymentSummary.paymentReference?.let { add("Transaction / Payment ID: $it") }
+                    paymentSummary.gatewayOrderReference?.let { add("Gateway Order Ref: $it") }
+                }
+            }
+            val boxHeight = 28f + (paymentDetailLines.size * 14f) + 8f
+            y = ensureSpace(boxHeight + 16f, y)
+            canvas.drawRect(MARGIN, y, RIGHT_X, y + boxHeight, paymentBoxBgPaint)
+            canvas.drawRect(MARGIN, y, RIGHT_X, y + boxHeight, paymentBoxBorderPaint)
+            var boxY = y + 18f
+            canvas.drawText(
+                "PAYMENT PREFERENCE: ${paymentSummary.preferenceTitle.uppercase(Locale.US)}",
+                MARGIN + 10f,
+                boxY,
+                paymentAccentPaint
+            )
+            boxY += 16f
+            paymentDetailLines.forEach { line ->
+                canvas.drawText(line, MARGIN + 10f, boxY, bodyPaint)
+                boxY += 14f
+            }
+            y += boxHeight + 16f
 
             // Itemized Table Header
+            y = ensureSpace(36f, y)
             canvas.drawRect(MARGIN, y - 12f, RIGHT_X, y + 10f, tableHeaderBgPaint)
             canvas.drawText("#", MARGIN + 6f, y + 2f, sectionTitlePaint)
             canvas.drawText("Item", MARGIN + 30f, y + 2f, sectionTitlePaint)
@@ -230,7 +411,7 @@ object OrderBillPdfGenerator {
             }
 
             // Totals & GST Breakdown Section
-            y = ensureSpace(210f, y)
+            y = ensureSpace(240f, y)
             y += 8f
             canvas.drawText("BILL & TAX SUMMARY", MARGIN, y, sectionTitlePaint)
             y += 18f
@@ -271,6 +452,9 @@ object OrderBillPdfGenerator {
             if (order.tipAmount > 0.0) {
                 drawBillLine("Delivery Partner Tip", FormatUtils.inr(order.tipAmount))
             }
+            if (order.previousCancellationFeeDue > 0.0) {
+                drawBillLine("Previous Cancellation Fee Settled", FormatUtils.inr(order.previousCancellationFeeDue))
+            }
             if (order.couponDiscountAmount > 0.0) {
                 val codeLabel = order.appliedCouponCode?.let { " ($it)" } ?: ""
                 drawBillLine("Coupon Discount$codeLabel", "-${FormatUtils.inr(order.couponDiscountAmount)}")
@@ -285,16 +469,20 @@ object OrderBillPdfGenerator {
             canvas.drawRect(MARGIN, y - 14f, RIGHT_X, y + 14f, grandTotalBgPaint)
             canvas.drawText("GRAND TOTAL", MARGIN + 8f, y + 4f, grandTotalPaint)
             canvas.drawText(FormatUtils.inr(order.totalAmount), RIGHT_X - 8f, y + 4f, grandTotalRightPaint)
-            y += 34f
+            y += 28f
 
+            // Payment Settlement Confirmation Row (COD vs Online)
+            drawBillLine(paymentSummary.settlementLineLabel, FormatUtils.inr(paymentSummary.amountPaid), bold = true)
+            drawBillLine("Balance Due", FormatUtils.inr(paymentSummary.balanceDue))
+
+            y += 8f
             canvas.drawLine(MARGIN, y, RIGHT_X, y, dividerPaint)
             y += 16f
-            canvas.drawText(
-                "Thank you for ordering with EmoKart! This is a system-generated tax invoice and needs no signature.",
-                MARGIN,
-                y,
-                mutedPaint
-            )
+            wrapText(paymentSummary.footerNote, mutedPaint, RIGHT_X - MARGIN).forEach { footerLine ->
+                y = ensureSpace(16f, y)
+                canvas.drawText(footerLine, MARGIN, y, mutedPaint)
+                y += 13f
+            }
 
             document.finishPage(page)
             document.writeTo(outputStream)

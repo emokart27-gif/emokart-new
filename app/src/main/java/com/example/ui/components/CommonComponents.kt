@@ -122,6 +122,7 @@ import com.example.model.Rating
 import com.example.model.SupportTicket
 import com.example.model.Vendor
 import com.example.model.VendorDietaryType
+import com.example.notifications.EmoKartNotificationService
 import com.example.ui.theme.LocalEmoKartExtendedColors
 import com.example.ui.theme.ZomatoEmerald
 import com.example.ui.theme.ZomatoOnEmerald
@@ -1564,8 +1565,12 @@ fun HelpSupportDialog(
 fun NotificationsDialog(
     notifications: List<AppNotification>,
     onMarkRead: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDismissItem: ((String) -> Unit)? = null,
+    onMarkAllRead: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val hasUnread = remember(notifications) { notifications.any { !it.read } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1576,7 +1581,7 @@ fun NotificationsDialog(
             }
         },
         text = {
-            Box(modifier = Modifier.height(320.dp)) {
+            Box(modifier = Modifier.height(340.dp)) {
                 if (notifications.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("No notifications yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1605,50 +1610,90 @@ fun NotificationsDialog(
                                 border = if (isSuspiciousAlert) BorderStroke(1.dp, MaterialTheme.colorScheme.error) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { if (!n.read) onMarkRead(n.id) }
+                                    .clickable {
+                                        if (!n.read) onMarkRead(n.id)
+                                        EmoKartNotificationService.cancelNotificationFor(
+                                            context = context,
+                                            notificationId = n.id,
+                                            orderId = n.orderId,
+                                            collapseKey = n.collapseKey
+                                        )
+                                    }
                                     .testTag("notification_item_${n.id}")
                             ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (isSuspiciousAlert) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.WarningAmber,
-                                                contentDescription = "Suspicious cancellation alert",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.error,
-                                                shape = RoundedCornerShape(6.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, top = 8.dp, bottom = 10.dp, end = if (onDismissItem != null) 4.dp else 12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (isSuspiciousAlert) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                Text(
-                                                    "SUSPICIOUS CANCEL ALERT",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onError,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                Icon(
+                                                    Icons.Rounded.WarningAmber,
+                                                    contentDescription = "Suspicious cancellation alert",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        "SUSPICIOUS CANCEL ALERT",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onError,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
                                             }
                                         }
+                                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                            Text(
+                                                n.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = contentColor,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                FormatUtils.dateTime(n.createdAt),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = contentColor
+                                            )
+                                        }
+                                        Text(n.body, style = MaterialTheme.typography.bodySmall, color = contentColor)
                                     }
-                                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            n.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = contentColor,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            FormatUtils.dateTime(n.createdAt),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = contentColor
-                                        )
+                                    if (onDismissItem != null) {
+                                        IconButton(
+                                            onClick = {
+                                                onDismissItem(n.id)
+                                                EmoKartNotificationService.cancelNotificationFor(
+                                                    context = context,
+                                                    notificationId = n.id,
+                                                    orderId = n.orderId,
+                                                    collapseKey = n.collapseKey
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("dismiss_notification_${n.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Dismiss notification",
+                                                tint = contentColor,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                    Text(n.body, style = MaterialTheme.typography.bodySmall, color = contentColor)
                                 }
                             }
                         }
@@ -1656,8 +1701,33 @@ fun NotificationsDialog(
                 }
             }
         },
+        dismissButton = if (onMarkAllRead != null && hasUnread) {
+            {
+                TextButton(
+                    onClick = {
+                        onMarkAllRead()
+                        notifications.forEach { n ->
+                            EmoKartNotificationService.cancelNotificationFor(
+                                context = context,
+                                notificationId = n.id,
+                                orderId = n.orderId,
+                                collapseKey = n.collapseKey
+                            )
+                        }
+                    },
+                    modifier = Modifier.testTag("notifications_mark_all_read_button")
+                ) {
+                    Text("Mark all read")
+                }
+            }
+        } else null,
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("notifications_done_button")
+            ) {
+                Text("Done")
+            }
         }
     )
 }

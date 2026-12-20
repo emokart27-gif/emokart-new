@@ -47,6 +47,7 @@ import {
   populateReferEarnForm,
   populateMapsConfigForm,
   populateLegalForm,
+  populateAppReleaseForm,
 } from "./forms.js";
 
 export const DATABASE_ID = "ai-studio-android-emokartn-f835b03c-8a82-406f-8acd-2c3d053c1083";
@@ -79,6 +80,7 @@ export const state = {
   referEarn: null,
   mapsConfig: null,
   legal: null,
+  appRelease: null,
   syncErrors: {},
   unsubscribers: [],
   auth: null,
@@ -449,6 +451,10 @@ function startRealtimeSubscriptions() {
   watchSettingDoc("legal", (data) => {
     state.legal = data;
     populateLegalForm();
+  });
+  watchSettingDoc("app_release", (data) => {
+    state.appRelease = data;
+    populateAppReleaseForm();
   });
 }
 

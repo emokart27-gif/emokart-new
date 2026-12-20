@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -42,7 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -51,6 +55,9 @@ import com.example.auth.authStateFlow
 import com.example.data.EmoKartRepository
 import com.example.data.UserSessionStore
 import com.example.notifications.EmoKartNotificationService
+import com.example.ui.components.FlexibleUpdateBanner
+import com.example.ui.components.MaintenanceBlockingScreen
+import com.example.ui.components.MandatoryUpdateBlockingScreen
 import com.example.ui.screens.AdminPortalScreen
 import com.example.ui.screens.CustomerPortalScreen
 import com.example.ui.screens.LandingPortalScreen
@@ -59,6 +66,8 @@ import com.example.ui.screens.VendorPortalScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EmoKartTheme
 import com.example.ui.theme.resolveUseDarkTheme
+import com.example.update.AppUpdateDirective
+import com.example.update.PlayAppUpdateCoordinator
 import com.example.util.AppStrings
 import com.example.util.LocalAppStrings
 import com.example.viewmodel.EmoKartViewModel
@@ -67,15 +76,29 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
+    private val openedNotificationIdState = mutableStateOf<String?>(null)
+
+    private fun captureOpenedNotificationFromIntent(intent: Intent?) {
+        val openedId = intent?.getStringExtra(EmoKartNotificationService.EXTRA_OPEN_NOTIFICATION_ID)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        if (openedId != null) {
+            openedNotificationIdState.value = openedId
+            intent.removeExtra(EmoKartNotificationService.EXTRA_OPEN_NOTIFICATION_ID)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         EmoKartNotificationService.ensureChannel(this)
+        captureOpenedNotificationFromIntent(intent)
         val initialSessionStore = UserSessionStore(applicationContext)
         val initialThemeMode = initialSessionStore.loadThemeMode()
         setContent {
             var activeThemeMode by remember { mutableStateOf(initialThemeMode) }
             val useDarkTheme = resolveUseDarkTheme(activeThemeMode)
+            val openedNotificationId by openedNotificationIdState
 
             DisposableEffect(useDarkTheme) {
                 enableEdgeToEdge(
@@ -94,15 +117,27 @@ class MainActivity : ComponentActivity() {
             }
 
             EmoKartTheme(themeMode = activeThemeMode, darkTheme = useDarkTheme) {
-                AppContent(onThemeModeSynced = { activeThemeMode = it })
+                AppContent(
+                    onThemeModeSynced = { activeThemeMode = it },
+                    openedNotificationId = openedNotificationId,
+                    onOpenedNotificationHandled = { openedNotificationIdState.value = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureOpenedNotificationFromIntent(intent)
     }
 }
 
 @Composable
 private fun AppContent(
-    onThemeModeSynced: (AppThemeMode) -> Unit
+    onThemeModeSynced: (AppThemeMode) -> Unit,
+    openedNotificationId: String?,
+    onOpenedNotificationHandled: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -192,19 +227,105 @@ private fun AppContent(
             )
         }
 
+        // Strictly separate historical Inbox (vm.myNotifications) from live popup/OS triggers (vm.liveNotificationAlerts).
+        // Historical DB records are NEVER replayed on app launch or listener attach.
         val notifications by vm.myNotifications.collectAsStateWithLifecycle()
-        val shownNotificationIds = remember(keyId, activeSessionUid) { mutableSetOf<String>() }
-        LaunchedEffect(notifications, activeSessionUid) {
+        val customerOrders by vm.customerOrders.collectAsStateWithLifecycle()
+        val appReleaseConfig by vm.appReleaseConfig.collectAsStateWithLifecycle()
+        val lifecycleOwner = LocalLifecycleOwner.current
+
+        // Play Console policy-compliant In-App Updates coordinator (Flexible + Immediate + Play Store recovery)
+        val updateCoordinator = remember(context) { PlayAppUpdateCoordinator(context) }
+        val updateUiState by updateCoordinator.uiState.collectAsStateWithLifecycle()
+        val playUpdateLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartIntentSenderForResult()
+        ) {
+            updateCoordinator.refreshFromPlayStore()
+        }
+
+        LaunchedEffect(appReleaseConfig) {
+            updateCoordinator.onRemoteReleaseConfigUpdated(appReleaseConfig)
+        }
+
+        LaunchedEffect(updateUiState.directive) {
+            if (updateUiState.directive is AppUpdateDirective.ResumeImmediateUpdateInProgress) {
+                updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = true)
+            }
+        }
+
+        // 1. Live-only OS notification emitter (SharedFlow with replay = 0, pre-validated by NotificationPopupGuard)
+        LaunchedEffect(vm, activeSessionUid) {
+            if (activeSessionUid.isBlank()) return@LaunchedEffect
+            vm.liveNotificationAlerts.collect { alert ->
+                EmoKartNotificationService.showLiveOrderAlert(
+                    context = context,
+                    alert = alert
+                )
+            }
+        }
+
+        // 2. Clear OS tray banners whenever a user logs out or switches accounts
+        var previousNotifSessionUid by remember { mutableStateOf("") }
+        LaunchedEffect(activeSessionUid) {
+            if (previousNotifSessionUid.isNotBlank() && previousNotifSessionUid != activeSessionUid) {
+                EmoKartNotificationService.clearAllForSessionReset(context)
+            }
+            previousNotifSessionUid = activeSessionUid
+        }
+
+        // 3. Mark notification read + cancel its OS banner when user opens the app by tapping a notification
+        LaunchedEffect(openedNotificationId, activeSessionUid) {
+            val tappedId = openedNotificationId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
             if (activeSessionUid.isNotBlank()) {
-                notifications.filter { !it.read && it.id !in shownNotificationIds }.forEach { notif ->
-                    shownNotificationIds.add(notif.id)
-                    EmoKartNotificationService.showOrderStatusNotification(
-                        context = context,
-                        notificationId = notif.id.hashCode(),
-                        title = notif.title,
-                        body = notif.body
-                    )
+                val matched = notifications.firstOrNull { it.id == tappedId }
+                vm.markNotificationRead(tappedId)
+                EmoKartNotificationService.cancelNotificationFor(
+                    context = context,
+                    notificationId = tappedId,
+                    orderId = matched?.orderId.orEmpty(),
+                    collapseKey = matched?.collapseKey.orEmpty()
+                )
+                onOpenedNotificationHandled()
+            }
+        }
+
+        // 4. Reconcile stale OS tray banners against active orders & inbox state on open/resume
+        LaunchedEffect(activeSessionUid, customerOrders, notifications) {
+            if (activeSessionUid.isNotBlank()) {
+                EmoKartNotificationService.reconcileTrayOnAppOpen(
+                    context = context,
+                    activeOrders = customerOrders,
+                    inboxNotifications = notifications
+                )
+            }
+        }
+
+        // 5. Persist lastSessionTimestamp on backgrounding, manage Play update listener, and reconcile tray on resume
+        DisposableEffect(lifecycleOwner, vm, activeSessionUid, updateCoordinator) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> updateCoordinator.startListening()
+                    Lifecycle.Event.ON_STOP -> {
+                        updateCoordinator.stopListening()
+                        vm.recordNotificationSessionCheckpoint()
+                    }
+                    Lifecycle.Event.ON_RESUME -> {
+                        updateCoordinator.refreshFromPlayStore()
+                        if (activeSessionUid.isNotBlank()) {
+                            EmoKartNotificationService.reconcileTrayOnAppOpen(
+                                context = context,
+                                activeOrders = vm.customerOrders.value,
+                                inboxNotifications = vm.myNotifications.value
+                            )
+                        }
+                    }
+                    else -> Unit
                 }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                updateCoordinator.stopListening()
+                lifecycleOwner.lifecycle.removeObserver(observer)
             }
         }
 
@@ -236,25 +357,59 @@ private fun AppContent(
 
         CompositionLocalProvider(LocalAppStrings provides AppStrings.forCode(preferredLanguage)) {
             Box(modifier = Modifier.fillMaxSize()) {
+                val directive = updateUiState.directive
                 when {
-                    isAdminSession -> AdminPortalScreen(vm = vm)
-                    activeAccount?.role == "CUSTOMER" -> CustomerPortalScreen(vm = vm, account = activeAccount)
-                    activeAccount?.role == "VENDOR" -> VendorPortalScreen(vm = vm, account = activeAccount!!)
-                    activeAccount?.role == "PARTNER" -> PartnerPortalScreen(vm = vm, account = activeAccount!!)
-                    showAuthPortal -> {
-                        BackHandler { vm.openAuthPortal(false) }
-                        LandingPortalScreen(
-                            vm = vm,
-                            currentPin = currentPin,
-                            currentLocality = currentLocality,
-                            hasValidatedPin = hasValidatedPin,
-                            serviceableVendors = serviceableVendors,
-                            allApprovedVendors = approvedVendors,
-                            myAccounts = myAccounts,
-                            legalSettings = legalSettings
+                    directive is AppUpdateDirective.MaintenanceBlocking && !isAdminSession && !showAuthPortal -> {
+                        MaintenanceBlockingScreen(
+                            title = directive.title,
+                            message = directive.message,
+                            onRetryCheck = { updateCoordinator.refreshFromPlayStore() },
+                            onAdminSignInClick = { vm.openAuthPortal(true) }
                         )
                     }
-                    else -> CustomerPortalScreen(vm = vm, account = null)
+                    directive is AppUpdateDirective.MandatoryImmediateUpdate && !isAdminSession -> {
+                        MandatoryUpdateBlockingScreen(
+                            directive = directive,
+                            currentVersionCode = updateUiState.currentVersionCode,
+                            onUpdateViaPlay = {
+                                updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = true)
+                            }
+                        )
+                    }
+                    else -> {
+                        when {
+                            isAdminSession -> AdminPortalScreen(vm = vm)
+                            activeAccount?.role == "CUSTOMER" -> CustomerPortalScreen(vm = vm, account = activeAccount)
+                            activeAccount?.role == "VENDOR" -> VendorPortalScreen(vm = vm, account = activeAccount!!)
+                            activeAccount?.role == "PARTNER" -> PartnerPortalScreen(vm = vm, account = activeAccount!!)
+                            showAuthPortal -> {
+                                BackHandler { vm.openAuthPortal(false) }
+                                LandingPortalScreen(
+                                    vm = vm,
+                                    currentPin = currentPin,
+                                    currentLocality = currentLocality,
+                                    hasValidatedPin = hasValidatedPin,
+                                    serviceableVendors = serviceableVendors,
+                                    allApprovedVendors = approvedVendors,
+                                    myAccounts = myAccounts,
+                                    legalSettings = legalSettings
+                                )
+                            }
+                            else -> CustomerPortalScreen(vm = vm, account = null)
+                        }
+
+                        FlexibleUpdateBanner(
+                            uiState = updateUiState,
+                            onStartFlexibleUpdate = {
+                                updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = false)
+                            },
+                            onCompleteFlexibleUpdate = { updateCoordinator.completeFlexibleUpdate() },
+                            onDismissForSession = { updateCoordinator.dismissFlexiblePromptForSession() },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .safeDrawingPadding()
+                        )
+                    }
                 }
 
                 SnackbarHost(

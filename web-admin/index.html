@@ -849,6 +849,66 @@
             </label>
             <button type="submit" class="btn btn-primary">Save Legal Policies</button>
           </form>
+
+          <form id="appReleaseForm" class="card form-stack section-spacer">
+            <h3 class="card-title">Play App Release, Updates &amp; Maintenance Mode</h3>
+            <p class="muted">Broadcast Play Console In-App Update rules (Flexible/Immediate) or Maintenance Mode to all Android devices in real time. All updates route strictly through Google Play.</p>
+            <div class="grid-2">
+              <label class="field">
+                <span>Min Supported Version Code</span>
+                <input id="relMinVersion" type="number" min="1" max="999999" class="input" required />
+              </label>
+              <label class="field">
+                <span>Latest Play Version Code</span>
+                <input id="relLatestVersion" type="number" min="1" max="999999" class="input" required />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Recommended Update Mode</span>
+                <select id="relUpdateMode" class="input">
+                  <option value="FLEXIBLE">FLEXIBLE (Non-blocking Play Banner)</option>
+                  <option value="IMMEDIATE">IMMEDIATE (Blocking Play Upgrade)</option>
+                  <option value="NONE">NONE (Prompt only if below Min Version)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Google Play Package Name</span>
+                <input id="relPackageName" type="text" class="input" placeholder="com.aistudio.emokart.xkqtzm" required />
+              </label>
+            </div>
+            <label class="checkbox-field">
+              <input id="relMaintenanceMode" type="checkbox" />
+              <span>Enable Global Maintenance Mode (blocks Customer/Vendor/Partner apps; Admins bypass)</span>
+            </label>
+            <label class="checkbox-field">
+              <input id="relPlayRecovery" type="checkbox" />
+              <span>Enable Play App Signing / AAB Recovery Prompt (opens official Play Store listing for legacy builds)</span>
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>Update Prompt Title</span>
+                <input id="relUpdateTitle" type="text" class="input" maxlength="120" />
+              </label>
+              <label class="field">
+                <span>Maintenance Title</span>
+                <input id="relMaintenanceTitle" type="text" class="input" maxlength="120" />
+              </label>
+            </div>
+            <label class="field">
+              <span>Update Message</span>
+              <textarea id="relUpdateMessage" rows="2" class="input textarea" maxlength="400"></textarea>
+            </label>
+            <label class="field">
+              <span>Maintenance Message</span>
+              <textarea id="relMaintenanceMessage" rows="2" class="input textarea" maxlength="400"></textarea>
+            </label>
+            <label class="field">
+              <span>Release Notes</span>
+              <textarea id="relNotes" rows="2" class="input textarea" maxlength="600"></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Publish Release Policy to All Devices</button>
+          </form>
         </section>
       </main>
     </div>

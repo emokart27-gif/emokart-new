@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DemoAdminStore
 import com.example.data.EmoKartRepository
+import com.example.data.LocalNotificationCursor
 import com.example.data.UserSessionStore
 import com.example.location.DetectedLocation
 import com.example.model.Account
 import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
+import com.example.model.AppReleaseConfig
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -55,12 +57,16 @@ import com.example.model.VendorDietaryType
 import com.example.model.WithdrawalRequest
 import com.example.BuildConfig
 import com.example.model.LedgerTransaction
+import com.example.model.SyncBroadcastEvent
+import com.example.model.SyncHealthState
+import com.example.notifications.NotificationPopupGuard
 import com.example.payment.ActiveGatewayCheckoutSession
 import com.example.payment.GatewayEnvironmentMode
 import com.example.payment.GatewayPaymentCallbackResult
 import com.example.payment.GatewayPaymentMethod
 import com.example.payment.PaymentCredentialCipher
 import com.example.payment.PaymentGatewayClient
+import com.example.sync.FirestoreSyncManager
 import com.example.payment.PaymentGatewayProvider
 import com.example.payment.PaymentGatewayPublicConfig
 import com.example.payment.PaymentGatewaySecretVault
@@ -74,12 +80,17 @@ import com.example.util.PasswordHasher
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -232,6 +243,25 @@ class EmoKartViewModel(
         _isDemoAdminMode.flatMapLatest { demo ->
             if (demo) demoAdminStore.cancellationFeePolicy else repository.observeCancellationFeePolicy()
         }.safeStateIn(CancellationFeePolicy(), "cancellation_policy")
+
+    val appReleaseConfig: StateFlow<AppReleaseConfig> =
+        _isDemoAdminMode.flatMapLatest { demo ->
+            if (demo) demoAdminStore.appReleaseConfig else repository.observeAppReleaseConfig()
+        }.safeStateIn(AppReleaseConfig(), "app_release")
+
+    val syncHealth: StateFlow<SyncHealthState> = FirestoreSyncManager.syncHealth
+
+    val adminSyncEvents: StateFlow<List<SyncBroadcastEvent>> =
+        combine(_isAdminSession, _isDemoAdminMode) { isAdmin, demo -> isAdmin to demo }
+            .flatMapLatest { (isAdmin, demo) ->
+                when {
+                    !isAdmin -> flowOf(emptyList())
+                    demo -> demoAdminStore.syncEvents
+                    else -> repository.observeAdminSyncEvents()
+                }
+            }.safeStateIn(emptyList(), "admin_sync_events")
+
+    private var globalSyncBroadcastJob: kotlinx.coroutines.Job? = null
 
     private val paymentGatewayClient = PaymentGatewayClient()
 
@@ -464,6 +494,7 @@ class EmoKartViewModel(
         } else flowOf(emptyList())
     }.safeStateIn(emptyList(), "my_withdrawals")
 
+    // Read-only Notification Center / Inbox stream (completely decoupled from live popup triggers)
     val myNotifications: StateFlow<List<AppNotification>> =
         combine(_sessionUid, _isDemoAdminMode) { uid, demo -> uid to demo }.flatMapLatest { (uid, demo) ->
             when {
@@ -472,6 +503,25 @@ class EmoKartViewModel(
                 else -> repository.observeMyNotifications(uid)
             }
         }.safeStateIn(emptyList(), "my_notifications")
+
+    // Live OS / popup notification stream (replay = 0 so recomposition or resume NEVER replays alerts)
+    private val _liveNotificationAlerts = MutableSharedFlow<NotificationPopupGuard.LiveNotificationAlert>(
+        replay = 0,
+        extraBufferCapacity = 32
+    )
+    val liveNotificationAlerts: SharedFlow<NotificationPopupGuard.LiveNotificationAlert> =
+        _liveNotificationAlerts.asSharedFlow()
+
+    // Per-session runtime deduplication & cutoff state (strictly reset on logout or account switch)
+    private var liveNotificationJob: Job? = null
+    private var activeNotifUid: String = ""
+    private var appSessionStartMillis: Long = System.currentTimeMillis()
+    private val seenNotificationIds = mutableSetOf<String>()
+    private val seenCollapseKeys = mutableSetOf<String>()
+    private val cachedOrderStatuses = mutableMapOf<String, String>()
+    private var lastReadAtMillis: Long = 0L
+    private var lastSessionTimestampMillis: Long = 0L
+    private var lastSeenNotificationId: String = ""
 
     val mySupportTickets: StateFlow<List<SupportTicket>> =
         _sessionUid.flatMapLatest { uid ->
@@ -533,6 +583,224 @@ class EmoKartViewModel(
                 }
             }
         }
+        startNotificationLifecycleCoordinator()
+        startGlobalSyncBroadcastListener()
+    }
+
+    private fun startGlobalSyncBroadcastListener() {
+        globalSyncBroadcastJob?.cancel()
+        globalSyncBroadcastJob = viewModelScope.launch {
+            _isDemoAdminMode.collectLatest { demo ->
+                if (demo) return@collectLatest
+                repository.observeGlobalSyncEvents(sinceMillis = appSessionStartMillis).collect { event ->
+                    FirestoreSyncManager.recordBroadcastReceived(
+                        summary = "${event.entityType}:${event.eventType}",
+                        idempotencyKey = event.idempotencyKey.ifBlank { event.id }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startNotificationLifecycleCoordinator() {
+        // Seed cached order statuses from live customer orders without triggering popups
+        viewModelScope.launch {
+            customerOrders.collect { orders ->
+                orders.forEach { ord ->
+                    val st = ord.status.trim().uppercase()
+                    if (ord.id.isNotBlank() && st.isNotBlank()) {
+                        cachedOrderStatuses[ord.id] = st
+                    }
+                }
+            }
+        }
+
+        // Attach/detach live post-cutoff notification listener strictly per active user session
+        viewModelScope.launch {
+            combine(_sessionUid, _isDemoAdminMode) { uid, demo -> uid.trim() to demo }
+                .collectLatest { (uid, demo) ->
+                    // Checkpoint previous user's session timestamp before tearing down
+                    if (activeNotifUid.isNotBlank() && activeNotifUid != uid) {
+                        persistNotificationCursor(
+                            uid = activeNotifUid,
+                            updateSessionTimestamp = true,
+                            syncRemote = true
+                        )
+                    }
+                    liveNotificationJob?.cancel()
+                    liveNotificationJob = null
+                    resetRuntimeNotificationCaches()
+                    activeNotifUid = uid
+
+                    if (demo || uid.isBlank()) return@collectLatest
+
+                    // 1. Load per-user persisted local state immediately (before Firestore attaches)
+                    val localCursor = sessionStore?.loadNotificationState(uid) ?: LocalNotificationCursor()
+                    seenNotificationIds.addAll(localCursor.seenNotificationIds)
+                    cachedOrderStatuses.putAll(localCursor.lastOrderStatuses)
+                    lastReadAtMillis = localCursor.lastReadAtMillis
+                    lastSessionTimestampMillis = localCursor.lastSessionTimestampMillis
+                    lastSeenNotificationId = localCursor.lastSeenNotificationId
+
+                    // 2. Merge with per-user Firestore notification_states/{uid}
+                    val remoteState = repository.loadUserNotificationState(uid)
+                    if (remoteState != null) {
+                        seenNotificationIds.addAll(remoteState.seenNotificationIds)
+                        if (remoteState.lastReadAtMillis > lastReadAtMillis) {
+                            lastReadAtMillis = remoteState.lastReadAtMillis
+                        }
+                        if (remoteState.lastSessionTimestampMillis > lastSessionTimestampMillis) {
+                            lastSessionTimestampMillis = remoteState.lastSessionTimestampMillis
+                        }
+                        if (remoteState.lastSeenNotificationId.isNotBlank() && lastSeenNotificationId.isBlank()) {
+                            lastSeenNotificationId = remoteState.lastSeenNotificationId
+                        }
+                    }
+
+                    // Effective cutoff ensures historical records before app launch / last session / last read NEVER replay
+                    val liveCutoffMillis = maxOf(
+                        appSessionStartMillis,
+                        lastSessionTimestampMillis,
+                        lastReadAtMillis
+                    )
+
+                    liveNotificationJob = viewModelScope.launch {
+                        repository.observeLiveNotificationEvents(uid, liveCutoffMillis).collect { event ->
+                            when (event) {
+                                is EmoKartRepository.LiveNotificationSnapshotEvent.InitialBaseline -> {
+                                    // Record existing historical notifications as baseline-seen so they never replay as popups
+                                    // while preserving their unread status inside the read-only Notification Center Inbox.
+                                    event.notifications.forEach { n ->
+                                        if (n.id.isNotBlank()) seenNotificationIds.add(n.id)
+                                        seenCollapseKeys.add(NotificationPopupGuard.computeCollapseKey(n))
+                                        val st = NotificationPopupGuard.extractOrderStatus(n)
+                                        if (n.orderId.isNotBlank() && st.isNotBlank() && n.orderId !in cachedOrderStatuses) {
+                                            cachedOrderStatuses[n.orderId] = st
+                                        }
+                                        if (!n.read && !n.dismissed) {
+                                            NotificationPopupGuard.logDecision(
+                                                shown = false,
+                                                notificationId = n.id,
+                                                collapseKey = NotificationPopupGuard.computeCollapseKey(n),
+                                                reason = NotificationPopupGuard.SkipReason.INITIAL_SNAPSHOT_REPLAY.code
+                                            )
+                                        }
+                                    }
+                                    persistNotificationCursor(
+                                        uid = uid,
+                                        updateSessionTimestamp = false,
+                                        syncRemote = false
+                                    )
+                                }
+                                is EmoKartRepository.LiveNotificationSnapshotEvent.LiveAdded -> {
+                                    val notif = event.notification
+                                    val activeRole = when {
+                                        _isAdminSession.value -> "ADMIN"
+                                        else -> activeAccount.value?.role ?: "CUSTOMER"
+                                    }
+                                    val dynamicCutoff = maxOf(
+                                        appSessionStartMillis,
+                                        lastSessionTimestampMillis,
+                                        lastReadAtMillis
+                                    )
+                                    val decision = NotificationPopupGuard.evaluatePopupCandidate(
+                                        notif = notif,
+                                        activeUid = uid,
+                                        activeRole = activeRole,
+                                        isInitialSnapshot = false,
+                                        cutoffMillis = dynamicCutoff,
+                                        seenNotificationIds = seenNotificationIds,
+                                        seenCollapseKeys = seenCollapseKeys,
+                                        cachedOrderStatuses = cachedOrderStatuses
+                                    )
+                                    if (decision is NotificationPopupGuard.PopupDecision.Show) {
+                                        val alert = decision.alert
+                                        if (notif.id.isNotBlank()) {
+                                            seenNotificationIds.add(notif.id)
+                                            lastSeenNotificationId = notif.id
+                                        }
+                                        seenCollapseKeys.add(alert.collapseKey)
+                                        if (alert.orderId.isNotBlank() && alert.orderStatus.isNotBlank()) {
+                                            cachedOrderStatuses[alert.orderId] = alert.orderStatus
+                                        }
+                                        persistNotificationCursor(
+                                            uid = uid,
+                                            updateSessionTimestamp = false,
+                                            syncRemote = true
+                                        )
+                                        _liveNotificationAlerts.tryEmit(alert)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun resetRuntimeNotificationCaches() {
+        appSessionStartMillis = System.currentTimeMillis()
+        seenNotificationIds.clear()
+        seenCollapseKeys.clear()
+        cachedOrderStatuses.clear()
+        lastReadAtMillis = 0L
+        lastSessionTimestampMillis = 0L
+        lastSeenNotificationId = ""
+    }
+
+    private fun persistNotificationCursor(
+        uid: String,
+        updateSessionTimestamp: Boolean,
+        syncRemote: Boolean
+    ) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank() || _isDemoAdminMode.value) return
+        val now = System.currentTimeMillis()
+        if (updateSessionTimestamp && now > lastSessionTimestampMillis) {
+            lastSessionTimestampMillis = now
+        }
+        val boundedSeen = seenNotificationIds.toList().takeLast(250).toSet()
+        sessionStore?.saveNotificationState(
+            cleanUid,
+            LocalNotificationCursor(
+                lastSeenNotificationId = lastSeenNotificationId,
+                lastReadAtMillis = lastReadAtMillis,
+                lastSessionTimestampMillis = lastSessionTimestampMillis,
+                seenNotificationIds = boundedSeen,
+                lastOrderStatuses = cachedOrderStatuses.toMap()
+            )
+        )
+        if (syncRemote) {
+            val snapLastSeenId = lastSeenNotificationId
+            val snapLastReadAt = lastReadAtMillis
+            val snapLastSession = lastSessionTimestampMillis
+            val snapSeen = boundedSeen.toList()
+            viewModelScope.launch {
+                repository.saveUserNotificationState(
+                    uid = cleanUid,
+                    lastSeenNotificationId = snapLastSeenId,
+                    lastReadAtMillis = snapLastReadAt,
+                    lastSessionTimestampMillis = snapLastSession,
+                    seenNotificationIds = snapSeen
+                )
+            }
+        }
+    }
+
+    fun recordNotificationSessionCheckpoint() {
+        val uid = activeNotifUid.ifBlank { _sessionUid.value.trim() }
+        if (uid.isBlank() || _isDemoAdminMode.value) return
+        persistNotificationCursor(uid = uid, updateSessionTimestamp = true, syncRemote = true)
+    }
+
+    override fun onCleared() {
+        val uid = activeNotifUid.ifBlank { _sessionUid.value.trim() }
+        if (uid.isNotBlank() && !_isDemoAdminMode.value) {
+            sessionStore?.recordLastSessionTimestamp(uid, System.currentTimeMillis())
+        }
+        liveNotificationJob?.cancel()
+        globalSyncBroadcastJob?.cancel()
+        super.onCleared()
     }
 
     private fun persistCurrentLocation() {
@@ -1433,6 +1701,11 @@ class EmoKartViewModel(
     }
 
     fun logoutRoleSession() {
+        recordNotificationSessionCheckpoint()
+        liveNotificationJob?.cancel()
+        liveNotificationJob = null
+        resetRuntimeNotificationCaches()
+        activeNotifUid = ""
         sessionStore?.clear()
         _cachedActiveAccount.value = null
         _activeAccountId.value = null
@@ -2507,13 +2780,54 @@ class EmoKartViewModel(
     }
 
     fun markNotificationRead(id: String) {
+        if (id.isBlank()) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.notifications.update { list ->
                 list.map { if (it.id == id) it.copy(read = true) else it }
             }
             return
         }
+        seenNotificationIds.add(id)
+        lastSeenNotificationId = id
+        val now = System.currentTimeMillis()
+        if (now > lastReadAtMillis) lastReadAtMillis = now
+        val uid = activeNotifUid.ifBlank { _sessionUid.value.trim() }
+        persistNotificationCursor(uid = uid, updateSessionTimestamp = false, syncRemote = true)
         viewModelScope.launch { repository.markNotificationRead(id) }
+    }
+
+    fun dismissNotification(id: String) {
+        if (id.isBlank()) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.notifications.update { list ->
+                list.filterNot { it.id == id }
+            }
+            return
+        }
+        seenNotificationIds.add(id)
+        lastSeenNotificationId = id
+        val now = System.currentTimeMillis()
+        if (now > lastReadAtMillis) lastReadAtMillis = now
+        val uid = activeNotifUid.ifBlank { _sessionUid.value.trim() }
+        persistNotificationCursor(uid = uid, updateSessionTimestamp = false, syncRemote = true)
+        viewModelScope.launch { repository.dismissNotification(id) }
+    }
+
+    fun markAllNotificationsRead() {
+        val unread = myNotifications.value.filter { !it.read }
+        if (unread.isEmpty()) return
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.notifications.update { list -> list.map { it.copy(read = true) } }
+            return
+        }
+        val unreadIds = unread.map { it.id }.filter { it.isNotBlank() }
+        seenNotificationIds.addAll(unreadIds)
+        unreadIds.firstOrNull()?.let { lastSeenNotificationId = it }
+        val now = System.currentTimeMillis()
+        if (now > lastReadAtMillis) lastReadAtMillis = now
+        val uid = activeNotifUid.ifBlank { _sessionUid.value.trim() }
+        persistNotificationCursor(uid = uid, updateSessionTimestamp = false, syncRemote = true)
+        viewModelScope.launch { repository.markAllNotificationsRead(unreadIds) }
     }
 
     fun submitSupportTicket(
@@ -4409,6 +4723,43 @@ class EmoKartViewModel(
             }.onFailure { err ->
                 showMessage(err.localizedMessage ?: "Refund sent to gateway, but failed to update Firestore log", true)
             }
+        }
+    }
+
+    fun saveAppReleaseConfig(config: AppReleaseConfig) {
+        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
+        if (config.minSupportedVersionCode < 1 || config.latestVersionCode < config.minSupportedVersionCode) {
+            return showMessage("Latest version code must be greater than or equal to minimum supported version code.", true)
+        }
+        val cleanPkg = config.playStorePackageName.trim().ifBlank { BuildConfig.APPLICATION_ID }
+        if (!Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$").matches(cleanPkg)) {
+            return showMessage("Enter a valid Google Play application package ID.", true)
+        }
+        val normalized = config.copy(
+            playStorePackageName = cleanPkg,
+            recommendedUpdateMode = config.recommendedUpdateMode.trim().uppercase()
+                .takeIf { it in listOf("NONE", "FLEXIBLE", "IMMEDIATE") } ?: "FLEXIBLE"
+        )
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.saveAppReleaseConfig(normalized)
+            showMessage("App release policy updated (Demo Mode)!")
+            return
+        }
+        viewModelScope.launch {
+            val actor = activeAccount.value?.fullName?.ifBlank { "Admin" } ?: "Admin"
+            repository.saveAppReleaseConfig(normalized, actorName = actor)
+                .onSuccess {
+                    showMessage(
+                        if (normalized.maintenanceMode) {
+                            "Maintenance Mode enabled & broadcast to all devices!"
+                        } else {
+                            "Play release policy (v${normalized.minSupportedVersionCode}–v${normalized.latestVersionCode}) synced to all devices!"
+                        }
+                    )
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to save app release policy", true)
+                }
         }
     }
 

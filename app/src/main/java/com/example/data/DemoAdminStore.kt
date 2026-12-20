@@ -4,6 +4,7 @@ import com.example.model.Account
 import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
+import com.example.model.AppReleaseConfig
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
 import com.example.model.CatalogCategory
@@ -26,6 +27,7 @@ import com.example.model.Product
 import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
 import com.example.model.SupportTicket
+import com.example.model.SyncBroadcastEvent
 import com.example.model.GooglePayConfigSettings
 import com.example.model.UpiConfigSettings
 import com.example.model.Vendor
@@ -87,6 +89,32 @@ class DemoAdminStore {
     val paymentLogs = MutableStateFlow(seedPaymentLogs())
     val cancellationLogsByAccount = MutableStateFlow(seedCancellationLogs())
     val cancellationFeePolicy = MutableStateFlow(CancellationFeePolicy())
+    val appReleaseConfig = MutableStateFlow(AppReleaseConfig())
+    val syncEvents = MutableStateFlow<List<SyncBroadcastEvent>>(emptyList())
+
+    fun saveAppReleaseConfig(config: AppReleaseConfig) {
+        val bumped = config.copy(
+            catalogRevision = (appReleaseConfig.value.catalogRevision + 1L).coerceAtLeast(1L),
+            updatedAt = Timestamp.now()
+        )
+        appReleaseConfig.value = bumped
+        syncEvents.update { existing ->
+            (listOf(
+                SyncBroadcastEvent(
+                    id = nextId("sync"),
+                    scope = "GLOBAL",
+                    eventType = "RELEASE_UPDATED",
+                    entityType = "APP_RELEASE",
+                    entityId = "app_release",
+                    actorAuthUid = "demo_admin",
+                    actorRole = "ADMIN",
+                    idempotencyKey = "demo_release_${bumped.catalogRevision}",
+                    summary = "App release config updated (min v${bumped.minSupportedVersionCode}, latest v${bumped.latestVersionCode}, maintenance=${bumped.maintenanceMode})",
+                    createdAt = Timestamp.now()
+                )
+            ) + existing).take(40)
+        }
+    }
 
     fun resetToSampleData() {
         accounts.value = seedAccounts()

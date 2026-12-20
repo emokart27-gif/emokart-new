@@ -72,7 +72,7 @@ service cloud.firestore {
     }
 
     function isValidAppSetting(settingId, data) {
-      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'admin_credentials'] &&
+      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release', 'admin_credentials'] &&
              data.keys().hasAll(['updatedAt']) &&
              isValidTimestamp(data.updatedAt) &&
              (
@@ -309,6 +309,32 @@ service cloud.firestore {
                  data.maxPenaltyCap is number && data.maxPenaltyCap >= 0 && data.maxPenaltyCap <= 5000 &&
                  data.notifyVendorOnSuspiciousCancel is bool &&
                  data.notifyRiderOnSuspiciousCancel is bool) ||
+               (settingId == 'app_release' &&
+                 data.keys().hasAll([
+                   'minSupportedVersionCode', 'latestVersionCode', 'recommendedUpdateMode',
+                   'maintenanceMode', 'maintenanceTitle', 'maintenanceMessage',
+                   'updateTitle', 'updateMessage', 'playStorePackageName',
+                   'playRecoveryPromptEnabled', 'releaseNotes', 'catalogRevision', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'minSupportedVersionCode', 'latestVersionCode', 'recommendedUpdateMode',
+                   'maintenanceMode', 'maintenanceTitle', 'maintenanceMessage',
+                   'updateTitle', 'updateMessage', 'playStorePackageName',
+                   'playRecoveryPromptEnabled', 'releaseNotes', 'catalogRevision', 'updatedAt'
+                 ]) &&
+                 data.minSupportedVersionCode is int && data.minSupportedVersionCode >= 1 && data.minSupportedVersionCode <= 999999999 &&
+                 data.latestVersionCode is int && data.latestVersionCode >= data.minSupportedVersionCode && data.latestVersionCode <= 999999999 &&
+                 data.recommendedUpdateMode in ['NONE', 'FLEXIBLE', 'IMMEDIATE'] &&
+                 data.maintenanceMode is bool &&
+                 data.playRecoveryPromptEnabled is bool &&
+                 data.maintenanceTitle is string && data.maintenanceTitle.size() >= 1 && data.maintenanceTitle.size() <= 100 &&
+                 data.maintenanceMessage is string && data.maintenanceMessage.size() >= 1 && data.maintenanceMessage.size() <= 400 &&
+                 data.updateTitle is string && data.updateTitle.size() >= 1 && data.updateTitle.size() <= 100 &&
+                 data.updateMessage is string && data.updateMessage.size() >= 1 && data.updateMessage.size() <= 400 &&
+                 data.playStorePackageName is string && data.playStorePackageName.size() >= 3 && data.playStorePackageName.size() <= 120 &&
+                 data.playStorePackageName.matches('^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$') &&
+                 data.releaseNotes is string && data.releaseNotes.size() <= 500 &&
+                 data.catalogRevision is int && data.catalogRevision >= 1) ||
                (settingId == 'admin_credentials' &&
                  data.keys().hasAll(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
                  data.keys().hasOnly(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
@@ -909,13 +935,52 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return data.keys().hasAll(['recipientAuthUid', 'orderId', 'title', 'body', 'type', 'read', 'createdAt']) &&
-             data.keys().hasOnly(['recipientAuthUid', 'orderId', 'title', 'body', 'type', 'read', 'createdAt']) &&
+             data.keys().hasOnly([
+               'recipientAuthUid', 'orderId', 'title', 'body', 'type', 'read',
+               'dismissed', 'collapseKey', 'targetRole', 'orderStatus', 'expiresAtMillis',
+               'createdAt'
+             ]) &&
              data.recipientAuthUid is string && data.recipientAuthUid.size() >= 1 && data.recipientAuthUid.size() <= 128 &&
              data.orderId is string && data.orderId.size() <= 128 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
              data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
              data.type is string && data.type.size() >= 1 && data.type.size() <= 60 &&
              data.read is bool &&
+             (!('dismissed' in data) || data.dismissed is bool) &&
+             (!('collapseKey' in data) || (data.collapseKey is string && data.collapseKey.size() <= 160)) &&
+             (!('targetRole' in data) || data.targetRole in ['', 'CUSTOMER', 'VENDOR', 'PARTNER', 'ADMIN']) &&
+             (!('orderStatus' in data) || (data.orderStatus is string && data.orderStatus.size() <= 40)) &&
+             (!('expiresAtMillis' in data) || (data.expiresAtMillis is int && data.expiresAtMillis >= 0)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNotificationState(data) {
+      return data.keys().hasAll(['lastSeenNotificationId', 'lastReadAtMillis', 'lastSessionTimestampMillis', 'seenNotificationIds', 'updatedAt']) &&
+             data.keys().hasOnly(['lastSeenNotificationId', 'lastReadAtMillis', 'lastSessionTimestampMillis', 'seenNotificationIds', 'updatedAt']) &&
+             data.lastSeenNotificationId is string && data.lastSeenNotificationId.size() <= 128 &&
+             data.lastReadAtMillis is int && data.lastReadAtMillis >= 0 &&
+             data.lastSessionTimestampMillis is int && data.lastSessionTimestampMillis >= 0 &&
+             data.seenNotificationIds is list && data.seenNotificationIds.size() <= 250 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSyncEvent(data) {
+      return data.keys().hasAll([
+               'scope', 'eventType', 'entityType', 'entityId',
+               'actorAuthUid', 'actorRole', 'idempotencyKey', 'summary', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'scope', 'eventType', 'entityType', 'entityId',
+               'actorAuthUid', 'actorRole', 'idempotencyKey', 'summary', 'createdAt'
+             ]) &&
+             data.scope in ['GLOBAL', 'USER_TO_ADMIN'] &&
+             data.eventType is string && data.eventType.size() >= 2 && data.eventType.size() <= 48 &&
+             data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 48 &&
+             data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+             data.actorAuthUid is string && data.actorAuthUid.size() >= 1 && data.actorAuthUid.size() <= 128 &&
+             data.actorRole in ['ADMIN', 'CUSTOMER', 'VENDOR', 'PARTNER'] &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 4 && data.idempotencyKey.size() <= 96 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 200 &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -1017,7 +1082,7 @@ service cloud.firestore {
     }
 
     match /app_settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy'] || isAdmin());
+      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release'] || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
       allow update: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
@@ -1332,10 +1397,36 @@ service cloud.firestore {
       allow update: if isValidId(notificationId) && isValidNotification(incoming()) && (
         isAdmin() || (
           matchesActorOrUnauth(existing().recipientAuthUid) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed'])
         )
       );
       allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /notification_states/{stateUid} {
+      allow get: if isValidId(stateUid) && (isAdmin() || matchesActorOrUnauth(stateUid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(stateUid) && isValidNotificationState(incoming()) &&
+        (isAdmin() || matchesActorOrUnauth(stateUid));
+      allow delete: if isAdmin() && isValidId(stateUid);
+    }
+
+    match /sync_events/{eventId} {
+      allow get: if isValidId(eventId) && (
+        resource == null ||
+        isAdmin() ||
+        existing().scope == 'GLOBAL' ||
+        matchesActorOrUnauth(existing().actorAuthUid)
+      );
+      allow list: if isAdmin() || existing().scope == 'GLOBAL' || !isSignedIn() || existing().actorAuthUid == request.auth.uid;
+      allow create: if isValidId(eventId) && isValidSyncEvent(incoming()) && (
+        (incoming().scope == 'GLOBAL' && incoming().actorRole == 'ADMIN' && isAdmin()) ||
+        (incoming().scope == 'USER_TO_ADMIN' &&
+          incoming().actorRole in ['CUSTOMER', 'VENDOR', 'PARTNER'] &&
+          matchesActorOrUnauth(incoming().actorAuthUid))
+      );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(eventId);
     }
 
     match /support_tickets/{ticketId} {

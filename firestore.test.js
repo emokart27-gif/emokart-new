@@ -2766,6 +2766,212 @@ test("Startup public app_settings gets and filtered catalog lists succeed unauth
   await assertSucceeds(unauth.collection("app_banners").doc("nonexistent_banner").get());
 });
 
+test("Notification dismiss/read state and per-user notification_states cursor enforce strict ownership", async () => {
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const now = pastDate(2000);
+
+  // Create notification with new optional collapseKey/targetRole/orderStatus/expiresAtMillis/dismissed fields
+  await assertSucceeds(
+    otherDb.collection("notifications").doc("notif_live_1").set({
+      recipientAuthUid: CUSTOMER_UID,
+      orderId: "ord_901",
+      title: "Order Preparing",
+      body: "Kitchen started preparing your order.",
+      type: "PREPARING",
+      read: false,
+      dismissed: false,
+      collapseKey: "order_ord_901_PREPARING",
+      targetRole: "CUSTOMER",
+      orderStatus: "PREPARING",
+      expiresAtMillis: Date.now() + 900000,
+      createdAt: now,
+    })
+  );
+
+  // Recipient can mark notification read and dismissed
+  await assertSucceeds(
+    custDb.collection("notifications").doc("notif_live_1").update({
+      read: true,
+      dismissed: true,
+    })
+  );
+
+  // Cross-user cannot tamper with another user's notification read/dismissed state
+  await assertFails(
+    otherDb.collection("notifications").doc("notif_live_1").update({
+      read: false,
+      dismissed: false,
+    })
+  );
+
+  // Per-user notification_states cursor: owner can write & read
+  await assertSucceeds(
+    custDb.collection("notification_states").doc(CUSTOMER_UID).set({
+      lastSeenNotificationId: "notif_live_1",
+      lastReadAtMillis: Date.now(),
+      lastSessionTimestampMillis: Date.now(),
+      seenNotificationIds: ["notif_live_1"],
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(
+    custDb.collection("notification_states").doc(CUSTOMER_UID).get()
+  );
+
+  // Cross-user cannot read or overwrite another customer's notification_states
+  await assertFails(
+    otherDb.collection("notification_states").doc(CUSTOMER_UID).get()
+  );
+  await assertFails(
+    otherDb.collection("notification_states").doc(CUSTOMER_UID).set({
+      lastSeenNotificationId: "hacked",
+      lastReadAtMillis: 0,
+      lastSessionTimestampMillis: 0,
+      seenNotificationIds: [],
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+test("Two-way sync_events RBAC and Play-compliant app_settings/app_release validation", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext("cust_other_999").firestore();
+  const now = pastDate();
+
+  const validRelease = {
+    minSupportedVersionCode: 2,
+    latestVersionCode: 4,
+    recommendedUpdateMode: "FLEXIBLE",
+    maintenanceMode: false,
+    maintenanceTitle: "Scheduled Maintenance",
+    maintenanceMessage: "Back soon.",
+    updateTitle: "Update Available",
+    updateMessage: "Install the latest build on Google Play.",
+    releaseNotes: "Performance improvements",
+    playStorePackageName: "com.aistudio.emokart.xkqtzm",
+    playRecoveryPromptEnabled: true,
+    catalogRevision: 1,
+    updatedAt: now,
+  };
+
+  // Non-admin cannot write app_settings/app_release
+  await assertFails(
+    custDb.collection("app_settings").doc("app_release").set(validRelease)
+  );
+
+  // Admin cannot publish an external APK URL or invalid package ID (Play DCL/sideload guard)
+  await assertFails(
+    adminDb.collection("app_settings").doc("app_release").set({
+      ...validRelease,
+      playStorePackageName: "https://evil.example.com/app.apk",
+    })
+  );
+
+  // Admin cannot set latestVersionCode < minSupportedVersionCode
+  await assertFails(
+    adminDb.collection("app_settings").doc("app_release").set({
+      ...validRelease,
+      minSupportedVersionCode: 5,
+      latestVersionCode: 3,
+    })
+  );
+
+  // Verified Admin can publish valid Play release metadata
+  await assertSucceeds(
+    adminDb.collection("app_settings").doc("app_release").set(validRelease)
+  );
+
+  // All clients (including unauthenticated pre-login splash) can read app_settings/app_release
+  await assertSucceeds(
+    unauthDb.collection("app_settings").doc("app_release").get()
+  );
+
+  // Verified Admin can broadcast GLOBAL sync_events
+  await assertSucceeds(
+    adminDb.collection("sync_events").doc("idem_apprelease_001").set({
+      idempotencyKey: "idem_apprelease_001",
+      scope: "GLOBAL",
+      eventType: "RELEASE_UPDATED",
+      entityType: "APP_RELEASE",
+      entityId: "app_release",
+      actorRole: "ADMIN",
+      actorAuthUid: ADMIN_UID,
+      summary: "Published Play release v2-v4",
+      createdAt: now,
+    })
+  );
+
+  // Customer cannot broadcast GLOBAL sync_events
+  await assertFails(
+    custDb.collection("sync_events").doc("idem_fake_global").set({
+      idempotencyKey: "idem_fake_global",
+      scope: "GLOBAL",
+      eventType: "RELEASE_UPDATED",
+      entityType: "APP_RELEASE",
+      entityId: "app_release",
+      actorRole: "CUSTOMER",
+      actorAuthUid: CUSTOMER_UID,
+      summary: "Spoofed broadcast",
+      createdAt: now,
+    })
+  );
+
+  // Customer can emit USER_TO_ADMIN sync_events scoped to their own UID
+  await assertSucceeds(
+    custDb.collection("sync_events").doc("idem_support_001").set({
+      idempotencyKey: "idem_support_001",
+      scope: "USER_TO_ADMIN",
+      eventType: "USER_MUTATION",
+      entityType: "SUPPORT_TICKET",
+      entityId: "tkt_101",
+      actorRole: "CUSTOMER",
+      actorAuthUid: CUSTOMER_UID,
+      summary: "Support ticket synced to admin",
+      createdAt: now,
+    })
+  );
+
+  // Customer cannot spoof another user's actorAuthUid
+  await assertFails(
+    otherDb.collection("sync_events").doc("idem_spoof_uid").set({
+      idempotencyKey: "idem_spoof_uid",
+      scope: "USER_TO_ADMIN",
+      eventType: "USER_MUTATION",
+      entityType: "SUPPORT_TICKET",
+      entityId: "tkt_102",
+      actorRole: "CUSTOMER",
+      actorAuthUid: CUSTOMER_UID,
+      summary: "Spoofed UID",
+      createdAt: now,
+    })
+  );
+
+  // sync_events are immutable once created (no updates even by creator)
+  await assertFails(
+    custDb.collection("sync_events").doc("idem_support_001").update({
+      summary: "Tampered summary",
+    })
+  );
+
+  // Only Admin can read USER_TO_ADMIN events; customers can read GLOBAL events
+  await assertSucceeds(
+    custDb.collection("sync_events").doc("idem_apprelease_001").get()
+  );
+  await assertFails(
+    otherDb.collection("sync_events").doc("idem_support_001").get()
+  );
+  await assertSucceeds(
+    adminDb.collection("sync_events").doc("idem_support_001").get()
+  );
+});
+
+
 
 
 

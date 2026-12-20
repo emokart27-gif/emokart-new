@@ -1,0 +1,726 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.model.AppReleaseConfig
+import com.example.model.SyncBroadcastEvent
+import com.example.model.SyncHealthState
+import com.example.update.AppUpdateDirective
+import com.example.update.PlayUpdateUiState
+import com.example.util.FormatUtils
+
+/**
+ * Clean M3 blocking maintenance screen triggered remotely via `app_settings/app_release`.
+ * Verified Admins bypass this overlay in MainActivity so they can always end maintenance mode.
+ */
+@Composable
+fun MaintenanceBlockingScreen(
+    title: String,
+    message: String,
+    onRetryCheck: () -> Unit,
+    onAdminSignInClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .testTag("maintenance_blocking_screen")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Build,
+                                contentDescription = "Scheduled Maintenance",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = onRetryCheck,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("maintenance_retry_button")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Check Again")
+                    }
+                    TextButton(
+                        onClick = onAdminSignInClick,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("maintenance_admin_portal_button")
+                    ) {
+                        Text("Admin Console Access")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean Play-compliant blocking upgrade screen shown when `currentVersionCode < minSupportedVersionCode`
+ * or an immediate release is required. Routes exclusively to Google Play In-App Updates / Play Store.
+ */
+@Composable
+fun MandatoryUpdateBlockingScreen(
+    directive: AppUpdateDirective.MandatoryImmediateUpdate,
+    currentVersionCode: Int,
+    onUpdateViaPlay: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .testTag("mandatory_update_blocking_screen")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Google Play App Update Required",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = directive.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = directive.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Installed Build: v$currentVersionCode  •  Required: v${directive.minSupportedVersionCode}+",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (directive.releaseNotes.isNotBlank()) {
+                                Text(
+                                    text = directive.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = onUpdateViaPlay,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("mandatory_play_update_button")
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Update on Google Play")
+                    }
+                    Text(
+                        text = "Updates are verified and delivered securely via Google Play.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Non-blocking M3 banner for Flexible Google Play updates (available, downloading, or ready to install).
+ */
+@Composable
+fun FlexibleUpdateBanner(
+    uiState: PlayUpdateUiState,
+    onStartFlexibleUpdate: () -> Unit,
+    onCompleteFlexibleUpdate: () -> Unit,
+    onDismissForSession: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val directive = uiState.directive
+    val showDownloaded = directive is AppUpdateDirective.FlexibleUpdateReadyToInstall
+    val showAvailable = directive is AppUpdateDirective.FlexibleUpdateAvailable && !uiState.flexibleDismissedForSession
+
+    AnimatedVisibility(visible = showDownloaded || showAvailable, modifier = modifier) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = RoundedCornerShape(16.dp),
+            tonalElevation = 4.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .testTag("flexible_play_update_banner")
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (showDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.SystemUpdate,
+                        contentDescription = "Google Play update",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (showDownloaded) {
+                                "Update Downloaded"
+                            } else {
+                                (directive as? AppUpdateDirective.FlexibleUpdateAvailable)?.title ?: "Update Available"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (showDownloaded) {
+                                "Restart EmoKart to finish installing the Google Play update."
+                            } else if (uiState.isDownloadingFlexible) {
+                                "Downloading update from Google Play (${(uiState.downloadProgress * 100).toInt()}%)..."
+                            } else {
+                                (directive as? AppUpdateDirective.FlexibleUpdateAvailable)?.message.orEmpty()
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (!showDownloaded && !uiState.isDownloadingFlexible) {
+                        IconButton(
+                            onClick = onDismissForSession,
+                            modifier = Modifier.testTag("dismiss_flexible_update_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss update banner",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                if (uiState.isDownloadingFlexible) {
+                    LinearProgressIndicator(
+                        progress = { uiState.downloadProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 8.dp)
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Button(
+                            onClick = if (showDownloaded) onCompleteFlexibleUpdate else onStartFlexibleUpdate,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag(if (showDownloaded) "restart_to_install_update_button" else "start_flexible_update_button")
+                        ) {
+                            Text(if (showDownloaded) "Restart & Install" else "Update via Play")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Admin Console tab to manage Google Play In-App Update rollout policy, Maintenance Mode,
+ * and inspect real-time Two-Way Firestore Sync health & broadcast history.
+ */
+@Composable
+fun AdminAppReleaseAndSyncTab(
+    releaseConfig: AppReleaseConfig,
+    syncHealth: SyncHealthState,
+    recentSyncEvents: List<SyncBroadcastEvent>,
+    onSaveReleaseConfig: (AppReleaseConfig) -> Unit
+) {
+    var minVersionInput by remember(releaseConfig) { mutableStateOf(releaseConfig.minSupportedVersionCode.toString()) }
+    var latestVersionInput by remember(releaseConfig) { mutableStateOf(releaseConfig.latestVersionCode.toString()) }
+    var updateMode by remember(releaseConfig) { mutableStateOf(releaseConfig.recommendedUpdateMode.ifBlank { "FLEXIBLE" }) }
+    var maintenanceMode by remember(releaseConfig) { mutableStateOf(releaseConfig.maintenanceMode) }
+    var playRecoveryEnabled by remember(releaseConfig) { mutableStateOf(releaseConfig.playRecoveryPromptEnabled) }
+    var maintenanceTitle by remember(releaseConfig) { mutableStateOf(releaseConfig.maintenanceTitle) }
+    var maintenanceMessage by remember(releaseConfig) { mutableStateOf(releaseConfig.maintenanceMessage) }
+    var updateTitle by remember(releaseConfig) { mutableStateOf(releaseConfig.updateTitle) }
+    var updateMessage by remember(releaseConfig) { mutableStateOf(releaseConfig.updateMessage) }
+    var releaseNotes by remember(releaseConfig) { mutableStateOf(releaseConfig.releaseNotes) }
+    var packageName by remember(releaseConfig) {
+        mutableStateOf(releaseConfig.playStorePackageName.ifBlank { BuildConfig.APPLICATION_ID })
+    }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(releaseConfig.updatedAt) {
+        validationError = null
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Live Two-Way Sync Health Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (syncHealth.pendingOfflineWrites > 0) Icons.Rounded.CloudSync else Icons.Rounded.CloudDone,
+                            contentDescription = "Real-Time Sync Status",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text("Two-Way Real-Time Sync Health", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Installed Build: v${BuildConfig.VERSION_CODE} (${BuildConfig.VERSION_NAME}) • Revision #${releaseConfig.catalogRevision}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SyncMetricPill(
+                            label = "Offline Cache",
+                            value = if (syncHealth.isOfflinePersistenceEnabled) "Active" else "Off",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SyncMetricPill(
+                            label = "Pending Writes",
+                            value = syncHealth.pendingOfflineWrites.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        SyncMetricPill(
+                            label = "Retries",
+                            value = syncHealth.retryCount.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (syncHealth.lastBroadcastSummary.isNotBlank()) {
+                        Text(
+                            "Last Broadcast: ${syncHealth.lastBroadcastSummary}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!syncHealth.lastErrorMessage.isNullOrBlank()) {
+                        Text(
+                            "Last Sync Notice: ${syncHealth.lastErrorMessage}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Play Console Version & Maintenance Policy Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Play Console App Version & Maintenance Control",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Prompts all installed devices via official Google Play In-App Updates (Flexible / Immediate) or Play App Signing recovery — never external APKs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = minVersionInput,
+                            onValueChange = { minVersionInput = it.filter(Char::isDigit).take(9) },
+                            label = { Text("Min Supported Code") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("admin_min_version_input")
+                        )
+                        OutlinedTextField(
+                            value = latestVersionInput,
+                            onValueChange = { latestVersionInput = it.filter(Char::isDigit).take(9) },
+                            label = { Text("Latest Version Code") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("admin_latest_version_input")
+                        )
+                    }
+
+                    Text("Recommended Play Update Mode", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("FLEXIBLE", "IMMEDIATE", "NONE").forEach { mode ->
+                            FilterChip(
+                                selected = updateMode == mode,
+                                onClick = { updateMode = mode },
+                                label = { Text(mode) },
+                                modifier = Modifier.testTag("admin_update_mode_${mode.lowercase()}")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Maintenance Mode (Non-Admin Users)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Displays maintenance screen on customer/vendor/partner devices immediately.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = maintenanceMode,
+                            onCheckedChange = { maintenanceMode = it },
+                            modifier = Modifier.testTag("admin_maintenance_mode_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Play App Signing Legacy Recovery Prompt", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Prompts older AAB/Play-signed builds below Latest Version Code to update on Play.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = playRecoveryEnabled,
+                            onCheckedChange = { playRecoveryEnabled = it },
+                            modifier = Modifier.testTag("admin_play_recovery_switch")
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = updateTitle,
+                        onValueChange = { updateTitle = it.take(100) },
+                        label = { Text("Update Prompt Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = updateMessage,
+                        onValueChange = { updateMessage = it.take(400) },
+                        label = { Text("Update Prompt Message") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = releaseNotes,
+                        onValueChange = { releaseNotes = it.take(500) },
+                        label = { Text("Release Notes (Optional)") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = maintenanceTitle,
+                        onValueChange = { maintenanceTitle = it.take(100) },
+                        label = { Text("Maintenance Screen Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = maintenanceMessage,
+                        onValueChange = { maintenanceMessage = it.take(400) },
+                        label = { Text("Maintenance Screen Message") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = packageName,
+                        onValueChange = { packageName = it.trim().take(120) },
+                        label = { Text("Google Play Package ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    validationError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+
+                    Button(
+                        onClick = {
+                            val minCode = minVersionInput.toIntOrNull()
+                            val latestCode = latestVersionInput.toIntOrNull()
+                            if (minCode == null || minCode < 1) {
+                                validationError = "Min Supported Version Code must be at least 1."
+                            } else if (latestCode == null || latestCode < minCode) {
+                                validationError = "Latest Version Code must be greater than or equal to Min Supported Version Code."
+                            } else {
+                                validationError = null
+                                onSaveReleaseConfig(
+                                    releaseConfig.copy(
+                                        minSupportedVersionCode = minCode,
+                                        latestVersionCode = latestCode,
+                                        recommendedUpdateMode = updateMode,
+                                        maintenanceMode = maintenanceMode,
+                                        playRecoveryPromptEnabled = playRecoveryEnabled,
+                                        maintenanceTitle = maintenanceTitle.trim(),
+                                        maintenanceMessage = maintenanceMessage.trim(),
+                                        updateTitle = updateTitle.trim(),
+                                        updateMessage = updateMessage.trim(),
+                                        releaseNotes = releaseNotes.trim(),
+                                        playStorePackageName = packageName.trim().ifBlank { BuildConfig.APPLICATION_ID }
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_save_release_config_button")
+                    ) {
+                        Text("Broadcast Release Policy to All Devices")
+                    }
+                }
+            }
+        }
+
+        // 3. Recent Two-Way Sync Broadcast Feed
+        item {
+            Text(
+                "Recent Two-Way Sync Broadcasts (${recentSyncEvents.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (recentSyncEvents.isEmpty()) {
+            item {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                    Text(
+                        "No recent sync broadcasts yet. Admin settings changes and user mutations appear here in real time.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        } else {
+            items(recentSyncEvents.take(20), key = { it.id.ifBlank { it.idempotencyKey } }) { evt ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                "${evt.scope} • ${evt.eventType}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                FormatUtils.dateTime(evt.createdAt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(evt.summary, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Role: ${evt.actorRole} • Entity: ${evt.entityType} • Key: ${evt.idempotencyKey.take(20)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Local Device Sync Logs (Debug Telemetry)
+        if (syncHealth.recentLogs.isNotEmpty()) {
+            item {
+                HorizontalDivider()
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Local Device Sync Telemetry (${syncHealth.recentLogs.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            items(syncHealth.recentLogs.take(12)) { log ->
+                Text(
+                    "[${log.direction}][${log.status}] ${log.tag}: ${log.message}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (log.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncMetricPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}

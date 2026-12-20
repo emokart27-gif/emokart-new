@@ -801,7 +801,9 @@ fun CustomerPortalScreen(
         NotificationsDialog(
             notifications = notifications,
             onMarkRead = { vm.markNotificationRead(it) },
-            onDismiss = { showNotificationsDialog = false }
+            onDismiss = { showNotificationsDialog = false },
+            onDismissItem = { vm.dismissNotification(it) },
+            onMarkAllRead = { vm.markAllNotificationsRead() }
         )
     }
 

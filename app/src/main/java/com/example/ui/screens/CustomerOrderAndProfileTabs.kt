@@ -136,7 +136,9 @@ private fun rememberOrderBillDownloader(
     }
 
     val downloadAction: (Order) -> Unit = { order ->
-        if (!isSaving) {
+        if (!OrderBillPdfGenerator.isBillDownloadAllowed(order)) {
+            onMessage("Bill can only be downloaded after the order is delivered.", true)
+        } else if (!isSaving) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isSaving = true
                 scope.launch {
@@ -168,6 +170,8 @@ private fun OrderBillPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val items = remember(order.items) { order.parsedItems() }
+    val paymentSummary = remember(order) { OrderBillPdfGenerator.buildPaymentSummary(order) }
+    val canDownloadBill = remember(order.status) { OrderBillPdfGenerator.isBillDownloadAllowed(order) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -182,12 +186,12 @@ private fun OrderBillPreviewDialog(
                 )
                 Column {
                     Text(
-                        "Tax Invoice / Bill",
+                        if (paymentSummary.isCod) "COD Tax Invoice / Bill" else "Online Payment Invoice / Bill",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "${OrderBillPdfGenerator.invoiceNumber(order)} • ${FormatUtils.dateTime(order.createdAt)}",
+                        "${OrderBillPdfGenerator.invoiceNumber(order)} • ${FormatUtils.dateTime(order.updatedAt ?: order.createdAt)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -222,11 +226,71 @@ private fun OrderBillPreviewDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                // Payment Preference Summary Card (COD vs Online Payment)
+                Surface(
+                    color = if (paymentSummary.isCod) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bill_payment_preference_card")
+                ) {
+                    val containerTextColor = if (paymentSummary.isCod) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    }
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
-                            "Payment: ${order.paymentGateway ?: order.paymentMethod} (${order.paymentStatus.replace("_", " ")})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            "Payment Preference: ${paymentSummary.preferenceTitle}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = containerTextColor
                         )
+                        Text(
+                            "Channel: ${paymentSummary.paymentChannel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = containerTextColor
+                        )
+                        Text(
+                            "Status: ${paymentSummary.paymentStatusBadge}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = containerTextColor
+                        )
+                        if (paymentSummary.isCod) {
+                            paymentSummary.collectedByLabel?.let { collector ->
+                                Text(
+                                    "Collected By: $collector",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = containerTextColor
+                                )
+                            }
+                        } else {
+                            paymentSummary.paymentReference?.let { ref ->
+                                Text(
+                                    "Payment Ref: $ref",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = containerTextColor
+                                )
+                            }
+                            paymentSummary.gatewayOrderReference?.let { gwRef ->
+                                Text(
+                                    "Gateway Order Ref: $gwRef",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = containerTextColor
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -281,6 +345,9 @@ private fun OrderBillPreviewDialog(
                 if (order.tipAmount > 0.0) {
                     BillDetailRow("Partner Tip", FormatUtils.inr(order.tipAmount))
                 }
+                if (order.previousCancellationFeeDue > 0.0) {
+                    BillDetailRow("Previous Cancellation Fee", FormatUtils.inr(order.previousCancellationFeeDue))
+                }
                 if (order.couponDiscountAmount > 0.0) {
                     val code = order.appliedCouponCode?.let { " ($it)" } ?: ""
                     BillDetailRow("Coupon Discount$code", "-${FormatUtils.inr(order.couponDiscountAmount)}")
@@ -309,12 +376,19 @@ private fun OrderBillPreviewDialog(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+
+                BillDetailRow(
+                    paymentSummary.settlementLineLabel,
+                    FormatUtils.inr(paymentSummary.amountPaid),
+                    highlight = true
+                )
+                BillDetailRow("Balance Due", FormatUtils.inr(paymentSummary.balanceDue))
             }
         },
         confirmButton = {
             Button(
                 onClick = onDownloadPdf,
-                enabled = !isSaving,
+                enabled = !isSaving && canDownloadBill,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("confirm_download_pdf_bill")
@@ -560,13 +634,15 @@ fun CustomerTrackOrdersTab(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Free Chat")
                             }
-                            OutlinedButton(
-                                onClick = { billPreviewOrder = order },
-                                modifier = Modifier.testTag("view_bill_${order.id}")
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = "View and download bill PDF", modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Bill")
+                            if (OrderBillPdfGenerator.isBillDownloadAllowed(order)) {
+                                OutlinedButton(
+                                    onClick = { billPreviewOrder = order },
+                                    modifier = Modifier.testTag("view_bill_${order.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "View and download bill PDF", modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Bill")
+                                }
                             }
                             if (order.status in listOf("PLACED", "PAYMENT_PENDING", "ACCEPTED", "PREPARING")) {
                                 OutlinedButton(
@@ -576,6 +652,15 @@ fun CustomerTrackOrdersTab(
                                     Text("Cancel")
                                 }
                             }
+                        }
+                        if (!OrderBillPdfGenerator.isBillDownloadAllowed(order) &&
+                            order.status !in listOf("CANCELLED", "REFUNDED")
+                        ) {
+                            Text(
+                                "Tax bill will be available to download once this order is delivered.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -868,13 +953,25 @@ fun CustomerHistoryAndRatingsTab(
                             } else {
                                 Text("Not rated yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            OutlinedButton(
-                                onClick = { billPreviewOrder = order },
-                                modifier = Modifier.testTag("history_bill_${order.id}")
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = "Download Order Bill PDF", modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Download Bill")
+                            if (OrderBillPdfGenerator.isBillDownloadAllowed(order)) {
+                                OutlinedButton(
+                                    onClick = { billPreviewOrder = order },
+                                    modifier = Modifier.testTag("history_bill_${order.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "Download Order Bill PDF", modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Download Bill")
+                                }
+                            } else {
+                                Text(
+                                    text = when (order.status.uppercase()) {
+                                        "CANCELLED" -> "Bill N/A (Cancelled)"
+                                        "REFUNDED" -> "Bill N/A (Refunded)"
+                                        else -> "Bill after delivery"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         Row(
