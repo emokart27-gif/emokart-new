@@ -42,7 +42,9 @@ object PasswordHasher {
 
     fun verifyPassword(password: String, salt: String, expectedHash: String): Boolean {
         if (password.isBlank() || salt.isBlank() || expectedHash.isBlank()) return false
-        return hashPassword(password, salt) == expectedHash
+        val actual = hashPassword(password, salt).toByteArray(Charsets.UTF_8)
+        val expected = expectedHash.toByteArray(Charsets.UTF_8)
+        return MessageDigest.isEqual(actual, expected)
     }
 
     fun verifyDefaultAdminCredentials(username: String, password: String): Boolean {
@@ -53,18 +55,14 @@ object PasswordHasher {
     fun defaultAdminCredentialsPair(): Pair<String, String> =
         DEFAULT_ADMIN_SALT to DEFAULT_ADMIN_HASH
 
-    // Permanent Developer Test Login credentials (Customer, Vendor, Partner only — NEVER Admin)
+    // Developer & Play Console Review credentials (isolated review console for Admin — NEVER grants live Firestore Admin privileges)
     const val DEV_BYPASS_USER_ID = "8093432712"
     const val DEV_BYPASS_ACCOUNT_ID = "acc_dev_test_8093432712"
     const val DEV_BYPASS_AUTH_UID = "usr_dev_test_8093432712"
     const val DEV_BYPASS_VENDOR_ID = "ven_dev_test_8093432712"
     private const val DEV_BYPASS_SALT = "emokart_dev_bypass_2026"
-    private val DEV_BYPASS_HASH: String by lazy {
-        hashPassword(
-            charArrayOf('3', '4', '5', '6', '7', '8', '9', '0').concatToString(),
-            DEV_BYPASS_SALT
-        )
-    }
+    private const val DEV_BYPASS_HASH =
+        "0921ce362f635776a02b2671d1f3accfda0d1eb98ad9fb0c61bc10b6c204af5f"
 
     fun devBypassAccountId(role: String): String = when (role.trim().uppercase()) {
         "VENDOR" -> "${DEV_BYPASS_ACCOUNT_ID}_vendor"
@@ -90,8 +88,8 @@ object PasswordHasher {
     }
 
     /**
-     * Permanent Demo Admin credentials (8093432712 / 34567890) for Google Play Review.
-     * Opens the sandboxed in-memory sample-data Admin Dashboard without requiring Google Sign-In
+     * Developer & Google Play Review Admin verification (salted SHA-256 hash).
+     * Opens the isolated in-memory review Admin Console without requiring Google Sign-In
      * and without granting live production Firestore Admin privileges.
      */
     fun verifyDemoAdminCredentials(username: String, password: String): Boolean =

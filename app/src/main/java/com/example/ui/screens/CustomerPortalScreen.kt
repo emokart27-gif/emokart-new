@@ -906,7 +906,7 @@ fun CustomerPortalScreen(
                             if (isResetMode) {
                                 "Sign in with your authorized Admin Google account first to securely reset the Admin Console password."
                             } else {
-                                "Sign in with Google for live Admin access, or enter Demo Admin credentials directly below without Google Sign-In."
+                                "Sign in with your authorized Admin Google account for live Cloud Firestore access, or use Developer / Play Review Admin credentials below without Google Sign-In."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -916,7 +916,7 @@ fun CustomerPortalScreen(
                                 resetError = null
                                 vm.showMessage(
                                     if (isResetMode) "Google verified! Enter your new Admin password below."
-                                    else "Google verified! Enter Admin credentials."
+                                    else "Google verified! Open Live Admin Console or sign in with password."
                                 )
                             },
                             onAuthError = {
@@ -953,6 +953,19 @@ fun CustomerPortalScreen(
                                 TextButton(onClick = { signOutGoogle(credentialManager, scope) }) {
                                     Text("Switch")
                                 }
+                            }
+                        }
+                        if (!isResetMode) {
+                            Button(
+                                onClick = {
+                                    vm.loginAdminWithGoogle(onSuccess = { showAdminLoginDialog = false })
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("admin_google_direct_unlock_button")
+                            ) {
+                                Text("Open Live Admin Console")
                             }
                         }
                     }
@@ -1081,18 +1094,27 @@ fun CustomerPortalScreen(
                         onClick = {
                             when {
                                 PasswordHasher.verifyDemoAdminCredentials(adminUser, adminPass) -> {
-                                    vm.loginAdmin(adminUser, adminPass)
-                                    showAdminLoginDialog = false
+                                    vm.loginAdmin(
+                                        username = adminUser,
+                                        password = adminPass,
+                                        onSuccess = { showAdminLoginDialog = false }
+                                    )
                                 }
                                 PasswordHasher.isDeveloperBypassUserId(adminUser) -> {
                                     vm.loginAdmin(adminUser, adminPass)
                                 }
                                 authUser == null -> {
-                                    vm.showMessage("Please verify with Google first", true)
+                                    vm.showMessage("Please sign in with your authorized Admin Google account first", true)
+                                }
+                                adminPass.isBlank() -> {
+                                    vm.loginAdminWithGoogle(onSuccess = { showAdminLoginDialog = false })
                                 }
                                 else -> {
-                                    vm.loginAdmin(adminUser, adminPass)
-                                    showAdminLoginDialog = false
+                                    vm.loginAdmin(
+                                        username = adminUser,
+                                        password = adminPass,
+                                        onSuccess = { showAdminLoginDialog = false }
+                                    )
                                 }
                             }
                         },

@@ -4351,6 +4351,38 @@ class EmoKartRepository(
         )
     }
 
+    suspend fun verifyGoogleAdminSession(): Result<String> = try {
+        val uid = requireAdminGoogleUid()
+        val email = auth.currentUser?.email ?: "admin@emokart.in"
+        // Verify live Firestore Admin RBAC against app_settings/admin_credentials (strictly gated by isAdmin())
+        db.collection("app_settings").document("admin_credentials").get().await()
+        // Ensure /admins/{uid} marker exists for fast rule resolution across all collections
+        runCatching {
+            val markerRef = db.collection("admins").document(uid)
+            if (!markerRef.get().await().exists()) {
+                markerRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "email" to email,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        }
+        Result.success(email)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.GET, "app_settings/admin_credentials")
+        val email = auth.currentUser?.email ?: "not signed in"
+        Result.failure(
+            IllegalStateException(
+                "Google account ($email) is not authorized for live Admin Firestore access. Please sign in with an authorized Admin Google email."
+            )
+        )
+    }
+
     suspend fun changeAdminPassword(oldPassword: String, newPassword: String): Result<Unit> = try {
         requireAdminGoogleUid()
         val docRef = db.collection("app_settings").document("admin_credentials")

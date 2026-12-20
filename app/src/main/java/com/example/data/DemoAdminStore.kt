@@ -46,8 +46,8 @@ import java.util.Date
 import java.util.UUID
 
 /**
- * Sandboxed in-memory sample dataset and mutation engine for the permanent
- * Google Play Review Demo Admin session (8093432712 / 34567890).
+ * Sandboxed in-memory review dataset and mutation engine for the
+ * Developer & Google Play Review Admin session.
  *
  * Keeps production Firestore security rules strictly locked to verified Google Admin accounts
  * while allowing full interactive exploration of every Admin Console tab without Google Sign-In.

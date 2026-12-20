@@ -244,9 +244,13 @@ class EmoKartViewModel(
             if (demo) demoAdminStore.cancellationFeePolicy else repository.observeCancellationFeePolicy()
         }.safeStateIn(CancellationFeePolicy(), "cancellation_policy")
 
+    val liveCloudReleaseConfig: StateFlow<AppReleaseConfig> =
+        repository.observeAppReleaseConfig()
+            .safeStateIn(AppReleaseConfig(), "app_release_live")
+
     val appReleaseConfig: StateFlow<AppReleaseConfig> =
         _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.appReleaseConfig else repository.observeAppReleaseConfig()
+            if (demo) demoAdminStore.appReleaseConfig else liveCloudReleaseConfig
         }.safeStateIn(AppReleaseConfig(), "app_release")
 
     val syncHealth: StateFlow<SyncHealthState> = FirestoreSyncManager.syncHealth
@@ -590,13 +594,20 @@ class EmoKartViewModel(
     private fun startGlobalSyncBroadcastListener() {
         globalSyncBroadcastJob?.cancel()
         globalSyncBroadcastJob = viewModelScope.launch {
-            _isDemoAdminMode.collectLatest { demo ->
-                if (demo) return@collectLatest
-                repository.observeGlobalSyncEvents(sinceMillis = appSessionStartMillis).collect { event ->
-                    FirestoreSyncManager.recordBroadcastReceived(
-                        summary = "${event.entityType}:${event.eventType}",
-                        idempotencyKey = event.idempotencyKey.ifBlank { event.id }
-                    )
+            repository.observeGlobalSyncEvents(sinceMillis = appSessionStartMillis).collect { event ->
+                val eventKey = event.idempotencyKey.ifBlank { event.id }
+                FirestoreSyncManager.recordBroadcastReceived(
+                    summary = "${event.entityType}:${event.eventType}",
+                    idempotencyKey = eventKey
+                )
+                if (_isDemoAdminMode.value) {
+                    demoAdminStore.syncEvents.update { current ->
+                        if (current.any { it.idempotencyKey == eventKey || (event.id.isNotBlank() && it.id == event.id) }) {
+                            current
+                        } else {
+                            (listOf(event) + current).take(50)
+                        }
+                    }
                 }
             }
         }
@@ -1620,20 +1631,48 @@ class EmoKartViewModel(
         activateUserSession(account)
     }
 
-    fun loginAdmin(username: String, password: String) {
+    fun loginAdminWithGoogle(onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.verifyGoogleAdminSession()
+                .onSuccess { email ->
+                    sessionStore?.clear()
+                    _cachedActiveAccount.value = null
+                    repository.setActiveSessionUid(firebaseAuthUid)
+                    _sessionUid.value = firebaseAuthUid
+                    _isDemoAdminMode.value = false
+                    _isAdminSession.value = true
+                    _activeAccountId.value = null
+                    _showAuthPortal.value = false
+                    showMessage("Live Admin Console unlocked ($email)")
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _isDemoAdminMode.value = false
+                    showMessage(err.localizedMessage ?: "Admin Google verification failed", true)
+                }
+        }
+    }
+
+    fun loginAdmin(username: String, password: String, onSuccess: () -> Unit = {}) {
         if (PasswordHasher.verifyDemoAdminCredentials(username, password)) {
             sessionStore?.clear()
             _cachedActiveAccount.value = null
             _activeAccountId.value = null
             _showAuthPortal.value = false
             demoAdminStore.resetToSampleData()
+            val liveRelease = liveCloudReleaseConfig.value
+            if (liveRelease.updatedAt != null || liveRelease.catalogRevision > 1L || liveRelease.latestVersionCode > 1) {
+                demoAdminStore.appReleaseConfig.value = liveRelease
+            }
             _isDemoAdminMode.value = true
             _isAdminSession.value = true
-            showMessage("Demo Admin Dashboard unlocked (Sample Data)")
+            showMessage("Developer / Play Review Admin Console unlocked (Live Update check enabled)")
+            onSuccess()
             return
         }
         if (PasswordHasher.isDeveloperBypassUserId(username)) {
-            showMessage("Invalid Demo Admin password", true)
+            _isDemoAdminMode.value = false
+            showMessage("Invalid Developer / Play Review Admin password", true)
             return
         }
         viewModelScope.launch {
@@ -1641,18 +1680,21 @@ class EmoKartViewModel(
                 .onSuccess { valid ->
                     if (valid) {
                         sessionStore?.clear()
+                        _cachedActiveAccount.value = null
                         repository.setActiveSessionUid(firebaseAuthUid)
                         _sessionUid.value = firebaseAuthUid
                         _isDemoAdminMode.value = false
                         _isAdminSession.value = true
                         _activeAccountId.value = null
                         _showAuthPortal.value = false
-                        showMessage("Admin Console unlocked")
+                        showMessage("Live Admin Console unlocked")
+                        onSuccess()
                     } else {
                         showMessage("Invalid Admin username or password", true)
                     }
                 }
                 .onFailure { err ->
+                    _isDemoAdminMode.value = false
                     showMessage(err.localizedMessage ?: "Admin login failed", true)
                 }
         }
@@ -4742,7 +4784,7 @@ class EmoKartViewModel(
         )
         if (_isDemoAdminMode.value) {
             demoAdminStore.saveAppReleaseConfig(normalized)
-            showMessage("App release policy updated (Demo Mode)!")
+            showMessage("Release policy (v${normalized.minSupportedVersionCode}–v${normalized.latestVersionCode}, ${normalized.recommendedUpdateMode}) applied to live update checker!")
             return
         }
         viewModelScope.launch {
@@ -4761,6 +4803,16 @@ class EmoKartViewModel(
                     showMessage(err.localizedMessage ?: "Failed to save app release policy", true)
                 }
         }
+    }
+
+    fun syncLiveReleaseFromCloud() {
+        val liveRelease = liveCloudReleaseConfig.value
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.appReleaseConfig.value = liveRelease
+        }
+        showMessage(
+            "Checked live Cloud release (v${liveRelease.minSupportedVersionCode}–v${liveRelease.latestVersionCode}, ${liveRelease.recommendedUpdateMode}) & Google Play update status."
+        )
     }
 
     companion object {

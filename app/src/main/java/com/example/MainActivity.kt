@@ -355,10 +355,57 @@ private fun AppContent(
         val legalSettings by vm.legalSettings.collectAsStateWithLifecycle()
         val preferredLanguage by vm.preferredLanguage.collectAsStateWithLifecycle()
 
+        var adminPreviewMode by remember(isAdminSession) { mutableStateOf("NONE") }
+
         CompositionLocalProvider(LocalAppStrings provides AppStrings.forCode(preferredLanguage)) {
             Box(modifier = Modifier.fillMaxSize()) {
                 val directive = updateUiState.directive
                 when {
+                    isAdminSession && adminPreviewMode == "MAINTENANCE" -> {
+                        BackHandler { adminPreviewMode = "NONE" }
+                        MaintenanceBlockingScreen(
+                            title = appReleaseConfig.maintenanceTitle.ifBlank { "Scheduled Maintenance" },
+                            message = appReleaseConfig.maintenanceMessage.ifBlank {
+                                "EmoKart is undergoing scheduled maintenance. Please check back shortly."
+                            },
+                            onRetryCheck = {
+                                updateCoordinator.refreshFromPlayStore()
+                                vm.syncLiveReleaseFromCloud()
+                            },
+                            onAdminSignInClick = { adminPreviewMode = "NONE" }
+                        )
+                    }
+                    isAdminSession && adminPreviewMode == "MANDATORY" -> {
+                        BackHandler { adminPreviewMode = "NONE" }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            MandatoryUpdateBlockingScreen(
+                                directive = AppUpdateDirective.MandatoryImmediateUpdate(
+                                    title = appReleaseConfig.updateTitle.ifBlank { "Update Required" },
+                                    message = appReleaseConfig.updateMessage.ifBlank {
+                                        "Please update EmoKart from Google Play to continue."
+                                    },
+                                    minSupportedVersionCode = maxOf(appReleaseConfig.minSupportedVersionCode, updateUiState.currentVersionCode + 1),
+                                    latestVersionCode = maxOf(appReleaseConfig.latestVersionCode, updateUiState.currentVersionCode + 1),
+                                    releaseNotes = appReleaseConfig.releaseNotes,
+                                    canLaunchPlayImmediate = false,
+                                    playStorePackageName = appReleaseConfig.playStorePackageName
+                                ),
+                                currentVersionCode = updateUiState.currentVersionCode,
+                                onUpdateViaPlay = {
+                                    updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = true)
+                                }
+                            )
+                            TextButton(
+                                onClick = { adminPreviewMode = "NONE" },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .safeDrawingPadding()
+                                    .padding(12.dp)
+                            ) {
+                                Text("Exit Preview")
+                            }
+                        }
+                    }
                     directive is AppUpdateDirective.MaintenanceBlocking && !isAdminSession && !showAuthPortal -> {
                         MaintenanceBlockingScreen(
                             title = directive.title,
@@ -378,7 +425,24 @@ private fun AppContent(
                     }
                     else -> {
                         when {
-                            isAdminSession -> AdminPortalScreen(vm = vm)
+                            isAdminSession -> AdminPortalScreen(
+                                vm = vm,
+                                updateUiState = updateUiState,
+                                onCheckLivePlayUpdate = {
+                                    updateCoordinator.refreshFromPlayStore()
+                                    vm.syncLiveReleaseFromCloud()
+                                },
+                                onLaunchPlayUpdate = { forceImmediate ->
+                                    updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = forceImmediate)
+                                },
+                                onCompleteFlexibleUpdate = { updateCoordinator.completeFlexibleUpdate() },
+                                onOpenPlayStoreListing = { pkg ->
+                                    PlayAppUpdateCoordinator.openOfficialPlayStoreListing(context, pkg)
+                                },
+                                onPreviewUpdateOverlay = { mode ->
+                                    adminPreviewMode = mode
+                                }
+                            )
                             activeAccount?.role == "CUSTOMER" -> CustomerPortalScreen(vm = vm, account = activeAccount)
                             activeAccount?.role == "VENDOR" -> VendorPortalScreen(vm = vm, account = activeAccount!!)
                             activeAccount?.role == "PARTNER" -> PartnerPortalScreen(vm = vm, account = activeAccount!!)
@@ -398,13 +462,37 @@ private fun AppContent(
                             else -> CustomerPortalScreen(vm = vm, account = null)
                         }
 
+                        val effectiveBannerState = if (isAdminSession && adminPreviewMode == "FLEXIBLE") {
+                            updateUiState.copy(
+                                flexibleDismissedForSession = false,
+                                directive = AppUpdateDirective.FlexibleUpdateAvailable(
+                                    title = appReleaseConfig.updateTitle.ifBlank { "Update Available on Google Play" },
+                                    message = appReleaseConfig.updateMessage.ifBlank {
+                                        "A newer version of EmoKart is ready on Google Play."
+                                    },
+                                    latestVersionCode = maxOf(appReleaseConfig.latestVersionCode, updateUiState.currentVersionCode + 1),
+                                    releaseNotes = appReleaseConfig.releaseNotes,
+                                    canLaunchPlayFlexible = false,
+                                    playStorePackageName = appReleaseConfig.playStorePackageName
+                                )
+                            )
+                        } else {
+                            updateUiState
+                        }
+
                         FlexibleUpdateBanner(
-                            uiState = updateUiState,
+                            uiState = effectiveBannerState,
                             onStartFlexibleUpdate = {
                                 updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = false)
                             },
                             onCompleteFlexibleUpdate = { updateCoordinator.completeFlexibleUpdate() },
-                            onDismissForSession = { updateCoordinator.dismissFlexiblePromptForSession() },
+                            onDismissForSession = {
+                                if (adminPreviewMode == "FLEXIBLE") {
+                                    adminPreviewMode = "NONE"
+                                } else {
+                                    updateCoordinator.dismissFlexiblePromptForSession()
+                                }
+                            },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .safeDrawingPadding()

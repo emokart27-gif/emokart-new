@@ -370,9 +370,16 @@ fun FlexibleUpdateBanner(
 @Composable
 fun AdminAppReleaseAndSyncTab(
     releaseConfig: AppReleaseConfig,
+    liveCloudReleaseConfig: AppReleaseConfig = releaseConfig,
+    updateUiState: PlayUpdateUiState = PlayUpdateUiState(currentVersionCode = BuildConfig.VERSION_CODE),
     syncHealth: SyncHealthState,
     recentSyncEvents: List<SyncBroadcastEvent>,
-    onSaveReleaseConfig: (AppReleaseConfig) -> Unit
+    onSaveReleaseConfig: (AppReleaseConfig) -> Unit,
+    onCheckLivePlayUpdate: () -> Unit = {},
+    onLaunchPlayUpdate: (Boolean) -> Unit = {},
+    onCompleteFlexibleUpdate: () -> Unit = {},
+    onOpenPlayStoreListing: (String) -> Unit = {},
+    onPreviewUpdateOverlay: (String) -> Unit = {}
 ) {
     var minVersionInput by remember(releaseConfig) { mutableStateOf(releaseConfig.minSupportedVersionCode.toString()) }
     var latestVersionInput by remember(releaseConfig) { mutableStateOf(releaseConfig.latestVersionCode.toString()) }
@@ -393,11 +400,183 @@ fun AdminAppReleaseAndSyncTab(
         validationError = null
     }
 
+    val directiveLabel = when (updateUiState.directive) {
+        is AppUpdateDirective.UpToDate -> "Up to Date"
+        is AppUpdateDirective.MaintenanceBlocking -> "Maintenance Mode Active"
+        is AppUpdateDirective.ResumeImmediateUpdateInProgress -> "Immediate Update Resuming"
+        is AppUpdateDirective.FlexibleUpdateReadyToInstall -> "Flexible Update Downloaded (Ready to Install)"
+        is AppUpdateDirective.MandatoryImmediateUpdate -> "Mandatory Update Required"
+        is AppUpdateDirective.FlexibleUpdateAvailable -> "Flexible Update Available"
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Live Play Store & Cloud Update Check (Unrestricted for Admin & Play Console Review Team)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "Live Google Play Update Check",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                "Live Google Play & Cloud Update Check",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Available with full access for Admins & Play Console Review Team.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SyncMetricPill(
+                            label = "Installed",
+                            value = "v${updateUiState.currentVersionCode}",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SyncMetricPill(
+                            label = "Live Cloud",
+                            value = "v${liveCloudReleaseConfig.latestVersionCode} (${liveCloudReleaseConfig.recommendedUpdateMode})",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SyncMetricPill(
+                            label = "Play Store",
+                            value = if (updateUiState.playAvailableVersionCode > 0) "v${updateUiState.playAvailableVersionCode}" else "Checked",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Live Status: $directiveLabel • Cloud Min: v${liveCloudReleaseConfig.minSupportedVersionCode} • Maintenance: ${if (liveCloudReleaseConfig.maintenanceMode) "ON" else "OFF"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onCheckLivePlayUpdate,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_check_live_update_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Check Live Update")
+                        }
+                        if (updateUiState.directive is AppUpdateDirective.FlexibleUpdateReadyToInstall) {
+                            Button(
+                                onClick = onCompleteFlexibleUpdate,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("admin_complete_flexible_update_button")
+                            ) {
+                                Text("Restart & Install")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    val forceImmediate = updateMode == "IMMEDIATE" ||
+                                        updateUiState.directive is AppUpdateDirective.MandatoryImmediateUpdate
+                                    onLaunchPlayUpdate(forceImmediate)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("admin_launch_play_update_button")
+                            ) {
+                                Text("Run Play Update")
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            onOpenPlayStoreListing(
+                                packageName.trim().ifBlank { BuildConfig.APPLICATION_ID }
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_open_play_store_button")
+                    ) {
+                        Text("Open Official Google Play Listing")
+                    }
+
+                    HorizontalDivider()
+                    Text(
+                        "Test & Preview Update Screens (1-Tap Review)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onPreviewUpdateOverlay("FLEXIBLE") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_preview_flexible_button")
+                        ) {
+                            Text("Flexible", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onPreviewUpdateOverlay("MANDATORY") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_preview_mandatory_button")
+                        ) {
+                            Text("Immediate", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onPreviewUpdateOverlay("MAINTENANCE") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_preview_maintenance_button")
+                        ) {
+                            Text("Maintenance", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Live Two-Way Sync Health Card
         item {
             Card(

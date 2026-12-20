@@ -85,11 +85,20 @@ import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.ThemeToggleIconButton
 import com.example.ui.components.VendorDietaryBadge
 import com.example.ui.theme.ZomatoEmerald
+import com.example.update.PlayUpdateUiState
 import com.example.util.FormatUtils
 import com.example.viewmodel.EmoKartViewModel
 
 @Composable
-fun AdminPortalScreen(vm: EmoKartViewModel) {
+fun AdminPortalScreen(
+    vm: EmoKartViewModel,
+    updateUiState: PlayUpdateUiState = PlayUpdateUiState(),
+    onCheckLivePlayUpdate: () -> Unit = {},
+    onLaunchPlayUpdate: (Boolean) -> Unit = {},
+    onCompleteFlexibleUpdate: () -> Unit = {},
+    onOpenPlayStoreListing: (String) -> Unit = {},
+    onPreviewUpdateOverlay: (String) -> Unit = {}
+) {
     val accounts by vm.adminAllAccounts.collectAsStateWithLifecycle()
     val vendors by vm.adminAllVendors.collectAsStateWithLifecycle()
     val products by vm.adminAllProducts.collectAsStateWithLifecycle()
@@ -121,9 +130,10 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
     val notifications by vm.myNotifications.collectAsStateWithLifecycle()
     val activeChatMessages by vm.activeChatMessages.collectAsStateWithLifecycle()
     val activeSessionUid by vm.activeSessionUid.collectAsStateWithLifecycle()
-    val isDemoAdminMode by vm.isDemoAdminMode.collectAsStateWithLifecycle()
+    val isPlayReviewAdmin by vm.isDemoAdminMode.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val appReleaseConfig by vm.appReleaseConfig.collectAsStateWithLifecycle()
+    val liveCloudReleaseConfig by vm.liveCloudReleaseConfig.collectAsStateWithLifecycle()
     val syncHealth by vm.syncHealth.collectAsStateWithLifecycle()
     val adminSyncEvents by vm.adminSyncEvents.collectAsStateWithLifecycle()
 
@@ -177,20 +187,24 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                             ) {
                                 Text("EmoKart Admin Console", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                             }
-                            if (isDemoAdminMode) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp).testTag("demo_admin_mode_badge")
-                                ) {
-                                    Text(
-                                        "DEMO MODE • SAMPLE DATA",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
+                            Surface(
+                                color = if (isPlayReviewAdmin) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    ZomatoEmerald.copy(alpha = 0.14f)
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .testTag(if (isPlayReviewAdmin) "play_review_admin_mode_badge" else "live_admin_mode_badge")
+                            ) {
+                                Text(
+                                    if (isPlayReviewAdmin) "PLAY REVIEW • ISOLATED" else "LIVE CLOUD SYNC",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPlayReviewAdmin) MaterialTheme.colorScheme.onSecondaryContainer else ZomatoEmerald,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
                             }
                             Text(
                                 "${accounts.size} Users • ${vendors.size} Stores • ${orders.size} Orders",
@@ -327,9 +341,16 @@ fun AdminPortalScreen(vm: EmoKartViewModel) {
                 19 -> AdminLegalPoliciesTab(vm = vm, legal = legalSettings)
                 20 -> AdminAppReleaseAndSyncTab(
                     releaseConfig = appReleaseConfig,
+                    liveCloudReleaseConfig = liveCloudReleaseConfig,
+                    updateUiState = updateUiState,
                     syncHealth = syncHealth,
                     recentSyncEvents = adminSyncEvents,
-                    onSaveReleaseConfig = { vm.saveAppReleaseConfig(it) }
+                    onSaveReleaseConfig = { vm.saveAppReleaseConfig(it) },
+                    onCheckLivePlayUpdate = onCheckLivePlayUpdate,
+                    onLaunchPlayUpdate = onLaunchPlayUpdate,
+                    onCompleteFlexibleUpdate = onCompleteFlexibleUpdate,
+                    onOpenPlayStoreListing = onOpenPlayStoreListing,
+                    onPreviewUpdateOverlay = onPreviewUpdateOverlay
                 )
             }
         }
