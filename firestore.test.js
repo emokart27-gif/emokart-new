@@ -2971,6 +2971,146 @@ test("Two-way sync_events RBAC and Play-compliant app_settings/app_release valid
   );
 });
 
+test("Google Play Console Review Admin dynamic authorization, live cloud sync, secret isolation, and instant revocation", async () => {
+  const REVIEWER_UID = "play_reviewer_uid_001";
+  const REVIEWER_EMAIL = "play.reviewer@google-test.example.com";
+  const now = pastDate();
+
+  const primaryAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "emokart27@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const reviewerDb = testEnv.authenticatedContext(REVIEWER_UID, {
+    email: REVIEWER_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID, {
+    email: "cust@example.com",
+    email_verified: true,
+  }).firestore();
+
+  // Before authorization, reviewer cannot perform Admin writes or reads
+  await assertFails(
+    reviewerDb.collection("admin_audit_logs").limit(1).get()
+  );
+
+  // Customer cannot self-authorize into /authorized_review_admins
+  await assertFails(
+    custDb.collection("authorized_review_admins").doc("cust@example.com").set({
+      email: "cust@example.com",
+      label: "Unauthorized",
+      addedByEmail: "cust@example.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Primary Admin authorizes the Google Play Console reviewer account
+  await assertSucceeds(
+    primaryAdminDb.collection("authorized_review_admins").doc(REVIEWER_EMAIL).set({
+      email: REVIEWER_EMAIL,
+      label: "Google Play Console Review Team",
+      addedByEmail: "emokart27@gmail.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Authorized Play Reviewer can read own marker and verify live Admin RBAC
+  await assertSucceeds(
+    reviewerDb.collection("authorized_review_admins").doc(REVIEWER_EMAIL).get()
+  );
+  await assertSucceeds(
+    reviewerDb.collection("admin_audit_logs").limit(1).get()
+  );
+
+  // Authorized Play Reviewer has full LIVE Cloud Firestore Admin Sync on app_release & sync_events
+  await assertSucceeds(
+    reviewerDb.collection("app_settings").doc("app_release").set({
+      minSupportedVersionCode: 1,
+      latestVersionCode: 5,
+      recommendedUpdateMode: "FLEXIBLE",
+      maintenanceMode: false,
+      maintenanceTitle: "Scheduled Maintenance",
+      maintenanceMessage: "Brief maintenance in progress.",
+      updateTitle: "Play Review Update",
+      updateMessage: "Verified Play Console update sync.",
+      releaseNotes: "Play review live cloud sync verification.",
+      playStorePackageName: "com.aistudio.emokart.xkqtzm",
+      playRecoveryPromptEnabled: true,
+      catalogRevision: 9,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    reviewerDb.collection("sync_events").doc("idem_play_review_sync_001").set({
+      idempotencyKey: "idem_play_review_sync_001",
+      scope: "GLOBAL",
+      eventType: "RELEASE_UPDATED",
+      entityType: "APP_RELEASE",
+      entityId: "app_release",
+      actorRole: "ADMIN",
+      actorAuthUid: REVIEWER_UID,
+      summary: "Play Console reviewer verified live cloud sync",
+      createdAt: now,
+    })
+  );
+
+  // LEAST-PRIVILEGE & PLAY POLICY ISOLATION:
+  // Reviewer CANNOT read/write private payment gateway secrets, Primary Admin credentials,
+  // permanent /admins/{uid} markers, or /authorized_review_admins list/writes
+  await assertFails(
+    reviewerDb.collection("admin_gateway_secrets").doc("payment_gateways").get()
+  );
+  await assertFails(
+    reviewerDb.collection("app_settings").doc("admin_credentials").get()
+  );
+  await assertFails(
+    reviewerDb.collection("app_settings").get()
+  );
+  await assertFails(
+    reviewerDb.collection("admins").doc(REVIEWER_UID).set({
+      userId: REVIEWER_UID,
+      email: REVIEWER_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    reviewerDb.collection("authorized_review_admins").get()
+  );
+  await assertFails(
+    reviewerDb.collection("authorized_review_admins").doc("other@example.com").set({
+      email: "other@example.com",
+      label: "Escalated",
+      addedByEmail: REVIEWER_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // INSTANT REVOCATION: Once Primary Admin deletes the doc, reviewer immediately loses Admin access
+  await assertSucceeds(
+    primaryAdminDb.collection("authorized_review_admins").doc(REVIEWER_EMAIL).delete()
+  );
+  await assertFails(
+    reviewerDb.collection("admin_audit_logs").limit(1).get()
+  );
+  await assertFails(
+    reviewerDb.collection("sync_events").doc("idem_play_review_after_revoke").set({
+      idempotencyKey: "idem_play_review_after_revoke",
+      scope: "GLOBAL",
+      eventType: "RELEASE_UPDATED",
+      entityType: "APP_RELEASE",
+      entityId: "app_release",
+      actorRole: "ADMIN",
+      actorAuthUid: REVIEWER_UID,
+      summary: "Should fail after revocation",
+      createdAt: now,
+    })
+  );
+});
+
 
 
 

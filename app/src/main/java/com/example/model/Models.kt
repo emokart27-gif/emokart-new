@@ -1862,4 +1862,23 @@ data class SyncHealthState(
     val recentLogs: List<SyncLogEntry> = emptyList()
 )
 
+/**
+ * Authorized Google Play Console Reviewer account record stored at
+ * `authorized_review_admins/{lowercaseEmail}`.
+ *
+ * Managed strictly by Primary Admins so Google Play reviewers can sign in with a dedicated
+ * Google test account and test live two-way Cloud Firestore Admin sync with zero code changes.
+ */
+@Keep
+@IgnoreExtraProperties
+data class AuthorizedReviewAdmin(
+    @DocumentId val id: String = "",
+    val email: String = "",
+    val label: String = "Google Play Console Reviewer",
+    val addedByEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+
 

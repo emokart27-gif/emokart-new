@@ -48,13 +48,42 @@ service cloud.firestore {
       return vendorId == 'ven_dev_test_8093432712';
     }
 
+    function isPrimaryAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email in ['emokart27@gmail.com', 'debibratam@gmail.com'] &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAuthorizedReviewAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/authorized_review_admins/$(request.auth.token.email.lower()));
+    }
+
     function isAdmin() {
-      return isSignedIn() && (
-        ('email' in request.auth.token &&
-         request.auth.token.email in ['emokart27@gmail.com', 'debibratam@gmail.com'] &&
-         request.auth.token.email_verified == true) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isPrimaryAdmin() ||
+        isAuthorizedReviewAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidEmailDocId(emailKey) {
+      return emailKey is string &&
+        emailKey.size() >= 5 &&
+        emailKey.size() <= 160 &&
+        emailKey.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidAuthorizedReviewAdmin(data) {
+      return data.keys().hasAll(['email', 'label', 'addedByEmail', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['email', 'label', 'addedByEmail', 'createdAt', 'updatedAt']) &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+             data.label is string && data.label.size() >= 2 && data.label.size() <= 120 &&
+             data.addedByEmail is string && data.addedByEmail.size() >= 3 && data.addedByEmail.size() <= 160 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isValidTimestamp(ts) {
@@ -1076,23 +1105,45 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming());
-      allow update: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming()) && incoming().createdAt == existing().createdAt;
-      allow delete: if isAdmin() && isValidId(uid);
+      allow create: if isPrimaryAdmin() && isValidId(uid) && isValidAdminMarker(incoming());
+      allow update: if isPrimaryAdmin() && isValidId(uid) && isValidAdminMarker(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isPrimaryAdmin() && isValidId(uid);
     }
 
     match /app_settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release'] || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
-      allow update: if isAdmin() && isValidId(settingId) && isValidAppSetting(settingId, incoming());
-      allow delete: if isAdmin() && isValidId(settingId);
+      allow get: if isValidId(settingId) && (
+        settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release'] ||
+        (settingId == 'admin_credentials' && isPrimaryAdmin())
+      );
+      allow list: if isPrimaryAdmin();
+      allow create: if isValidId(settingId) && isValidAppSetting(settingId, incoming()) && (
+        settingId == 'admin_credentials' ? isPrimaryAdmin() : isAdmin()
+      );
+      allow update: if isValidId(settingId) && isValidAppSetting(settingId, incoming()) && (
+        settingId == 'admin_credentials' ? isPrimaryAdmin() : isAdmin()
+      );
+      allow delete: if isValidId(settingId) && (
+        settingId == 'admin_credentials' ? isPrimaryAdmin() : isAdmin()
+      );
+    }
+
+    match /authorized_review_admins/{emailKey} {
+      allow get: if isValidEmailDocId(emailKey) && (
+        isPrimaryAdmin() ||
+        (isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
+      );
+      allow list: if isPrimaryAdmin();
+      allow create, update: if isPrimaryAdmin() &&
+        isValidEmailDocId(emailKey) &&
+        isValidAuthorizedReviewAdmin(incoming()) &&
+        incoming().email.lower() == emailKey;
+      allow delete: if isPrimaryAdmin() && isValidEmailDocId(emailKey);
     }
 
     match /admin_gateway_secrets/{docId} {
-      allow get, list: if isAdmin();
-      allow create, update: if isAdmin() && docId == 'payment_gateways' && isValidGatewaySecretVault(incoming());
-      allow delete: if isAdmin() && docId == 'payment_gateways';
+      allow get, list: if isPrimaryAdmin();
+      allow create, update: if isPrimaryAdmin() && docId == 'payment_gateways' && isValidGatewaySecretVault(incoming());
+      allow delete: if isPrimaryAdmin() && docId == 'payment_gateways';
     }
 
     match /accounts/{accountId} {

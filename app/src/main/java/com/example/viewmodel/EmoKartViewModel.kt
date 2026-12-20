@@ -13,6 +13,7 @@ import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
+import com.example.model.AuthorizedReviewAdmin
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -92,6 +93,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -264,6 +266,12 @@ class EmoKartViewModel(
                     else -> repository.observeAdminSyncEvents()
                 }
             }.safeStateIn(emptyList(), "admin_sync_events")
+
+    val authorizedReviewAdmins: StateFlow<List<AuthorizedReviewAdmin>> =
+        combine(_isAdminSession, _isDemoAdminMode) { isAdmin, demo -> isAdmin && !demo }
+            .flatMapLatest { liveAdmin ->
+                if (liveAdmin) repository.observeAuthorizedReviewAdmins() else flowOf(emptyList())
+            }.safeStateIn(emptyList(), "authorized_review_admins")
 
     private var globalSyncBroadcastJob: kotlinx.coroutines.Job? = null
 
@@ -1666,7 +1674,8 @@ class EmoKartViewModel(
             }
             _isDemoAdminMode.value = true
             _isAdminSession.value = true
-            showMessage("Developer / Play Review Admin Console unlocked (Live Update check enabled)")
+            syncLiveCloudDataIntoPlayReview(silent = true)
+            showMessage("Play Review Admin unlocked (Live Cloud Read Sync active; sign in with an authorized Google account for live cloud writes)")
             onSuccess()
             return
         }
@@ -4809,10 +4818,87 @@ class EmoKartViewModel(
         val liveRelease = liveCloudReleaseConfig.value
         if (_isDemoAdminMode.value) {
             demoAdminStore.appReleaseConfig.value = liveRelease
+            syncLiveCloudDataIntoPlayReview(silent = true)
         }
         showMessage(
             "Checked live Cloud release (v${liveRelease.minSupportedVersionCode}–v${liveRelease.latestVersionCode}, ${liveRelease.recommendedUpdateMode}) & Google Play update status."
         )
+    }
+
+    fun syncLiveCloudDataIntoPlayReview(silent: Boolean = false) {
+        if (!_isDemoAdminMode.value) return
+        viewModelScope.launch {
+            var syncedCount = 0
+            runCatching { repository.observeAppReleaseConfig().first() }.onSuccess { cfg ->
+                demoAdminStore.appReleaseConfig.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observeDeliverySettings().first() }.onSuccess { cfg ->
+                demoAdminStore.deliverySettings.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observeLegalSettings().first() }.onSuccess { cfg ->
+                demoAdminStore.legalSettings.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observeCancellationFeePolicy().first() }.onSuccess { cfg ->
+                demoAdminStore.cancellationFeePolicy.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observeReferEarnSettings().first() }.onSuccess { cfg ->
+                demoAdminStore.referEarnSettings.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observeCustomerFilterConfig().first() }.onSuccess { cfg ->
+                demoAdminStore.customerFilterConfig.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observePaymentGatewayPublicConfig().first() }.onSuccess { cfg ->
+                demoAdminStore.paymentGatewayPublicConfig.value = cfg
+                syncedCount++
+            }
+            runCatching { repository.observeGlobalSyncEventHistory().first() }.onSuccess { events ->
+                if (events.isNotEmpty()) {
+                    demoAdminStore.syncEvents.value = events
+                    syncedCount++
+                }
+            }
+            if (!silent) {
+                showMessage("Synced $syncedCount live Cloud Firestore streams into Play Review Admin.")
+            }
+        }
+    }
+
+    fun addAuthorizedReviewAdmin(email: String, label: String) {
+        if (!_isAdminSession.value || _isDemoAdminMode.value) {
+            showMessage("Sign in with a Primary Admin Google account to manage Play Review live cloud access.", true)
+            return
+        }
+        viewModelScope.launch {
+            repository.addAuthorizedReviewAdmin(email, label)
+                .onSuccess { normalized ->
+                    showMessage("Authorized $normalized for full Live Cloud Admin Sync!")
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to authorize Play reviewer email.", true)
+                }
+        }
+    }
+
+    fun removeAuthorizedReviewAdmin(emailKey: String) {
+        if (!_isAdminSession.value || _isDemoAdminMode.value) {
+            showMessage("Sign in with a Primary Admin Google account to revoke Play Review live cloud access.", true)
+            return
+        }
+        viewModelScope.launch {
+            repository.removeAuthorizedReviewAdmin(emailKey)
+                .onSuccess {
+                    showMessage("Revoked Live Cloud Admin Sync for $emailKey immediately.")
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to revoke Play reviewer access.", true)
+                }
+        }
     }
 
     companion object {

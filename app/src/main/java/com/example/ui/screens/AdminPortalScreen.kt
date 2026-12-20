@@ -136,6 +136,7 @@ fun AdminPortalScreen(
     val liveCloudReleaseConfig by vm.liveCloudReleaseConfig.collectAsStateWithLifecycle()
     val syncHealth by vm.syncHealth.collectAsStateWithLifecycle()
     val adminSyncEvents by vm.adminSyncEvents.collectAsStateWithLifecycle()
+    val authorizedReviewAdmins by vm.authorizedReviewAdmins.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var chatOrder by remember { mutableStateOf<Order?>(null) }
@@ -199,7 +200,7 @@ fun AdminPortalScreen(
                                     .testTag(if (isPlayReviewAdmin) "play_review_admin_mode_badge" else "live_admin_mode_badge")
                             ) {
                                 Text(
-                                    if (isPlayReviewAdmin) "PLAY REVIEW • ISOLATED" else "LIVE CLOUD SYNC",
+                                    if (isPlayReviewAdmin) "PLAY REVIEW • LIVE READ SYNC" else "LIVE CLOUD SYNC",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isPlayReviewAdmin) MaterialTheme.colorScheme.onSecondaryContainer else ZomatoEmerald,
@@ -345,6 +346,12 @@ fun AdminPortalScreen(
                     updateUiState = updateUiState,
                     syncHealth = syncHealth,
                     recentSyncEvents = adminSyncEvents,
+                    isPlayReviewSession = isPlayReviewAdmin,
+                    authorizedReviewAdmins = authorizedReviewAdmins,
+                    onAddAuthorizedReviewAdmin = { email, label -> vm.addAuthorizedReviewAdmin(email, label) },
+                    onRemoveAuthorizedReviewAdmin = { emailKey -> vm.removeAuthorizedReviewAdmin(emailKey) },
+                    onUpgradeToLiveGoogleAdmin = { vm.loginAdminWithGoogle() },
+                    onSyncLiveCloudIntoReview = { vm.syncLiveCloudDataIntoPlayReview(silent = false) },
                     onSaveReleaseConfig = { vm.saveAppReleaseConfig(it) },
                     onCheckLivePlayUpdate = onCheckLivePlayUpdate,
                     onLaunchPlayUpdate = onLaunchPlayUpdate,

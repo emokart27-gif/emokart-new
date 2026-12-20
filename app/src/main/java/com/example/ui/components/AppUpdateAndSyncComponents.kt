@@ -26,8 +26,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,7 +59,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.auth.GoogleSignInButton
 import com.example.model.AppReleaseConfig
+import com.example.model.AuthorizedReviewAdmin
 import com.example.model.SyncBroadcastEvent
 import com.example.model.SyncHealthState
 import com.example.update.AppUpdateDirective
@@ -374,6 +378,12 @@ fun AdminAppReleaseAndSyncTab(
     updateUiState: PlayUpdateUiState = PlayUpdateUiState(currentVersionCode = BuildConfig.VERSION_CODE),
     syncHealth: SyncHealthState,
     recentSyncEvents: List<SyncBroadcastEvent>,
+    isPlayReviewSession: Boolean = false,
+    authorizedReviewAdmins: List<AuthorizedReviewAdmin> = emptyList(),
+    onAddAuthorizedReviewAdmin: (email: String, label: String) -> Unit = { _, _ -> },
+    onRemoveAuthorizedReviewAdmin: (emailKey: String) -> Unit = {},
+    onUpgradeToLiveGoogleAdmin: () -> Unit = {},
+    onSyncLiveCloudIntoReview: () -> Unit = {},
     onSaveReleaseConfig: (AppReleaseConfig) -> Unit,
     onCheckLivePlayUpdate: () -> Unit = {},
     onLaunchPlayUpdate: (Boolean) -> Unit = {},
@@ -395,6 +405,10 @@ fun AdminAppReleaseAndSyncTab(
         mutableStateOf(releaseConfig.playStorePackageName.ifBlank { BuildConfig.APPLICATION_ID })
     }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var reviewerEmailInput by remember { mutableStateOf("") }
+    var reviewerLabelInput by remember { mutableStateOf("Google Play Console Reviewer") }
+    var reviewerFormError by remember { mutableStateOf<String?>(null) }
+    var upgradeGoogleError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(releaseConfig.updatedAt) {
         validationError = null
@@ -571,6 +585,196 @@ fun AdminAppReleaseAndSyncTab(
                                 .testTag("admin_preview_maintenance_button")
                         ) {
                             Text("Maintenance", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 0b. Google Play Console Review Team — Live Cloud Sync Access (Play Policy Compliant)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = "Google Play Console Review Live Cloud Sync",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                "Google Play Review Team • Live Cloud Sync",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                if (isPlayReviewSession) {
+                                    "Live Cloud Read Sync active • Upgrade via Google Sign-In for live cloud writes."
+                                } else {
+                                    "Authorize a Play Console review Google email for full live two-way Firestore sync."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isPlayReviewSession) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Play Policy Zero-Trust Sync: Live Cloud Read Sync (release policy, fees, legal, filters, global sync events) is active now. Sign in below with a Google account authorized by a Primary Admin to enable full two-way Live Cloud Write Sync without exposing payment gateway secrets.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSyncLiveCloudIntoReview,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("play_review_sync_live_cloud_button")
+                        ) {
+                            Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sync Live Cloud Settings Now")
+                        }
+                        GoogleSignInButton(
+                            onAuthSuccess = {
+                                upgradeGoogleError = null
+                                onUpgradeToLiveGoogleAdmin()
+                            },
+                            onAuthError = { err ->
+                                upgradeGoogleError = err
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("play_review_upgrade_google_sync_button")
+                        )
+                        upgradeGoogleError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Add the Google test account entered in Google Play Console (App content → App access). Authorized reviewers get live two-way Cloud Firestore sync across orders, catalog, fees, release policy & updates, while private payment gateway secrets and Primary Admin credentials remain strictly protected.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = reviewerEmailInput,
+                            onValueChange = {
+                                reviewerEmailInput = it.trim().take(160)
+                                reviewerFormError = null
+                            },
+                            label = { Text("Play Reviewer Google Email") },
+                            placeholder = { Text("reviewer@example.com") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_play_reviewer_email_input")
+                        )
+                        OutlinedTextField(
+                            value = reviewerLabelInput,
+                            onValueChange = { reviewerLabelInput = it.take(120) },
+                            label = { Text("Reviewer Label") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_play_reviewer_label_input")
+                        )
+                        reviewerFormError?.let { err ->
+                            Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        Button(
+                            onClick = {
+                                val normalized = reviewerEmailInput.trim().lowercase()
+                                val emailRegex = Regex("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$")
+                                if (!emailRegex.matches(normalized)) {
+                                    reviewerFormError = "Enter a valid Google account email address."
+                                } else {
+                                    reviewerFormError = null
+                                    onAddAuthorizedReviewAdmin(
+                                        normalized,
+                                        reviewerLabelInput.trim().ifBlank { "Google Play Console Reviewer" }
+                                    )
+                                    reviewerEmailInput = ""
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("admin_add_play_reviewer_button")
+                        ) {
+                            Text("Authorize Play Reviewer for Live Sync")
+                        }
+
+                        HorizontalDivider()
+                        Text(
+                            "Authorized Play Review Accounts (${authorizedReviewAdmins.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (authorizedReviewAdmins.isEmpty()) {
+                            Text(
+                                "No temporary Play Console reviewer Google emails added yet. Add one above before submitting to Play Console App Access.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                authorizedReviewAdmins.forEach { reviewer ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = reviewer.email,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "${reviewer.label} • Added by ${reviewer.addedByEmail.ifBlank { "Primary Admin" }}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onRemoveAuthorizedReviewAdmin(reviewer.id.ifBlank { reviewer.email }) },
+                                                modifier = Modifier.testTag("admin_revoke_play_reviewer_${reviewer.email}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Revoke Play reviewer ${reviewer.email}",
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

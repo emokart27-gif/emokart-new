@@ -7,6 +7,7 @@ import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
+import com.example.model.AuthorizedReviewAdmin
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -4354,31 +4355,34 @@ class EmoKartRepository(
     suspend fun verifyGoogleAdminSession(): Result<String> = try {
         val uid = requireAdminGoogleUid()
         val email = auth.currentUser?.email ?: "admin@emokart.in"
-        // Verify live Firestore Admin RBAC against app_settings/admin_credentials (strictly gated by isAdmin())
-        db.collection("app_settings").document("admin_credentials").get().await()
-        // Ensure /admins/{uid} marker exists for fast rule resolution across all collections
-        runCatching {
-            val markerRef = db.collection("admins").document(uid)
-            if (!markerRef.get().await().exists()) {
-                markerRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "email" to email,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+        val normalizedEmail = email.trim().lowercase()
+        // Verify live Firestore Admin RBAC (passes for Primary Admins, Authorized Play Review Admins, and /admins/{uid})
+        db.collection("admin_audit_logs").limit(1).get().await()
+        // Only Primary Admins persist /admins/{uid} markers so revoking a Play reviewer in /authorized_review_admins takes effect immediately
+        if (normalizedEmail == "emokart27@gmail.com" || normalizedEmail == "debibratam@gmail.com") {
+            runCatching {
+                val markerRef = db.collection("admins").document(uid)
+                if (!markerRef.get().await().exists()) {
+                    markerRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "email" to email,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
         }
         Result.success(email)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.GET, "app_settings/admin_credentials")
+        handleFirestoreError(e, OperationType.LIST, "admin_audit_logs")
         val email = auth.currentUser?.email ?: "not signed in"
         Result.failure(
             IllegalStateException(
-                "Google account ($email) is not authorized for live Admin Firestore access. Please sign in with an authorized Admin Google email."
+                "Google account ($email) is not authorized for live Admin Firestore access. Ask a Primary Admin to add this email under Play Review Live Cloud Sync Access."
             )
         )
     }
@@ -6245,6 +6249,26 @@ class EmoKartRepository(
     }
 
     /**
+     * Publicly readable stream of recent GLOBAL sync broadcasts for Play Review Live Read Sync.
+     */
+    fun observeGlobalSyncEventHistory(): Flow<List<SyncBroadcastEvent>> = callbackFlow {
+        val registration = db.collection("sync_events")
+            .whereEqualTo("scope", "GLOBAL")
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snap?.toObjects(SyncBroadcastEvent::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                    ?.take(30)
+                    ?: emptyList()
+                trySend(list)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /**
      * Real-time Admin stream of recent two-way sync events (Admin -> Users and Users -> Admin).
      */
     fun observeAdminSyncEvents(): Flow<List<SyncBroadcastEvent>> = callbackFlow {
@@ -6312,5 +6336,78 @@ class EmoKartRepository(
                 idempotencyKey = idempotencyKey
             )
         }
+    }
+
+    // --- GOOGLE PLAY CONSOLE REVIEWER LIVE CLOUD ADMIN ACCESS ---
+
+    fun observeAuthorizedReviewAdmins(): Flow<List<AuthorizedReviewAdmin>> = callbackFlow {
+        FirestoreSyncManager.onListenerAttached("authorized_review_admins")
+        val registration = db.collection("authorized_review_admins")
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    // Non-primary admins cannot list this collection; emit empty cleanly
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snap?.toObjects(AuthorizedReviewAdmin::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                    ?: emptyList()
+                trySend(list)
+            }
+        awaitClose {
+            registration.remove()
+            FirestoreSyncManager.onListenerDetached("authorized_review_admins")
+        }
+    }
+
+    suspend fun addAuthorizedReviewAdmin(email: String, label: String): Result<Unit> = try {
+        requireAdminGoogleUid()
+        val cleanEmail = email.trim().lowercase()
+        if (!Regex("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$").matches(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Enter a valid Google reviewer email address."))
+        }
+        val cleanLabel = label.trim().ifBlank { "Google Play Console Reviewer" }.take(120)
+        val addedBy = auth.currentUser?.email?.trim()?.lowercase()?.ifBlank { "admin@emokart.in" } ?: "admin@emokart.in"
+        val idemKey = FirestoreSyncManager.generateIdempotencyKey("ADMIN", "REVIEW_ADMIN", cleanEmail, "ADD")
+        FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "ADD_PLAY_REVIEW_ADMIN",
+            direction = "ADMIN_TO_USERS",
+            idempotencyKey = idemKey
+        ) {
+            db.collection("authorized_review_admins").document(cleanEmail).set(
+                mapOf(
+                    "email" to cleanEmail,
+                    "label" to cleanLabel,
+                    "addedByEmail" to addedBy,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "authorized_review_admins")
+        Result.failure(IllegalStateException("Only Primary Admins can authorize Play Review Google accounts."))
+    }
+
+    suspend fun removeAuthorizedReviewAdmin(emailKey: String): Result<Unit> = try {
+        requireAdminGoogleUid()
+        val cleanEmail = emailKey.trim().lowercase()
+        val idemKey = FirestoreSyncManager.generateIdempotencyKey("ADMIN", "REVIEW_ADMIN", cleanEmail, "REMOVE")
+        FirestoreSyncManager.executeWithRetryBackoff(
+            operationTag = "REMOVE_PLAY_REVIEW_ADMIN",
+            direction = "ADMIN_TO_USERS",
+            idempotencyKey = idemKey
+        ) {
+            db.collection("authorized_review_admins").document(cleanEmail).delete().await()
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "authorized_review_admins/$emailKey")
+        Result.failure(IllegalStateException("Failed to revoke Play Review Admin access."))
     }
 }

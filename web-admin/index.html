@@ -909,6 +909,23 @@
             </label>
             <button type="submit" class="btn btn-primary">Publish Release Policy to All Devices</button>
           </form>
+
+          <form id="playReviewAdminForm" class="card form-stack section-spacer">
+            <h3 class="card-title">Google Play Console Review Team • Live Cloud Admin Access</h3>
+            <p class="muted">Authorize a dedicated Google test email (provided in Play Console → App access) for live two-way Cloud Firestore Admin sync across Android &amp; Web Admin. Payment gateway secrets and Primary Admin credentials stay strictly restricted to Primary Admins.</p>
+            <div class="grid-2">
+              <label class="field">
+                <span>Play Reviewer Google Email</span>
+                <input id="playReviewerEmail" type="email" class="input" placeholder="play.reviewer@example.com" required />
+              </label>
+              <label class="field">
+                <span>Reviewer Label</span>
+                <input id="playReviewerLabel" type="text" class="input" value="Google Play Console Reviewer" maxlength="120" required />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary">Authorize Play Reviewer for Live Sync</button>
+            <div id="playReviewAdminsList" class="form-stack"></div>
+          </form>
         </section>
       </main>
     </div>

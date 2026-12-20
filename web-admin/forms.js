@@ -1,10 +1,11 @@
 import {
   doc,
   setDoc,
+  deleteDoc,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
-import { state, showToast, newDocId } from "./app.js";
+import { state, showToast, newDocId, clearElement, createEl, formatTs } from "./app.js";
 
 function setVal(id, val) {
   const el = document.getElementById(id);
@@ -510,5 +511,86 @@ export function bindAllForms() {
       createdAt: serverTimestamp(),
     });
     showToast(maintenanceMode ? "Maintenance Mode enabled & broadcast!" : "Play release policy published to all devices!");
+  });
+
+  // Google Play Console Review Team — Live Cloud Admin Whitelist (Primary Admin only)
+  onForm("playReviewAdminForm", async (form) => {
+    if (!state.isPrimaryAdmin) {
+      throw new Error("Only Primary Admins can authorize or revoke Play Console review accounts.");
+    }
+    const email = getStr("playReviewerEmail").toLowerCase();
+    if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) {
+      throw new Error("Enter a valid Google account email address.");
+    }
+    const label = (getStr("playReviewerLabel") || "Google Play Console Reviewer").slice(0, 120);
+    await setDoc(doc(state.db, "authorized_review_admins", email), {
+      email,
+      label,
+      addedByEmail: state.auth?.currentUser?.email || "primary-admin",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    setVal("playReviewerEmail", "");
+    showToast(`Authorized ${email} for full Live Cloud Admin Sync!`);
+  });
+}
+
+export function renderAuthorizedReviewAdmins() {
+  const container = document.getElementById("playReviewAdminsList");
+  const form = document.getElementById("playReviewAdminForm");
+  if (!container) return;
+  if (form && !state.isPrimaryAdmin) {
+    form.classList.add("hidden");
+    return;
+  }
+  if (form) form.classList.remove("hidden");
+  clearElement(container);
+
+  const items = state.authorizedReviewAdmins || [];
+  if (items.length === 0) {
+    container.appendChild(
+      createEl(
+        "p",
+        "muted",
+        "No temporary Play Console review Google emails authorized yet."
+      )
+    );
+    return;
+  }
+
+  items.forEach((rev) => {
+    const row = createEl("div", "card");
+    row.style.display = "flex";
+    row.style.alignItems = "center";
+    row.style.justifyContent = "space-between";
+    row.style.gap = "12px";
+    row.style.padding = "10px 14px";
+
+    const info = createEl("div");
+    info.appendChild(createEl("strong", "", rev.email || rev.id));
+    info.appendChild(
+      createEl(
+        "div",
+        "muted",
+        `${rev.label || "Google Play Console Reviewer"} • Added ${formatTs(rev.createdAt)}`
+      )
+    );
+
+    const revokeBtn = createEl("button", "btn btn-danger", "Revoke");
+    revokeBtn.type = "button";
+    revokeBtn.addEventListener("click", async () => {
+      revokeBtn.disabled = true;
+      try {
+        await deleteDoc(doc(state.db, "authorized_review_admins", rev.id || rev.email));
+        showToast(`Revoked Live Cloud Admin Sync for ${rev.email || rev.id}.`);
+      } catch (err) {
+        showToast(`Failed to revoke: ${err.message}`);
+        revokeBtn.disabled = false;
+      }
+    });
+
+    row.appendChild(info);
+    row.appendChild(revokeBtn);
+    container.appendChild(row);
   });
 }

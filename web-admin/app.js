@@ -48,6 +48,7 @@ import {
   populateMapsConfigForm,
   populateLegalForm,
   populateAppReleaseForm,
+  renderAuthorizedReviewAdmins,
 } from "./forms.js";
 
 export const DATABASE_ID = "ai-studio-android-emokartn-f835b03c-8a82-406f-8acd-2c3d053c1083";
@@ -81,6 +82,8 @@ export const state = {
   mapsConfig: null,
   legal: null,
   appRelease: null,
+  authorizedReviewAdmins: [],
+  isPrimaryAdmin: false,
   syncErrors: {},
   unsubscribers: [],
   auth: null,
@@ -259,8 +262,19 @@ async function loadFirebaseWebConfig() {
 
 async function verifyIsAuthorizedAdmin(user) {
   if (!user) return false;
-  if (user.email && user.emailVerified && ADMIN_EMAILS.has(user.email.toLowerCase())) {
+  const emailLower = (user.email || "").trim().toLowerCase();
+  if (emailLower && user.emailVerified && ADMIN_EMAILS.has(emailLower)) {
+    state.isPrimaryAdmin = true;
     return true;
+  }
+  state.isPrimaryAdmin = false;
+  if (emailLower && user.emailVerified) {
+    try {
+      const reviewMarker = await getDoc(doc(state.db, "authorized_review_admins", emailLower));
+      if (reviewMarker.exists()) return true;
+    } catch (_) {
+      // fall through to admins marker check
+    }
   }
   try {
     const adminMarker = await getDoc(doc(state.db, "admins", user.uid));
@@ -456,6 +470,16 @@ function startRealtimeSubscriptions() {
     state.appRelease = data;
     populateAppReleaseForm();
   });
+
+  if (state.isPrimaryAdmin) {
+    watchCollection("authorized_review_admins", (rows) => {
+      state.authorizedReviewAdmins = sortByCreatedDesc(rows);
+      renderAuthorizedReviewAdmins();
+    });
+  } else {
+    state.authorizedReviewAdmins = [];
+    renderAuthorizedReviewAdmins();
+  }
 }
 
 function bindFilterInputs() {
