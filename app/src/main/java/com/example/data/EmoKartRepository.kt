@@ -182,6 +182,7 @@ class EmoKartRepository(
                     perKmCharge = snap.getDouble("perKmCharge") ?: 8.0,
                     deliveryRadiusKm = snap.getDouble("deliveryRadiusKm") ?: 10.0,
                     platformFee = snap.getDouble("platformFee") ?: 5.0,
+                    defaultPackagingCharge = (snap.getDouble("defaultPackagingCharge") ?: 0.0).coerceIn(0.0, 1000.0),
                     orderGstPercent = (snap.getDouble("orderGstPercent") ?: 0.0).coerceIn(0.0, 28.0),
                     partnerDispatchRadiusKm = snap.getDouble("partnerDispatchRadiusKm") ?: 5.0,
                     offerTimeoutSeconds = (snap.getLong("offerTimeoutSeconds") ?: 30L).toInt(),
@@ -1562,13 +1563,25 @@ class EmoKartRepository(
             }
         }
 
-        if (vendor.ownerAuthUid.isNotBlank()) {
+        val shouldNotifyVendor = vendor.ownerAuthUid.isNotBlank() &&
+            vendor.ownerAuthUid != uid &&
+            vendor.id != PasswordHasher.DEV_BYPASS_VENDOR_ID
+        if (shouldNotifyVendor) {
+            val friendlyBody = when (actionType.trim().uppercase()) {
+                "STORE_OVERRIDE_CHANGED" -> when (cleanOverride) {
+                    "FORCE_OPEN" -> "${vendor.shopName} has been set to Open by Admin."
+                    "FORCE_CLOSED" -> "${vendor.shopName} has been temporarily set to Closed by Admin."
+                    else -> "${vendor.shopName} is back on its normal operating schedule."
+                }
+                else -> auditSummary
+            }
             sendNotification(
                 recipientAuthUid = vendor.ownerAuthUid,
                 orderId = vendor.id,
                 title = "Store Update: ${vendor.shopName}",
-                body = auditSummary,
-                type = actionType
+                body = friendlyBody,
+                type = actionType,
+                targetRole = "VENDOR"
             )
         }
 
@@ -1851,13 +1864,17 @@ class EmoKartRepository(
         } else {
             "Rejected menu change for '${product.name}'${note?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""}"
         }
-        if (product.ownerAuthUid.isNotBlank()) {
+        if (product.ownerAuthUid.isNotBlank() &&
+            product.ownerAuthUid != uid &&
+            product.vendorId != PasswordHasher.DEV_BYPASS_VENDOR_ID
+        ) {
             sendNotification(
                 recipientAuthUid = product.ownerAuthUid,
                 orderId = product.id,
                 title = if (approve) "Menu Change Approved" else "Menu Change Rejected",
                 body = summary,
-                type = if (approve) "MENU_CHANGE_APPROVED" else "MENU_CHANGE_REJECTED"
+                type = if (approve) "MENU_CHANGE_APPROVED" else "MENU_CHANGE_REJECTED",
+                targetRole = "VENDOR"
             )
         }
         recordAdminAuditLog(
@@ -3526,14 +3543,18 @@ class EmoKartRepository(
             orderId = order.id,
             title = "Admin Assigned Order #${order.id.takeLast(6)}",
             body = "Pickup at ${order.vendorName} -> Deliver to ${order.deliveryAddress}. Payout: ${FormatUtils.inr(pPayout)}",
-            type = "DRIVER_ASSIGNED"
+            type = "DRIVER_ASSIGNED",
+            targetRole = "PARTNER",
+            orderStatus = "DRIVER_ASSIGNED"
         )
         sendNotification(
             recipientAuthUid = order.customerAuthUid,
             orderId = order.id,
             title = "Delivery Partner Assigned",
             body = "${partnerAccount.fullName} has been assigned to deliver your order.",
-            type = "DRIVER_ASSIGNED"
+            type = "DRIVER_ASSIGNED",
+            targetRole = "CUSTOMER",
+            orderStatus = "DRIVER_ASSIGNED"
         )
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -3613,7 +3634,8 @@ class EmoKartRepository(
         )
         db.collection("orders").document(order.id).collection("messages").document(msgId).set(payload).await()
 
-        val targetUid = when (channel.counterpartyRoleFor(normalizedRole)) {
+        val targetRole = channel.counterpartyRoleFor(normalizedRole)
+        val targetUid = when (targetRole) {
             "CUSTOMER" -> order.customerAuthUid
             "VENDOR" -> order.vendorOwnerAuthUid
             "PARTNER" -> order.partnerAuthUid
@@ -3625,7 +3647,8 @@ class EmoKartRepository(
                 orderId = order.id,
                 title = "New Order Chat from ${senderName.trim()}",
                 body = text.trim().take(120),
-                type = "ORDER_CHAT"
+                type = "ORDER_CHAT",
+                targetRole = targetRole
             )
         }
         Result.success(Unit)
@@ -3925,7 +3948,8 @@ class EmoKartRepository(
                 orderId = withdrawal.id,
                 title = "Payout Paid: ${FormatUtils.inr(withdrawal.amount)}",
                 body = "Your withdrawal to ${withdrawal.upiOrBank} has been settled$refSuffix.",
-                type = "PAYOUT_PAID"
+                type = "PAYOUT_PAID",
+                targetRole = withdrawal.role
             )
         } else if (cleanStatus in listOf("FAILED", "REJECTED")) {
             sendNotification(
@@ -3933,7 +3957,8 @@ class EmoKartRepository(
                 orderId = withdrawal.id,
                 title = "Withdrawal $cleanStatus",
                 body = "Your withdrawal of ${FormatUtils.inr(withdrawal.amount)} was marked $cleanStatus. ${adminNote.orEmpty()}".trim(),
-                type = "PAYOUT_UPDATE"
+                type = "PAYOUT_UPDATE",
+                targetRole = withdrawal.role
             )
         }
         Result.success(Unit)
@@ -4547,7 +4572,7 @@ class EmoKartRepository(
             scope = "GLOBAL",
             entityType = "DELIVERY_SETTINGS",
             entityId = "delivery_settings",
-            actionToken = "${settings.baseDeliveryCharge}_${settings.platformFee}_${settings.orderGstPercent}_${settings.codEnabled}"
+            actionToken = "${settings.baseDeliveryCharge}_${settings.platformFee}_${settings.defaultPackagingCharge}_${settings.orderGstPercent}_${settings.codEnabled}"
         )
         FirestoreSyncManager.executeWithRetryBackoff(
             operationTag = "SAVE_DELIVERY_SETTINGS",
@@ -4563,6 +4588,7 @@ class EmoKartRepository(
                     "perKmCharge" to settings.perKmCharge.coerceIn(0.0, 1000.0),
                     "deliveryRadiusKm" to settings.deliveryRadiusKm.coerceIn(0.0, 500.0),
                     "platformFee" to settings.platformFee.coerceIn(0.0, 1000.0),
+                    "defaultPackagingCharge" to settings.defaultPackagingCharge.coerceIn(0.0, 1000.0),
                     "orderGstPercent" to settings.orderGstPercent.coerceIn(0.0, 28.0),
                     "partnerDispatchRadiusKm" to settings.partnerDispatchRadiusKm.coerceIn(1.0, 100.0),
                     "offerTimeoutSeconds" to settings.offerTimeoutSeconds.coerceIn(10, 180),
@@ -4577,14 +4603,34 @@ class EmoKartRepository(
             entityType = "DELIVERY_SETTINGS",
             entityId = "delivery_settings",
             actorRole = "ADMIN",
-            actionToken = "${settings.baseDeliveryCharge}_${settings.orderGstPercent}_${System.currentTimeMillis() / 5_000L}",
-            summary = "Delivery fees, GST (${settings.orderGstPercent}%), & COD policy synced to all devices"
+            actionToken = "${settings.baseDeliveryCharge}_${settings.defaultPackagingCharge}_${settings.orderGstPercent}_${System.currentTimeMillis() / 5_000L}",
+            summary = "Delivery fees, packaging (${FormatUtils.inr(settings.defaultPackagingCharge)}), GST (${settings.orderGstPercent}%), & COD policy synced to all devices"
         )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, "app_settings/delivery_settings")
+        Result.failure(e)
+    }
+
+    suspend fun updateVendorPackagingFee(
+        vendorId: String,
+        packagingFee: Double
+    ): Result<Unit> = try {
+        requireUserId()
+        val sanitized = kotlin.math.round(packagingFee.coerceIn(0.0, 10000.0) * 100.0) / 100.0
+        db.collection("vendors").document(vendorId).update(
+            mapOf(
+                "packagingFee" to sanitized,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "vendors/$vendorId")
         Result.failure(e)
     }
 
@@ -5894,7 +5940,9 @@ class EmoKartRepository(
             orderId = order.id,
             title = notifTitle,
             body = notifBody,
-            type = "CANCELLED"
+            type = "CANCELLED",
+            targetRole = "CUSTOMER",
+            orderStatus = "CANCELLED"
         )
 
         // 7. Automatic Vendor & Rider Alerts on suspicious or post-acceptance cancellations
@@ -5911,7 +5959,9 @@ class EmoKartRepository(
                     orderId = order.id,
                     title = "Suspicious Cancel Alert • Stop Prep (#$shortOrderId)",
                     body = "${order.customerName} cancelled at stage '${feeEstimate.stageLabel}' ($effectiveCount24h cancels in 24h). Stop preparation immediately.$feeNote$blockNote",
-                    type = "SUSPICIOUS_CANCEL_ALERT"
+                    type = "SUSPICIOUS_CANCEL_ALERT",
+                    targetRole = "VENDOR",
+                    orderStatus = "CANCELLED"
                 )
                 vendorAlerted = true
             } else {
@@ -5920,7 +5970,9 @@ class EmoKartRepository(
                     orderId = order.id,
                     title = "Order #$shortOrderId Cancelled",
                     body = "${order.customerName} cancelled at stage '${feeEstimate.stageLabel}'. Reason: $cleanReason.$feeNote",
-                    type = "ORDER_CANCELLED"
+                    type = "ORDER_CANCELLED",
+                    targetRole = "VENDOR",
+                    orderStatus = "CANCELLED"
                 )
             }
         }
@@ -5933,7 +5985,9 @@ class EmoKartRepository(
                     orderId = order.id,
                     title = "Suspicious Cancel Alert • Trip Stopped (#$shortOrderId)",
                     body = "Order #$shortOrderId from ${order.vendorName} was flagged & cancelled by ${order.customerName} ($effectiveCount24h cancels in 24h). Do not proceed to pickup/drop.$blockNote",
-                    type = "SUSPICIOUS_CANCEL_ALERT"
+                    type = "SUSPICIOUS_CANCEL_ALERT",
+                    targetRole = "PARTNER",
+                    orderStatus = "CANCELLED"
                 )
                 riderAlerted = true
             } else {
@@ -5942,7 +5996,9 @@ class EmoKartRepository(
                     orderId = order.id,
                     title = "Delivery Cancelled (#$shortOrderId)",
                     body = "Order #$shortOrderId from ${order.vendorName} was cancelled by customer. Trip ended.",
-                    type = "ORDER_CANCELLED"
+                    type = "ORDER_CANCELLED",
+                    targetRole = "PARTNER",
+                    orderStatus = "CANCELLED"
                 )
             }
         }

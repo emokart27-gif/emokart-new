@@ -258,4 +258,110 @@ class NotificationPopupGuardTest {
         )
         assertTrue(alert.timeoutAfterMillis in 60_000L..NotificationPopupGuard.TRANSIENT_ORDER_ALERT_TTL_MILLIS)
     }
+
+    @Test
+    fun storeOverrideGovernanceNotificationNeverPopsUpInOsTray() {
+        val decision = NotificationPopupGuard.evaluatePopupCandidate(
+            notif = sampleNotification(
+                id = "notif_override_1",
+                orderId = "ven_dev_test_8093432712",
+                type = "STORE_OVERRIDE_CHANGED",
+                orderStatus = "",
+                targetRole = "VENDOR"
+            ).copy(
+                recipientAuthUid = "usr_dev_test_8093432712_vendor",
+                title = "Store Update: Developer Test Store",
+                body = "Set store status override for Developer Test Store to FORCE_OPEN"
+            ),
+            activeUid = "usr_dev_test_8093432712_vendor",
+            activeRole = "VENDOR",
+            isInitialSnapshot = false,
+            cutoffMillis = baseCutoff,
+            seenNotificationIds = emptySet(),
+            seenCollapseKeys = emptySet(),
+            cachedOrderStatuses = emptyMap(),
+            nowMillis = baseNow
+        )
+        assertTrue(decision is NotificationPopupGuard.PopupDecision.Skip)
+        assertEquals(
+            NotificationPopupGuard.SkipReason.INBOX_ONLY_TYPE,
+            (decision as NotificationPopupGuard.PopupDecision.Skip).reason
+        )
+    }
+
+    @Test
+    fun legacyVendorGovernanceNotificationWithBlankRoleIsBlockedForCustomerOrAdmin() {
+        val decision = NotificationPopupGuard.evaluatePopupCandidate(
+            notif = sampleNotification(
+                id = "notif_legacy_gov",
+                orderId = "ven_real_store_1",
+                type = "VENDOR_APPROVED",
+                orderStatus = "",
+                targetRole = ""
+            ),
+            activeUid = "cust_uid_1",
+            activeRole = "CUSTOMER",
+            isInitialSnapshot = false,
+            cutoffMillis = baseCutoff,
+            seenNotificationIds = emptySet(),
+            seenCollapseKeys = emptySet(),
+            cachedOrderStatuses = emptyMap(),
+            nowMillis = baseNow
+        )
+        assertTrue(decision is NotificationPopupGuard.PopupDecision.Skip)
+        assertEquals(
+            NotificationPopupGuard.SkipReason.ROLE_MISMATCH,
+            (decision as NotificationPopupGuard.PopupDecision.Skip).reason
+        )
+    }
+
+    @Test
+    fun recipientUidMismatchIsSkipped() {
+        val decision = NotificationPopupGuard.evaluatePopupCandidate(
+            notif = sampleNotification(
+                id = "notif_other_uid",
+                type = "OUT_FOR_DELIVERY",
+                orderStatus = "OUT_FOR_DELIVERY"
+            ).copy(recipientAuthUid = "someone_else_uid"),
+            activeUid = "cust_uid_1",
+            activeRole = "CUSTOMER",
+            isInitialSnapshot = false,
+            cutoffMillis = baseCutoff,
+            seenNotificationIds = emptySet(),
+            seenCollapseKeys = emptySet(),
+            cachedOrderStatuses = emptyMap(),
+            nowMillis = baseNow
+        )
+        assertTrue(decision is NotificationPopupGuard.PopupDecision.Skip)
+        assertEquals(
+            NotificationPopupGuard.SkipReason.RECIPIENT_MISMATCH,
+            (decision as NotificationPopupGuard.PopupDecision.Skip).reason
+        )
+    }
+
+    @Test
+    fun developerTestStoreGovernanceUpdatesAreSuppressedFromOsTray() {
+        val decision = NotificationPopupGuard.evaluatePopupCandidate(
+            notif = sampleNotification(
+                id = "notif_dev_store_approved",
+                orderId = "ven_dev_test_8093432712",
+                type = "VENDOR_APPROVED",
+                orderStatus = "",
+                targetRole = "VENDOR"
+            ).copy(recipientAuthUid = "usr_dev_test_8093432712_vendor"),
+            activeUid = "usr_dev_test_8093432712_vendor",
+            activeRole = "VENDOR",
+            isInitialSnapshot = false,
+            cutoffMillis = baseCutoff,
+            seenNotificationIds = emptySet(),
+            seenCollapseKeys = emptySet(),
+            cachedOrderStatuses = emptyMap(),
+            nowMillis = baseNow
+        )
+        assertTrue(decision is NotificationPopupGuard.PopupDecision.Skip)
+        assertEquals(
+            NotificationPopupGuard.SkipReason.INBOX_ONLY_TYPE,
+            (decision as NotificationPopupGuard.PopupDecision.Skip).reason
+        )
+    }
 }

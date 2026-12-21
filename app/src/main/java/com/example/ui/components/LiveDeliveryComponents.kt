@@ -358,7 +358,7 @@ fun LiveDeliveryTrackerCard(
                 )
                 OutlinedButton(
                     onClick = {
-                        val uri = Uri.parse("geo:${order.partnerLat},${order.partnerLng}?q=${order.partnerLat},${order.partnerLng}(EmoKart+Delivery)")
+                        val uri = Uri.parse("geo:${order.partnerLat},${order.partnerLng}?q=${order.partnerLat},${order.partnerLng}(Aaharee+Delivery)")
                         val intent = Intent(Intent.ACTION_VIEW, uri)
                         runCatching { context.startActivity(intent) }
                     }
@@ -413,7 +413,7 @@ fun OrderChatDialog(
             "CUSTOMER" -> order.customerName.ifBlank { "Customer" }
             "VENDOR" -> order.vendorName.ifBlank { "Vendor" }
             "PARTNER" -> order.partnerName.ifBlank { "Awaiting Rider" }
-            "ADMIN" -> "EmoKart Admin"
+            "ADMIN" -> "Aaharee Admin"
             else -> "Support"
         }
     }

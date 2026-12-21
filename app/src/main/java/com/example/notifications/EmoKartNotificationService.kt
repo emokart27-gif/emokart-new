@@ -20,7 +20,7 @@ import com.example.model.Order
 object EmoKartNotificationService {
 
     private const val CHANNEL_ID = "emokart_orders_channel"
-    private const val CHANNEL_NAME = "EmoKart Order Updates"
+    private const val CHANNEL_NAME = "Aaharee Order Updates"
     private const val GROUP_KEY_ORDERS = "com.example.emokart.ORDERS"
 
     const val EXTRA_OPEN_NOTIFICATION_ID = "emokart_open_notification_id"

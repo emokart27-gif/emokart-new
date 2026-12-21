@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -94,6 +95,7 @@ fun VendorDashboardQueueTab(
     vendor: Vendor?,
     orders: List<Order>,
     withdrawals: List<WithdrawalRequest>,
+    defaultPackagingCharge: Double = 0.0,
     onOpenChat: (Order) -> Unit,
     onFlagDispute: (orderId: String) -> Unit
 ) {
@@ -247,6 +249,15 @@ fun VendorDashboardQueueTab(
                         }
                     }
                 }
+            }
+
+            // 1b. Quick Delivery Packaging Charges Setup Card for Vendor
+            item {
+                VendorPackagingChargesCard(
+                    vm = vm,
+                    vendor = vendor,
+                    defaultPackagingCharge = defaultPackagingCharge
+                )
             }
         }
 
@@ -1283,3 +1294,167 @@ private fun VendorDishEditorDialog(
         }
     )
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VendorPackagingChargesCard(
+    vm: EmoKartViewModel,
+    vendor: Vendor,
+    defaultPackagingCharge: Double
+) {
+    val isCustomActive = vendor.packagingFee > 0.0
+    var lastPositiveFee by remember {
+        mutableStateOf(
+            when {
+                vendor.packagingFee > 0.0 -> vendor.packagingFee
+                defaultPackagingCharge > 0.0 -> defaultPackagingCharge
+                else -> 10.0
+            }
+        )
+    }
+    var feeInput by remember(vendor.packagingFee) {
+        mutableStateOf(
+            if (vendor.packagingFee % 1.0 == 0.0) vendor.packagingFee.toInt().toString()
+            else String.format(java.util.Locale.US, "%.2f", vendor.packagingFee)
+        )
+    }
+    if (vendor.packagingFee > 0.0) {
+        lastPositiveFee = vendor.packagingFee
+    }
+
+    val parsedInput = feeInput.toDoubleOrNull()
+    val isValidInput = parsedInput != null && parsedInput in 0.0..1000.0
+    val presets = listOf(0.0, 5.0, 10.0, 15.0, 20.0, 30.0)
+    val effectiveCharge = if (vendor.packagingFee > 0.0) vendor.packagingFee else defaultPackagingCharge.coerceAtLeast(0.0)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (effectiveCharge > 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("vendor_packaging_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Rounded.Inventory2,
+                        contentDescription = null,
+                        tint = if (effectiveCharge > 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column {
+                        Text(
+                            "Delivery Packaging Charges",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Added per delivery order & shown in customer checkout and bill (₹0 – ₹1,000)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = isCustomActive,
+                    onCheckedChange = { enabled ->
+                        val nextFee = if (enabled) lastPositiveFee.coerceAtLeast(1.0) else 0.0
+                        feeInput = if (nextFee % 1.0 == 0.0) nextFee.toInt().toString()
+                        else String.format(java.util.Locale.US, "%.2f", nextFee)
+                        vm.vendorSetPackagingCharge(vendor, nextFee)
+                    },
+                    modifier = Modifier.testTag("vendor_packaging_switch")
+                )
+            }
+
+            Surface(
+                color = if (effectiveCharge > 0.0) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = when {
+                        isCustomActive -> "Store Packaging Charges: ${FormatUtils.inr(vendor.packagingFee)} per delivery order"
+                        defaultPackagingCharge > 0.0 -> "Using Admin Default Packaging Charges: ${FormatUtils.inr(defaultPackagingCharge)} per order"
+                        else -> "Packaging Charges: FREE (₹0.00 at checkout)"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (effectiveCharge > 0.0) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            Text(
+                "Quick Presets",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    val isSelected = parsedInput != null && kotlin.math.abs(parsedInput - preset) < 0.01
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            feeInput = preset.toInt().toString()
+                            vm.vendorSetPackagingCharge(vendor, preset)
+                        },
+                        label = {
+                            Text(if (preset == 0.0) "₹0 (Free)" else "₹${preset.toInt()}")
+                        },
+                        modifier = Modifier.testTag("vendor_packaging_preset_${preset.toInt()}")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = feeInput,
+                    onValueChange = { raw ->
+                        val filtered = raw.filter { it.isDigit() || it == '.' }
+                        if (filtered.count { it == '.' } <= 1) {
+                            feeInput = filtered
+                        }
+                    },
+                    label = { Text("Packaging Charges (₹)") },
+                    singleLine = true,
+                    isError = !isValidInput,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vendor_packaging_input")
+                )
+                Button(
+                    onClick = {
+                        parsedInput?.let { vm.vendorSetPackagingCharge(vendor, it) }
+                    },
+                    enabled = isValidInput,
+                    modifier = Modifier.testTag("vendor_save_packaging_button")
+                ) {
+                    Text("Save")
+                }
+            }
+        }
+    }
+}
+

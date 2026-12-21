@@ -64,6 +64,7 @@ import com.example.model.CustomerFilterConfig
 import com.example.model.CustomerFilterOption
 import com.example.model.CustomerFilterType
 import com.example.model.ProductSortOption
+import com.example.ui.theme.LocalEmoKartExtendedColors
 import com.example.ui.theme.ZomatoEmerald
 import com.example.ui.theme.ZomatoRed
 import kotlin.math.roundToInt
@@ -100,6 +101,17 @@ fun CustomerQuickFilterBar(
         }
     }
 
+    val ext = LocalEmoKartExtendedColors.current
+    val chipShape = RoundedCornerShape(20.dp)
+    val chipBorder = FilterChipDefaults.filterChipBorder(
+        enabled = true,
+        selected = false,
+        borderColor = ext.chipBorder,
+        selectedBorderColor = MaterialTheme.colorScheme.primary,
+        borderWidth = 1.2.dp,
+        selectedBorderWidth = 1.5.dp
+    )
+
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
@@ -111,10 +123,13 @@ fun CustomerQuickFilterBar(
             FilterChip(
                 selected = activeCount > 0,
                 onClick = onOpenFilterSheet,
+                shape = chipShape,
+                border = chipBorder,
                 leadingIcon = {
                     Icon(
                         Icons.Rounded.Tune,
                         contentDescription = "Open all filters",
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                 },
@@ -127,11 +142,11 @@ fun CustomerQuickFilterBar(
                         if (activeCount > 0) {
                             Surface(
                                 shape = CircleShape,
-                                color = ZomatoRed
+                                color = MaterialTheme.colorScheme.primary
                             ) {
                                 Text(
                                     "$activeCount",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -141,8 +156,10 @@ fun CustomerQuickFilterBar(
                     }
                 },
                 colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     selectedLeadingIconColor = MaterialTheme.colorScheme.primary
                 ),
                 modifier = Modifier.testTag("customer_open_filters_button")
@@ -154,6 +171,8 @@ fun CustomerQuickFilterBar(
                 FilterChip(
                     selected = false,
                     onClick = onClearAll,
+                    shape = chipShape,
+                    border = chipBorder,
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.Close,
@@ -162,6 +181,10 @@ fun CustomerQuickFilterBar(
                         )
                     },
                     label = { Text("Clear") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        labelColor = MaterialTheme.colorScheme.onSurface
+                    ),
                     modifier = Modifier.testTag("customer_clear_filters_chip")
                 )
             }
@@ -173,21 +196,32 @@ fun CustomerQuickFilterBar(
             } else {
                 option.id in activeFilters.activeOptionIds
             }
+            val iconTint = when (option.typeEnum()) {
+                CustomerFilterType.RATING_MIN -> ext.starGold
+                CustomerFilterType.MIN_DISCOUNT -> ext.nonVegRed
+                CustomerFilterType.DIETARY -> ext.vegGreen
+                else -> MaterialTheme.colorScheme.primary
+            }
             FilterChip(
                 selected = isSelected,
                 onClick = { onToggleOption(option) },
+                shape = chipShape,
+                border = chipBorder,
                 leadingIcon = {
                     Icon(
                         filterTypeIcon(option.typeEnum()),
                         contentDescription = null,
+                        tint = iconTint,
                         modifier = Modifier.size(15.dp)
                     )
                 },
                 label = { Text(option.label) },
                 colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.primary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = iconTint
                 ),
                 modifier = Modifier.testTag("customer_filter_chip_${option.id}")
             )

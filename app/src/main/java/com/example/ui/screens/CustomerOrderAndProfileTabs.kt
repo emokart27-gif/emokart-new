@@ -212,7 +212,7 @@ private fun OrderBillPreviewDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            order.vendorName.ifBlank { "EmoKart Partner Store" },
+                            order.vendorName.ifBlank { "Aaharee Partner Store" },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -321,9 +321,10 @@ private fun OrderBillPreviewDialog(
                 HorizontalDivider()
 
                 BillDetailRow("Item Subtotal", FormatUtils.inr(order.subtotal))
-                if (order.packagingFee > 0.0) {
-                    BillDetailRow("Packaging Fee", FormatUtils.inr(order.packagingFee))
-                }
+                BillDetailRow(
+                    "Packaging Charges",
+                    if (order.packagingFee > 0.0) FormatUtils.inr(order.packagingFee) else "FREE"
+                )
                 BillDetailRow(
                     "Delivery Fee",
                     if (order.deliveryFee <= 0.0) "FREE" else FormatUtils.inr(order.deliveryFee)
@@ -1271,7 +1272,7 @@ fun CustomerProfileTab(
                             onClick = {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "Join EmoKart India for fast Food, Grocery & Fresh Sabzi delivery! Use my referral code ${account.referralCode} to get ${FormatUtils.inr(referSettings.refereeBonus)} bonus!")
+                                    putExtra(Intent.EXTRA_TEXT, "Join Aaharee India for fast Food, Grocery & Fresh Sabzi delivery! Use my referral code ${account.referralCode} to get ${FormatUtils.inr(referSettings.refereeBonus)} bonus!")
                                 }
                                 runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share Referral Code")) }
                             }
@@ -1340,7 +1341,7 @@ fun CustomerProfileTab(
             title = { Text("Use Location for Delivery Address?") },
             text = {
                 Text(
-                    "EmoKart uses your foreground location only when you tap GPS to fill your 6-digit PIN code and delivery address accurately. You can always type your PIN and address manually if you decline."
+                    "Aaharee uses your foreground location only when you tap GPS to fill your 6-digit PIN code and delivery address accurately. You can always type your PIN and address manually if you decline."
                 )
             },
             confirmButton = {

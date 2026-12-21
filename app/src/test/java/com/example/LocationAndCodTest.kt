@@ -190,9 +190,50 @@ class LocationAndCodTest {
         // PDF Bill naming & formatting helpers
         val sampleOrder = com.example.model.Order(id = "ord_99ab12cd")
         assertEquals("INV-99AB12CD", com.example.util.OrderBillPdfGenerator.invoiceNumber(sampleOrder))
-        assertEquals("EmoKart_Bill_AB12CD.pdf", com.example.util.OrderBillPdfGenerator.suggestedFileName(sampleOrder))
+        assertEquals("Aaharee_Online_Bill_AB12CD.pdf", com.example.util.OrderBillPdfGenerator.suggestedFileName(sampleOrder))
         assertEquals("5", com.example.util.OrderBillPdfGenerator.formatPercent(5.0))
         assertEquals("2.5", com.example.util.OrderBillPdfGenerator.formatPercent(2.5))
+    }
+
+    @Test
+    fun packagingChargesUseVendorOverrideOrAdminDefaultAndIncludeInCustomerTotal() {
+        val engine = com.example.model.CommissionEngineSettings(gstOnCommissionPercent = 18.0)
+
+        // 1. Vendor has packagingFee = 0, Admin sets defaultPackagingCharge = 15 -> ₹15 applied
+        val vendorDefault = com.example.model.Vendor(id = "v_def", packagingFee = 0.0)
+        val deliveryWithAdminDefault = DeliverySettings(
+            freeDeliveryAmount = 100.0,
+            platformFee = 5.0,
+            defaultPackagingCharge = 15.0,
+            orderGstPercent = 0.0
+        )
+        val withAdminDefault = com.example.model.OrderFinancialCalculator.compute(
+            vendor = vendorDefault,
+            primaryCategory = "FOOD",
+            subtotal = 200.0,
+            distanceKmRaw = 1.0,
+            tipAmount = 0.0,
+            discountAmount = 0.0,
+            delivery = deliveryWithAdminDefault,
+            engine = engine
+        )
+        assertEquals(15.0, withAdminDefault.packagingFee, 0.001)
+        assertEquals(220.0, withAdminDefault.totalAmount, 0.001)
+
+        // 2. Vendor sets custom packagingFee = 25 -> ₹25 overrides Admin default ₹15
+        val vendorCustom = com.example.model.Vendor(id = "v_custom", packagingFee = 25.0)
+        val withVendorOverride = com.example.model.OrderFinancialCalculator.compute(
+            vendor = vendorCustom,
+            primaryCategory = "FOOD",
+            subtotal = 200.0,
+            distanceKmRaw = 1.0,
+            tipAmount = 0.0,
+            discountAmount = 0.0,
+            delivery = deliveryWithAdminDefault,
+            engine = engine
+        )
+        assertEquals(25.0, withVendorOverride.packagingFee, 0.001)
+        assertEquals(230.0, withVendorOverride.totalAmount, 0.001)
     }
 
     @Test

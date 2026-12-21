@@ -53,9 +53,50 @@ import java.util.UUID
  * while allowing full interactive exploration of every Admin Console tab without Google Sign-In.
  */
 class DemoAdminStore {
+    companion object {
+        val shared: DemoAdminStore = DemoAdminStore()
+
+        const val SCOPE_VENDORS = "vendors"
+        const val SCOPE_PRODUCTS = "products"
+        const val SCOPE_CATEGORIES = "categories"
+        const val SCOPE_SUBCATEGORIES = "subcategories"
+        const val SCOPE_BANNERS = "banners"
+        const val SCOPE_COUPONS = "coupons"
+        const val SCOPE_ORDERS = "orders"
+        const val SCOPE_DELIVERY_SETTINGS = "delivery_settings"
+        const val SCOPE_LEGAL = "legal"
+        const val SCOPE_REFER_EARN = "refer_earn"
+        const val SCOPE_MAPS_CONFIG = "maps_config"
+        const val SCOPE_CANCELLATION_POLICY = "cancellation_policy"
+        const val SCOPE_APP_RELEASE = "app_release"
+        const val SCOPE_GOOGLE_PAY = "google_pay_config"
+        const val SCOPE_PAYMENT_GATEWAYS = "payment_gateways_public"
+        const val SCOPE_COMMISSION_ENGINE = "commission_engine"
+        const val SCOPE_PARTNER_PAYOUT = "partner_payout_config"
+        const val SCOPE_VENDOR_COMMISSION = "vendor_commission_config"
+        const val SCOPE_CUSTOMER_FILTERS = "customer_filters"
+    }
+
     private val nowMs = System.currentTimeMillis()
     private fun tsAgo(minutesAgo: Long): Timestamp = Timestamp(Date(nowMs - minutesAgo * 60_000L))
     private fun nextId(prefix: String): String = "${prefix}_demo_${UUID.randomUUID().toString().take(8)}"
+
+    /**
+     * Tracks which scopes have been modified during a Play Console Review Admin session
+     * so those updates immediately reflect live across Customer, Vendor, Partner, and Admin screens
+     * on the device (even after logging out of Admin to test the app).
+     */
+    val editedScopes = MutableStateFlow<Set<String>>(emptySet())
+
+    fun markScopeEdited(scope: String) {
+        editedScopes.update { it + scope }
+    }
+
+    fun isScopeEdited(scope: String): Boolean = scope in editedScopes.value
+
+    fun clearEditedScopes() {
+        editedScopes.value = emptySet()
+    }
 
     val accounts = MutableStateFlow(seedAccounts())
     val vendors = MutableStateFlow(seedVendors())
@@ -92,12 +133,60 @@ class DemoAdminStore {
     val appReleaseConfig = MutableStateFlow(AppReleaseConfig())
     val syncEvents = MutableStateFlow<List<SyncBroadcastEvent>>(emptyList())
 
+    fun saveDeliverySettings(settings: DeliverySettings) {
+        deliverySettings.value = settings
+        markScopeEdited(SCOPE_DELIVERY_SETTINGS)
+    }
+
+    fun saveLegalSettings(settings: LegalSettings) {
+        legalSettings.value = settings
+        markScopeEdited(SCOPE_LEGAL)
+    }
+
+    fun saveReferEarnSettings(settings: ReferEarnSettings) {
+        referEarnSettings.value = settings
+        markScopeEdited(SCOPE_REFER_EARN)
+    }
+
+    fun saveMapsConfigSettings(settings: MapsConfigSettings) {
+        mapsConfigSettings.value = settings
+        markScopeEdited(SCOPE_MAPS_CONFIG)
+    }
+
+    fun saveCustomerFilterConfig(config: CustomerFilterConfig) {
+        customerFilterConfig.value = config
+        markScopeEdited(SCOPE_CUSTOMER_FILTERS)
+    }
+
+    fun saveGooglePayConfigSettings(settings: GooglePayConfigSettings) {
+        googlePayConfigSettings.value = settings
+        markScopeEdited(SCOPE_GOOGLE_PAY)
+    }
+
+    fun saveCommissionEngineSettings(settings: CommissionEngineSettings) {
+        commissionEngineSettings.value = settings
+        markScopeEdited(SCOPE_COMMISSION_ENGINE)
+    }
+
+    fun savePartnerPayoutSettings(settings: PartnerPayoutSettings) {
+        partnerPayoutSettings.value = settings
+        markScopeEdited(SCOPE_PARTNER_PAYOUT)
+    }
+
+    fun updateOrderStatus(orderId: String, newStatus: String) {
+        orders.update { list ->
+            list.map { if (it.id == orderId) it.copy(status = newStatus, updatedAt = Timestamp.now()) else it }
+        }
+        markScopeEdited(SCOPE_ORDERS)
+    }
+
     fun saveAppReleaseConfig(config: AppReleaseConfig) {
         val bumped = config.copy(
             catalogRevision = (appReleaseConfig.value.catalogRevision + 1L).coerceAtLeast(1L),
             updatedAt = Timestamp.now()
         )
         appReleaseConfig.value = bumped
+        markScopeEdited(SCOPE_APP_RELEASE)
         syncEvents.update { existing ->
             (listOf(
                 SyncBroadcastEvent(
@@ -117,6 +206,7 @@ class DemoAdminStore {
     }
 
     fun resetToSampleData() {
+        clearEditedScopes()
         accounts.value = seedAccounts()
         vendors.value = seedVendors()
         products.value = seedProducts()
@@ -238,6 +328,9 @@ class DemoAdminStore {
             )
             vendors.update { listOf(v) + it }
         }
+        if (normRole == "VENDOR") {
+            markScopeEdited(SCOPE_VENDORS)
+        }
         logAdminAction("ACCOUNT_CREATED", "Created $normRole account: ${acc.fullName}", entityId = accId)
     }
 
@@ -252,6 +345,7 @@ class DemoAdminStore {
                 } else v
             }
         }
+        markScopeEdited(SCOPE_VENDORS)
         logAdminAction(logType, logSummary, vendor = target, entityId = vendorId)
     }
 
@@ -301,15 +395,18 @@ class DemoAdminStore {
             if (existing != null) list.map { if (it.id == id) updated else it }
             else listOf(updated) + list
         }
+        markScopeEdited(SCOPE_COUPONS)
         logAdminAction("COUPON_SAVED", "Saved coupon $cleanCode (${updated.shortBenefitLabel()})", entityId = id)
     }
 
     fun toggleCoupon(couponId: String, active: Boolean) {
         coupons.update { list -> list.map { if (it.id == couponId) it.copy(active = active, updatedAt = Timestamp.now()) else it } }
+        markScopeEdited(SCOPE_COUPONS)
     }
 
     fun deleteCoupon(couponId: String) {
         coupons.update { list -> list.filterNot { it.id == couponId } }
+        markScopeEdited(SCOPE_COUPONS)
     }
 
     fun addProduct(
@@ -351,14 +448,17 @@ class DemoAdminStore {
             updatedAt = Timestamp.now()
         )
         products.update { listOf(prod) + it }
+        markScopeEdited(SCOPE_PRODUCTS)
     }
 
     fun updateProduct(productId: String, transform: (Product) -> Product) {
         products.update { list -> list.map { if (it.id == productId) transform(it).copy(updatedAt = Timestamp.now()) else it } }
+        markScopeEdited(SCOPE_PRODUCTS)
     }
 
     fun deleteProduct(productId: String) {
         products.update { list -> list.filterNot { it.id == productId } }
+        markScopeEdited(SCOPE_PRODUCTS)
     }
 
     fun saveCategory(
@@ -392,21 +492,26 @@ class DemoAdminStore {
             val next = if (existing != null) list.map { if (it.id == id) item else it } else list + item
             next.sortedBy { it.sortOrder }
         }
+        markScopeEdited(SCOPE_CATEGORIES)
     }
 
     fun toggleCategoryActive(category: CatalogCategory, active: Boolean, cascadeToChildren: Boolean) {
         categories.update { list -> list.map { if (it.id == category.id) it.copy(active = active) else it } }
+        markScopeEdited(SCOPE_CATEGORIES)
         if (cascadeToChildren) {
             subCategories.update { list ->
                 list.map { if (it.categoryCode.equals(category.code, ignoreCase = true)) it.copy(active = active) else it }
             }
+            markScopeEdited(SCOPE_SUBCATEGORIES)
         }
     }
 
     fun deleteCategory(categoryId: String, categoryCode: String?, deleteChildren: Boolean) {
         categories.update { list -> list.filterNot { it.id == categoryId } }
+        markScopeEdited(SCOPE_CATEGORIES)
         if (deleteChildren && !categoryCode.isNullOrBlank()) {
             subCategories.update { list -> list.filterNot { it.categoryCode.equals(categoryCode, ignoreCase = true) } }
+            markScopeEdited(SCOPE_SUBCATEGORIES)
         }
     }
 
@@ -445,10 +550,12 @@ class DemoAdminStore {
             val next = if (existing != null) list.map { if (it.id == id) item else it } else list + item
             next.sortedBy { it.sortOrder }
         }
+        markScopeEdited(SCOPE_SUBCATEGORIES)
     }
 
     fun deleteSubCategory(subId: String) {
         subCategories.update { list -> list.filterNot { it.id == subId } }
+        markScopeEdited(SCOPE_SUBCATEGORIES)
     }
 
     fun saveBanner(
@@ -479,10 +586,12 @@ class DemoAdminStore {
             val next = if (existing != null) list.map { if (it.id == id) item else it } else list + item
             next.sortedBy { it.sortOrder }
         }
+        markScopeEdited(SCOPE_BANNERS)
     }
 
     fun deleteBanner(bannerId: String) {
         banners.update { list -> list.filterNot { it.id == bannerId } }
+        markScopeEdited(SCOPE_BANNERS)
     }
 
     fun updateWithdrawal(withdrawalId: String, status: String, note: String, payoutReference: String?, batchId: String?) {
@@ -504,7 +613,9 @@ class DemoAdminStore {
     fun saveVendorCommissionConfig(config: VendorCommissionConfig, note: String) {
         val prev = vendorCommissionConfig.value
         vendorCommissionConfig.value = config
+        markScopeEdited(SCOPE_VENDOR_COMMISSION)
         if (config.applyMode == "ALL_EXISTING") {
+            markScopeEdited(SCOPE_VENDORS)
             vendors.update { list ->
                 list.map { v ->
                     if (v.useGlobalCommission) {
@@ -735,6 +846,7 @@ class DemoAdminStore {
                 } else o
             }
         }
+        markScopeEdited(SCOPE_ORDERS)
         logAdminAction("ORDER_REFUND", "Refunded order ${order.id}: $reason", entityId = order.id)
     }
 
@@ -744,6 +856,7 @@ class DemoAdminStore {
     ) {
         paymentGatewayPublicConfig.value = publicConfig.copy(updatedAt = Timestamp.now())
         paymentGatewaySecretVault.value = secretVault.copy(updatedAt = Timestamp.now())
+        markScopeEdited(SCOPE_PAYMENT_GATEWAYS)
         logAdminAction(
             actionType = "PAYMENT_GATEWAYS_UPDATE",
             summary = "Updated gateways (Razorpay=${if (publicConfig.razorpayEnabled) publicConfig.razorpayMode else "OFF"}, Paytm=${if (publicConfig.paytmEnabled) publicConfig.paytmMode else "OFF"})",
@@ -1931,6 +2044,7 @@ class DemoAdminStore {
 
     fun saveCancellationFeePolicy(policy: CancellationFeePolicy) {
         cancellationFeePolicy.value = policy
+        markScopeEdited(SCOPE_CANCELLATION_POLICY)
         logAdminAction(
             actionType = "CANCELLATION_POLICY_UPDATED",
             entityId = "cancellation_policy",

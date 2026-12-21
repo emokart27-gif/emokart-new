@@ -281,6 +281,7 @@ fun VendorPortalScreen(
                     vendor = vendor,
                     orders = orders,
                     withdrawals = withdrawals,
+                    defaultPackagingCharge = deliverySettings.defaultPackagingCharge,
                     onOpenChat = { order ->
                         chatOrder = order
                         vm.openOrderChat(order.id)
@@ -563,7 +564,7 @@ private fun VendorEarningsTab(
                                 val csv = VendorDashboardMetricsCalculator.buildVendorStatementCsv(vendor, orders, withdrawals)
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/csv"
-                                    putExtra(Intent.EXTRA_SUBJECT, "EmoKart Statement - ${vendor?.shopName ?: account.fullName}")
+                                    putExtra(Intent.EXTRA_SUBJECT, "Aaharee Statement - ${vendor?.shopName ?: account.fullName}")
                                     putExtra(Intent.EXTRA_TEXT, csv)
                                 }
                                 ctx.startActivity(Intent.createChooser(sendIntent, "Export Payout Statement (CSV)"))
@@ -578,7 +579,7 @@ private fun VendorEarningsTab(
                             onClick = {
                                 val csv = VendorDashboardMetricsCalculator.buildVendorStatementCsv(vendor, orders, withdrawals)
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("EmoKart Payout Statement", csv))
+                                cm?.setPrimaryClip(ClipData.newPlainText("Aaharee Payout Statement", csv))
                                 vm.showMessage("CSV payout statement copied to clipboard!")
                             },
                             modifier = Modifier.testTag("vendor_copy_statement_button")
@@ -1074,7 +1075,7 @@ private fun VendorStoreProfileTab(
                         OutlinedTextField(
                             value = packagingText,
                             onValueChange = { packagingText = it.filter { c -> c.isDigit() || c == '.' } },
-                            label = { Text("Packaging Fee (₹)") },
+                            label = { Text("Packaging Charges (₹)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("vendor_packaging_fee_input")
@@ -1205,7 +1206,7 @@ private fun VendorStoreProfileTab(
             title = { Text("Use Location for Store Coordinates?") },
             text = {
                 Text(
-                    "EmoKart uses your foreground location only when you tap GPS to set your store's accurate pickup coordinates and 6-digit PIN code. You can also enter your PIN and store address manually."
+                    "Aaharee uses your foreground location only when you tap GPS to set your store's accurate pickup coordinates and 6-digit PIN code. You can also enter your PIN and store address manually."
                 )
             },
             confirmButton = {

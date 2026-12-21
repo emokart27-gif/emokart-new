@@ -1308,7 +1308,7 @@ fun ServiceableAreaCard(
             title = { Text("Use Location to Find Nearby Stores?") },
             text = {
                 Text(
-                    "EmoKart uses your foreground location only when you choose GPS detection to find restaurants, groceries, and delivery fees for your area. Location access is optional — you can always search your address or enter a 6-digit PIN manually."
+                    "Aaharee uses your foreground location only when you choose GPS detection to find restaurants, groceries, and delivery fees for your area. Location access is optional — you can always search your address or enter a 6-digit PIN manually."
                 )
             },
             confirmButton = {
@@ -1335,26 +1335,31 @@ fun ServiceableAreaCard(
 fun StarRatingBadge(rating: Double, count: Int, modifier: Modifier = Modifier) {
     val ext = LocalEmoKartExtendedColors.current
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (count > 0) ext.ratingBadgeBg else MaterialTheme.colorScheme.secondaryContainer,
+        border = if (ext.isDark) BorderStroke(1.dp, ext.cardGlowBorder.copy(alpha = 0.6f)) else null,
         modifier = modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(
+                Icons.Rounded.Star,
+                contentDescription = "Rating",
+                tint = when {
+                    count <= 0 -> MaterialTheme.colorScheme.onSecondaryContainer
+                    ext.isDark -> ext.onRatingBadge
+                    else -> ext.starGold
+                },
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(Modifier.width(3.dp))
             Text(
                 text = if (count > 0) "%.1f".format(rating) else "New",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (count > 0) ext.onRatingBadge else MaterialTheme.colorScheme.onSecondaryContainer,
                 fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.width(2.dp))
-            Icon(
-                Icons.Rounded.Star,
-                contentDescription = "Rating",
-                tint = if (count > 0) ext.onRatingBadge else MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(12.dp)
             )
         }
     }
@@ -1458,7 +1463,7 @@ fun LegalDocumentDialog(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = body.ifBlank { "Policy details are available from EmoKart Support." },
+                        text = body.ifBlank { "Policy details are available from Aaharee Support." },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

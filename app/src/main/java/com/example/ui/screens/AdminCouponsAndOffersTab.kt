@@ -203,7 +203,7 @@ fun AdminCouponsAndOffersTab(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Tap 'Create' to launch a location-based or all-India discount coupon for EmoKart users.",
+                            "Tap 'Create' to launch a location-based or all-India discount coupon for Aaharee users.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

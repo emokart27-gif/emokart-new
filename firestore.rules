@@ -158,7 +158,8 @@ service cloud.firestore {
                  data.keys().hasOnly([
                    'enableShopWiseMinOrder', 'globalMinOrderAmount', 'freeDeliveryAmount',
                    'baseDeliveryCharge', 'perKmCharge', 'deliveryRadiusKm', 'platformFee',
-                   'orderGstPercent', 'partnerDispatchRadiusKm', 'offerTimeoutSeconds', 'codEnabled', 'updatedAt'
+                   'defaultPackagingCharge', 'orderGstPercent', 'partnerDispatchRadiusKm',
+                   'offerTimeoutSeconds', 'codEnabled', 'updatedAt'
                  ]) &&
                  data.enableShopWiseMinOrder is bool &&
                  data.globalMinOrderAmount is number && data.globalMinOrderAmount >= 0 && data.globalMinOrderAmount <= 100000 &&
@@ -167,6 +168,7 @@ service cloud.firestore {
                  data.perKmCharge is number && data.perKmCharge >= 0 && data.perKmCharge <= 1000 &&
                  data.deliveryRadiusKm is number && data.deliveryRadiusKm >= 0 && data.deliveryRadiusKm <= 500 &&
                  data.platformFee is number && data.platformFee >= 0 && data.platformFee <= 1000 &&
+                 (!('defaultPackagingCharge' in data) || (data.defaultPackagingCharge is number && data.defaultPackagingCharge >= 0 && data.defaultPackagingCharge <= 1000)) &&
                  (!('orderGstPercent' in data) || (data.orderGstPercent is number && data.orderGstPercent >= 0 && data.orderGstPercent <= 28)) &&
                  (!('partnerDispatchRadiusKm' in data) || (data.partnerDispatchRadiusKm is number && data.partnerDispatchRadiusKm >= 1 && data.partnerDispatchRadiusKm <= 100)) &&
                  (!('offerTimeoutSeconds' in data) || (data.offerTimeoutSeconds is int && data.offerTimeoutSeconds >= 10 && data.offerTimeoutSeconds <= 180)) &&

@@ -275,12 +275,14 @@ fun CustomerPortalScreen(
     val cartSubtotal = remember(cart) { cart.sumOf { it.product.price * it.quantity } }
     val cartQuantities = remember(cart) { cart.associate { it.product.id to it.quantity } }
 
+    val ext = LocalEmoKartExtendedColors.current
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.background,
-                shadowElevation = 2.dp
+                shadowElevation = if (ext.isDark) 0.dp else 2.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -302,8 +304,8 @@ fun CustomerPortalScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(
-                                painter = painterResource(R.drawable.ic_emokart_logo),
-                                contentDescription = "EmoKart Logo",
+                                painter = painterResource(R.drawable.ic_aaharee_logo),
+                                contentDescription = "Aaharee Logo",
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
@@ -392,7 +394,10 @@ fun CustomerPortalScreen(
                                 ) {
                                     BadgedBox(
                                         badge = {
-                                            if (unreadCount > 0) Badge { Text("$unreadCount") }
+                                            if (unreadCount > 0) Badge(
+                                                containerColor = ext.sosRed,
+                                                contentColor = Color.White
+                                            ) { Text("$unreadCount") }
                                         }
                                     ) {
                                         Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", modifier = Modifier.size(22.dp))
@@ -430,7 +435,11 @@ fun CustomerPortalScreen(
                                             .padding(end = 6.dp)
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(ext.addButtonStart, ext.addButtonEnd)
+                                                )
+                                            )
                                             .clickable { showFilterSheet = true }
                                             .testTag("header_filter_icon_button"),
                                         contentAlignment = Alignment.Center
@@ -439,8 +448,8 @@ fun CustomerPortalScreen(
                                             badge = {
                                                 if (activeFilterCount > 0) {
                                                     Badge(
-                                                        containerColor = MaterialTheme.colorScheme.onPrimary,
-                                                        contentColor = MaterialTheme.colorScheme.primary
+                                                        containerColor = ext.sosRed,
+                                                        contentColor = Color.White
                                                     ) {
                                                         Text("$activeFilterCount", fontWeight = FontWeight.Bold)
                                                     }
@@ -450,7 +459,7 @@ fun CustomerPortalScreen(
                                             Icon(
                                                 Icons.Rounded.Tune,
                                                 contentDescription = "Open customer filters",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                tint = ext.onAddButton,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -459,12 +468,12 @@ fun CustomerPortalScreen(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(28.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            unfocusedBorderColor = ext.chipBorder
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -481,63 +490,66 @@ fun CustomerPortalScreen(
                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 0.dp
-            ) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    colors = navColors,
-                    icon = { Icon(Icons.Rounded.Storefront, contentDescription = strings.explore) },
-                    label = { Text(strings.explore, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    colors = navColors,
-                    icon = {
-                        BadgedBox(badge = {
-                            if (cartCount > 0) Badge(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ) { Text("$cartCount") }
-                        }) {
-                            Icon(Icons.Rounded.ShoppingCart, contentDescription = strings.cart)
-                        }
-                    },
-                    label = { Text(strings.cart, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
-                if (account == null) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(thickness = 1.dp, color = ext.cardGlowBorder.copy(alpha = 0.7f))
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp
+                ) {
                     NavigationBarItem(
-                        selected = false,
-                        onClick = { vm.openAuthPortal(true) },
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
                         colors = navColors,
-                        icon = { Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = strings.registerLogin) },
-                        label = { Text(strings.registerLogin, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    )
-                } else {
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        colors = navColors,
-                        icon = { Icon(Icons.Rounded.LocalShipping, contentDescription = strings.track) },
-                        label = { Text(strings.track, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        icon = { Icon(Icons.Rounded.Storefront, contentDescription = strings.explore) },
+                        label = { Text(strings.explore, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == 3,
-                        onClick = { selectedTab = 3 },
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
                         colors = navColors,
-                        icon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = strings.history) },
-                        label = { Text(strings.history, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        icon = {
+                            BadgedBox(badge = {
+                                if (cartCount > 0) Badge(
+                                    containerColor = ext.sosRed,
+                                    contentColor = Color.White
+                                ) { Text("$cartCount") }
+                            }) {
+                                Icon(Icons.Rounded.ShoppingCart, contentDescription = strings.cart)
+                            }
+                        },
+                        label = { Text(strings.cart, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
-                    NavigationBarItem(
-                        selected = selectedTab == 4,
-                        onClick = { selectedTab = 4 },
-                        colors = navColors,
-                        icon = { Icon(Icons.Rounded.Person, contentDescription = strings.profile) },
-                        label = { Text(strings.profile, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    )
+                    if (account == null) {
+                        NavigationBarItem(
+                            selected = false,
+                            onClick = { vm.openAuthPortal(true) },
+                            colors = navColors,
+                            icon = { Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = strings.registerLogin) },
+                            label = { Text(strings.registerLogin, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    } else {
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            colors = navColors,
+                            icon = { Icon(Icons.Rounded.LocalShipping, contentDescription = strings.track) },
+                            label = { Text(strings.track, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
+                            colors = navColors,
+                            icon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = strings.history) },
+                            label = { Text(strings.history, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 4,
+                            onClick = { selectedTab = 4 },
+                            colors = navColors,
+                            icon = { Icon(Icons.Rounded.Person, contentDescription = strings.profile) },
+                            label = { Text(strings.profile, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
                 }
             }
         }
@@ -828,7 +840,7 @@ fun CustomerPortalScreen(
             orders.firstOrNull { it.status !in listOf("DELIVERED", "CANCELLED", "REFUNDED") }?.id
         }
         IndianSosDialog(
-            userName = account?.fullName ?: "EmoKart Guest",
+            userName = account?.fullName ?: "Aaharee Guest",
             currentLat = currentLat,
             currentLng = currentLng,
             pinCode = currentPin,
@@ -894,7 +906,7 @@ fun CustomerPortalScreen(
                 )
             },
             title = {
-                Text(if (isResetMode) "Reset Admin Password" else "EmoKart Admin Login")
+                Text(if (isResetMode) "Reset Admin Password" else "Aaharee Admin Login")
             },
             text = {
                 Column(
@@ -1243,12 +1255,13 @@ private fun CustomerMarketTab(
         // Post-Login Veg Mode ON/OFF Switch (restricts hotels, restaurants & shops to Vegetarian only)
         if (isLoggedIn) {
             item {
+                val ext = LocalEmoKartExtendedColors.current
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (vegModeOn) ZomatoEmerald.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (vegModeOn) ext.vegToggleBg else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
                         1.5.dp,
-                        if (vegModeOn) ZomatoEmerald else MaterialTheme.colorScheme.outline
+                        if (vegModeOn) ext.vegToggleBorder else ext.cardGlowBorder
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1270,7 +1283,7 @@ private fun CustomerMarketTab(
                                     if (vegModeOn) "VEG MODE IS ON" else "Veg Mode",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (vegModeOn) ZomatoEmerald else MaterialTheme.colorScheme.onSurface
+                                    color = if (vegModeOn) ext.vegGreen else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     if (vegModeOn) "Showing Pure Veg & Veg hotels, restaurants & shops only"
@@ -1285,9 +1298,46 @@ private fun CustomerMarketTab(
                             onCheckedChange = onToggleCustomerVegMode,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = ZomatoEmerald
+                                checkedTrackColor = ext.vegSwitchTrack
                             ),
                             modifier = Modifier.testTag("customer_veg_mode_switch")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Single Category Showcase Row
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(strings.whatsOnMind, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    item {
+                        CategoryStoryBubble(
+                            label = "All",
+                            imageData = null,
+                            imageUrl = null,
+                            iconName = null,
+                            categoryCode = "ALL",
+                            fallbackResId = R.drawable.ic_aaharee_logo,
+                            selected = selectedCategoryCode == null,
+                            onClick = { onSelectCategoryCode(null) }
+                        )
+                    }
+                    items(categoryDisplayItems, key = { it.code }) { cat ->
+                        CategoryStoryBubble(
+                            label = cat.name,
+                            imageData = cat.imageData,
+                            imageUrl = cat.imageUrl,
+                            iconName = cat.iconName,
+                            categoryCode = cat.code,
+                            fallbackResId = null,
+                            selected = selectedCategoryCode.equals(cat.code, ignoreCase = true),
+                            onClick = {
+                                onSelectCategoryCode(
+                                    if (selectedCategoryCode.equals(cat.code, ignoreCase = true)) null else cat.code
+                                )
+                            }
                         )
                     }
                 }
@@ -1317,11 +1367,13 @@ private fun CustomerMarketTab(
                     ) { page ->
                         val banner = displayBanners[page]
                         val decodedBanner = remember(banner.imageData) { ImageUtils.decodeBase64ToImageBitmap(banner.imageData) }
+                        val bannerExt = LocalEmoKartExtendedColors.current
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(164.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(22.dp))
+                                .border(1.5.dp, bannerExt.bannerBorder, RoundedCornerShape(22.dp))
                                 .clickable {
                                     if (!banner.targetCategoryCode.isNullOrBlank()) {
                                         onSelectCategoryCode(banner.targetCategoryCode)
@@ -1434,14 +1486,14 @@ private fun CustomerMarketTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(155.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.5.dp, ext.bannerBorder, RoundedCornerShape(22.dp))
                         .clickable { onChangeLocation() }
                         .testTag("default_hero_banner")
                 ) {
                     Image(
                         painter = painterResource(R.drawable.img_hero_delivery),
-                        contentDescription = "EmoKart Express Delivery",
+                        contentDescription = "Aaharee Express Delivery",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -1475,43 +1527,6 @@ private fun CustomerMarketTab(
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        // Single Category Showcase Row
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(strings.whatsOnMind, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    item {
-                        CategoryStoryBubble(
-                            label = "All",
-                            imageData = null,
-                            imageUrl = null,
-                            iconName = null,
-                            categoryCode = "ALL",
-                            fallbackResId = R.drawable.ic_emokart_logo,
-                            selected = selectedCategoryCode == null,
-                            onClick = { onSelectCategoryCode(null) }
-                        )
-                    }
-                    items(categoryDisplayItems, key = { it.code }) { cat ->
-                        CategoryStoryBubble(
-                            label = cat.name,
-                            imageData = cat.imageData,
-                            imageUrl = cat.imageUrl,
-                            iconName = cat.iconName,
-                            categoryCode = cat.code,
-                            fallbackResId = null,
-                            selected = selectedCategoryCode.equals(cat.code, ignoreCase = true),
-                            onClick = {
-                                onSelectCategoryCode(
-                                    if (selectedCategoryCode.equals(cat.code, ignoreCase = true)) null else cat.code
-                                )
-                            }
                         )
                     }
                 }
@@ -1634,16 +1649,17 @@ private fun CustomerMarketTab(
         // Dish-level Veg / Non-Veg Mode Toggles (shown when strict Post-Login Veg Mode is OFF & Admin enabled dietary filters)
         if ((!isLoggedIn || !vegModeOn) && filterConfig.showDietarySection) {
             item {
+                val ext = LocalEmoKartExtendedColors.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (vegModeEnabled) ZomatoEmerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (vegModeEnabled) ext.vegToggleBg else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
-                            1.dp,
-                            if (vegModeEnabled) ZomatoEmerald else MaterialTheme.colorScheme.outline
+                            1.5.dp,
+                            if (vegModeEnabled) ext.vegToggleBorder else ext.cardGlowBorder
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -1664,7 +1680,7 @@ private fun CustomerMarketTab(
                                     Text(
                                         if (vegModeEnabled) "ON" else "OFF",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (vegModeEnabled) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (vegModeEnabled) ext.vegGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1674,20 +1690,19 @@ private fun CustomerMarketTab(
                                 onCheckedChange = onToggleVegMode,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
-                                    checkedTrackColor = ZomatoEmerald
+                                    checkedTrackColor = ext.vegSwitchTrack
                                 ),
                                 modifier = Modifier.testTag("veg_mode_switch")
                             )
                         }
                     }
 
-                    val nonVegRed = Color(0xFFD32F2F)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (nonVegModeEnabled) nonVegRed.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (nonVegModeEnabled) ext.nonVegToggleBg else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
-                            1.dp,
-                            if (nonVegModeEnabled) nonVegRed else MaterialTheme.colorScheme.outline
+                            1.5.dp,
+                            if (nonVegModeEnabled) ext.nonVegToggleBorder else ext.cardGlowBorder
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -1708,7 +1723,7 @@ private fun CustomerMarketTab(
                                     Text(
                                         if (nonVegModeEnabled) "ON" else "OFF",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (nonVegModeEnabled) nonVegRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (nonVegModeEnabled) ext.nonVegRed else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1718,7 +1733,7 @@ private fun CustomerMarketTab(
                                 onCheckedChange = onToggleNonVegMode,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
-                                    checkedTrackColor = nonVegRed
+                                    checkedTrackColor = ext.nonVegSwitchTrack
                                 ),
                                 modifier = Modifier.testTag("non_veg_mode_switch")
                             )
@@ -1801,13 +1816,14 @@ private fun CustomerMarketTab(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(recentlyOrdered, key = { "recent_${it.id}" }) { prod ->
                                 val qty = cartQuantities[prod.id] ?: 0
+                                val cardExt = LocalEmoKartExtendedColors.current
                                 Card(
                                     modifier = Modifier
                                         .width(214.dp)
                                         .testTag("order_again_card_${prod.id}"),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    border = BorderStroke(1.2.dp, cardExt.cardGlowBorder)
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1960,10 +1976,12 @@ private fun CustomerMarketTab(
                             vp.firstNotNullOfOrNull { it.offerTag?.takeIf { t -> t.isNotBlank() } }
                                 ?: vp.maxOfOrNull { it.effectiveDiscountPercent() }?.takeIf { it > 0 }?.let { "UP TO $it% OFF" }
                         }
+                        val shopExt = LocalEmoKartExtendedColors.current
                         Card(
                             modifier = Modifier.width(248.dp),
                             shape = RoundedCornerShape(18.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = if (shopExt.isDark) 0.dp else 2.dp),
+                            border = BorderStroke(1.2.dp, shopExt.cardGlowBorder),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Column {
@@ -2074,11 +2092,12 @@ private fun CustomerMarketTab(
             } else {
                 items(products, key = { it.id }) { prod ->
                     val qty = cartQuantities[prod.id] ?: 0
+                    val prodExt = LocalEmoKartExtendedColors.current
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        elevation = CardDefaults.cardElevation(defaultElevation = if (prodExt.isDark) 0.dp else 1.dp),
+                        border = BorderStroke(1.2.dp, prodExt.cardGlowBorder)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -2212,6 +2231,8 @@ private fun CategoryStoryBubble(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val ext = LocalEmoKartExtendedColors.current
+    val tileShape = if (selected) RoundedCornerShape(20.dp) else CircleShape
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.clickable(onClick = onClick)
@@ -2219,19 +2240,25 @@ private fun CategoryStoryBubble(
         Box(
             modifier = Modifier
                 .size(66.dp)
-                .clip(CircleShape)
-                .border(
-                    width = if (selected) 2.5.dp else 1.2.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    shape = CircleShape
+                .clip(tileShape)
+                .background(
+                    Brush.verticalGradient(
+                        if (selected) listOf(ext.categorySelectedStart, ext.categorySelectedEnd)
+                        else listOf(ext.categoryTileBgStart, ext.categoryTileBgEnd)
+                    )
                 )
-                .padding(3.dp)
+                .border(
+                    width = if (selected) 2.2.dp else 1.3.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else ext.cardGlowBorder,
+                    shape = tileShape
+                )
+                .padding(4.dp)
         ) {
             if (fallbackResId != null) {
                 Image(
                     painter = painterResource(fallbackResId),
                     contentDescription = label,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    modifier = Modifier.fillMaxSize().clip(tileShape),
                     contentScale = ContentScale.Crop
                 )
             } else {
@@ -2241,7 +2268,7 @@ private fun CategoryStoryBubble(
                     iconName = iconName,
                     categoryCode = categoryCode,
                     contentDescription = label,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    modifier = Modifier.fillMaxSize().clip(tileShape)
                 )
             }
         }
@@ -2264,23 +2291,32 @@ private fun ZomatoAddStepper(
     onDelta: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ext = LocalEmoKartExtendedColors.current
     if (quantity <= 0) {
-        Button(
-            onClick = onAdd,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        Box(
             modifier = modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(ext.addButtonStart, ext.addButtonEnd)
+                    )
+                )
+                .clickable(onClick = onAdd)
+                .defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text("ADD +", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
+            Text(
+                "ADD +",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = ext.onAddButton
+            )
         }
     } else {
         Surface(
             color = MaterialTheme.colorScheme.primary,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(20.dp),
             modifier = modifier
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2417,7 +2453,7 @@ private fun CustomerCartCheckoutTab(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text("Your EmoKart basket is empty", style = MaterialTheme.typography.titleMedium)
+                        Text("Your Aaharee basket is empty", style = MaterialTheme.typography.titleMedium)
                         Text("Explore local Food, Grocery & Fresh Sabzi on the Explore tab.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -2915,9 +2951,10 @@ private fun CustomerCartCheckoutTab(
                             }
                             HorizontalDivider()
                             BillRow("Item Subtotal", FormatUtils.inr(breakdown.subtotal))
-                            if (breakdown.packagingFee > 0) {
-                                BillRow("Packaging Fee", FormatUtils.inr(breakdown.packagingFee))
-                            }
+                            BillRow(
+                                label = "Packaging Charges",
+                                value = if (breakdown.packagingFee > 0.0) FormatUtils.inr(breakdown.packagingFee) else "FREE"
+                            )
                             BillRow(
                                 label = if (breakdown.isFreeDelivery) "Delivery Fee (Free)" else "Delivery Fee (${breakdown.distanceKm} km)",
                                 value = if (breakdown.isFreeDelivery) "FREE" else FormatUtils.inr(breakdown.deliveryFee)

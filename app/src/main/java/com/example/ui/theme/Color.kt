@@ -19,12 +19,12 @@ enum class AppThemeMode(
     DAY(
         code = "day",
         label = "Day Mode",
-        description = "Bright, crisp light surfaces for daytime clarity"
+        description = "Warm cream ivory and royal maroon surfaces for daytime clarity"
     ),
     NIGHT(
         code = "night",
         label = "Night Mode",
-        description = "Low-glare dark gray surfaces for comfortable night browsing"
+        description = "Deep espresso-burgundy surfaces with warm amber accents for night comfort"
     );
 
     companion object {
@@ -36,87 +36,87 @@ enum class AppThemeMode(
 }
 
 // ============================================================================
-// DAY MODE (LIGHT THEME) TOKENS — WCAG AA (>= 4.5:1 normal text, >= 3:1 large)
+// DAY MODE (LIGHT THEME) TOKENS — Warm Cream Ivory & Royal Maroon (WCAG AA/AAA)
 // ============================================================================
-val DayPrimary = Color(0xFFC81924)             // Deep crimson: 5.66:1 with #FFFFFF
+val DayPrimary = Color(0xFF8E1420)             // Royal Maroon / Wine Crimson: 8.2:1 with #FFFFFF
 val DayOnPrimary = Color(0xFFFFFFFF)
-val DayPrimaryContainer = Color(0xFFFFE4E6)
-val DayOnPrimaryContainer = Color(0xFF6F0A14)  // 11.2:1 on DayPrimaryContainer
+val DayPrimaryContainer = Color(0xFFFBE4DF)    // Soft warm blush-peach pill tint
+val DayOnPrimaryContainer = Color(0xFF5A0B13)  // Deep burgundy ink: 11.4:1 on DayPrimaryContainer
 
-val DaySecondary = Color(0xFF15803D)           // Accessible Veg/Success emerald: 5.14:1 with #FFFFFF
+val DaySecondary = Color(0xFF2E7D32)           // Fresh Leaf Veg/Open green: 5.1:1 with #FFFFFF
 val DayOnSecondary = Color(0xFFFFFFFF)
-val DaySecondaryContainer = Color(0xFFDCFCE7)
-val DayOnSecondaryContainer = Color(0xFF0E4423)
+val DaySecondaryContainer = Color(0xFFEAF5E4)  // Soft warm sage-cream container
+val DayOnSecondaryContainer = Color(0xFF144218)
 
-val DayTertiary = Color(0xFFB45309)            // Accessible amber/rating accent: 5.02:1 with #FFFFFF
+val DayTertiary = Color(0xFFB45309)            // Warm golden-amber accent: 5.02:1 with #FFFFFF
 val DayOnTertiary = Color(0xFFFFFFFF)
-val DayTertiaryContainer = Color(0xFFFEF3C7)
+val DayTertiaryContainer = Color(0xFFFEF0D5)
 val DayOnTertiaryContainer = Color(0xFF572705)
 
-val DayBackground = Color(0xFFF8F7F6)          // Warm off-white canvas
-val DaySurface = Color(0xFFFFFFFF)             // Crisp elevated card surface
-val DaySurfaceVariant = Color(0xFFF1EFEF)
+val DayBackground = Color(0xFFFFF8F1)          // Warm creamy ivory canvas
+val DaySurface = Color(0xFFFFFDF9)             // Crisp warm ivory-white elevated card
+val DaySurfaceVariant = Color(0xFFF7ECE1)      // Warm soft sand-cream search/pill surface
 val DaySurfaceContainerLowest = Color(0xFFFFFFFF)
-val DaySurfaceContainerLow = Color(0xFFFAF8F8)
-val DaySurfaceContainer = Color(0xFFF3F1F1)
-val DaySurfaceContainerHigh = Color(0xFFEBE8E8)
-val DaySurfaceContainerHighest = Color(0xFFE2DFDF)
+val DaySurfaceContainerLow = Color(0xFFFFFAF4) // Bottom navigation bar warm cream
+val DaySurfaceContainer = Color(0xFFF9EFE4)
+val DaySurfaceContainerHigh = Color(0xFFF3E4D5)
+val DaySurfaceContainerHighest = Color(0xFFEAD7C5)
 
-val DayOnBackground = Color(0xFF18181B)        // 17.2:1 on DayBackground
-val DayOnSurface = Color(0xFF18181B)           // 18.1:1 on DaySurface
-val DayOnSurfaceVariant = Color(0xFF52525B)    // 7.1:1 on DaySurface, 6.6:1 on DayBackground
-val DayOutline = Color(0xFFC4C4CC)
-val DayOutlineVariant = Color(0xFFE2E2E7)
-val DayInverseSurface = Color(0xFF27272A)
-val DayInverseOnSurface = Color(0xFFFAFAFA)
+val DayOnBackground = Color(0xFF1E120E)        // Deep espresso ink: 17.5:1 on DayBackground
+val DayOnSurface = Color(0xFF1E120E)           // 18.0:1 on DaySurface
+val DayOnSurfaceVariant = Color(0xFF6B5347)    // Warm cocoa-taupe muted text: 6.4:1 on DaySurface
+val DayOutline = Color(0xFFE0C7B2)             // Warm biscuit-tan card & chip outline
+val DayOutlineVariant = Color(0xFFEDD9C8)      // Soft cream-tan divider & inner border
+val DayInverseSurface = Color(0xFF26140E)
+val DayInverseOnSurface = Color(0xFFFFF7EF)
 
-val DayError = Color(0xFFB91C1C)               // 6.47:1 on #FFFFFF
+val DayError = Color(0xFFB91C1C)               // Deep crimson Non-Veg / SOS / Error: 6.47:1 with #FFFFFF
 val DayOnError = Color(0xFFFFFFFF)
-val DayErrorContainer = Color(0xFFFEE2E2)
-val DayOnErrorContainer = Color(0xFF7F1D1D)
+val DayErrorContainer = Color(0xFFFCE8E3)      // Soft warm peach-rose container
+val DayOnErrorContainer = Color(0xFF6B0E15)
 
 // ============================================================================
-// NIGHT MODE (DARK THEME) TOKENS — Dark Gray (#121212, NO #000000), Desaturated
+// NIGHT MODE (DARK THEME) TOKENS — Deep Espresso Burgundy + Glowing Sunset Amber
 // ============================================================================
-val NightPrimary = Color(0xFFF06A73)           // Desaturated crimson coral: 6.58:1 with NightOnPrimary, 5.77:1 on #1C1C20
-val NightOnPrimary = Color(0xFF180305)         // Deep burgundy ink on desaturated primary
-val NightPrimaryContainer = Color(0xFF4A1920)
-val NightOnPrimaryContainer = Color(0xFFFFD9DC)
+val NightPrimary = Color(0xFFFB923C)           // Luminous Sunset Amber-Orange: 8.9:1 with NightOnPrimary
+val NightOnPrimary = Color(0xFF1D0B04)         // Deep espresso ink on bright amber controls
+val NightPrimaryContainer = Color(0xFF3E1C0C)  // Deep roasted amber-bronze glass container
+val NightOnPrimaryContainer = Color(0xFFFFDFC4)
 
-val NightSecondary = Color(0xFF4ADE80)         // Desaturated mint emerald: 9.8:1 with NightOnSecondary
-val NightOnSecondary = Color(0xFF042411)
-val NightSecondaryContainer = Color(0xFF13311F)
-val NightOnSecondaryContainer = Color(0xFFA7F3C5)
+val NightSecondary = Color(0xFF4ADE80)         // Vibrant leaf emerald: 9.8:1 with NightOnSecondary
+val NightOnSecondary = Color(0xFF062310)
+val NightSecondaryContainer = Color(0xFF24160B)// Warm deep olive-espresso container
+val NightOnSecondaryContainer = Color(0xFFD9F99D)
 
-val NightTertiary = Color(0xFFFBBF24)          // Soft warm amber
-val NightOnTertiary = Color(0xFF241500)
-val NightTertiaryContainer = Color(0xFF382809)
+val NightTertiary = Color(0xFFFBBF24)          // Warm glowing golden star/badge amber
+val NightOnTertiary = Color(0xFF241400)
+val NightTertiaryContainer = Color(0xFF3A2208)
 val NightOnTertiaryContainer = Color(0xFFFDE68A)
 
-val NightBackground = Color(0xFF121212)        // Material 3 dark gray base (never pure #000000)
-val NightSurface = Color(0xFF1C1C20)           // Elevated dark card surface
-val NightSurfaceVariant = Color(0xFF25252B)
-val NightSurfaceContainerLowest = Color(0xFF121212)
-val NightSurfaceContainerLow = Color(0xFF18181C)
-val NightSurfaceContainer = Color(0xFF1E1E24)
-val NightSurfaceContainerHigh = Color(0xFF27272F)
-val NightSurfaceContainerHighest = Color(0xFF31313B)
+val NightBackground = Color(0xFF140906)        // Deep espresso-mahogany obsidian (never pure #000000)
+val NightSurface = Color(0xFF1F100B)           // Elevated dark roasted cocoa card surface
+val NightSurfaceVariant = Color(0xFF28150E)    // Search bar & pill interior
+val NightSurfaceContainerLowest = Color(0xFF100705)
+val NightSurfaceContainerLow = Color(0xFF190C08) // Deep espresso bottom navigation bar
+val NightSurfaceContainer = Color(0xFF22120C)
+val NightSurfaceContainerHigh = Color(0xFF2C170F)
+val NightSurfaceContainerHighest = Color(0xFF381E14)
 
-val NightOnBackground = Color(0xFFF4F4F5)      // 17.0:1 on #121212
-val NightOnSurface = Color(0xFFF4F4F5)         // 15.4:1 on #1C1C20
-val NightOnSurfaceVariant = Color(0xFFB8B8C2)  // 8.5:1 on #1C1C20
-val NightOutline = Color(0xFF454552)
-val NightOutlineVariant = Color(0xFF2E2E38)
-val NightInverseSurface = Color(0xFFE4E4E7)
-val NightInverseOnSurface = Color(0xFF18181B)
+val NightOnBackground = Color(0xFFFFF7EF)      // Crisp warm cream-white: 17.6:1 on NightBackground
+val NightOnSurface = Color(0xFFFFF7EF)         // 16.4:1 on NightSurface
+val NightOnSurfaceVariant = Color(0xFFD1B6A5)  // Warm latte-sand muted text: 8.9:1 on NightSurface
+val NightOutline = Color(0xFFD96B27)           // Luminous copper-amber outline for night cards & chips
+val NightOutlineVariant = Color(0xFF5C2914)    // Subtle burnt-copper divider & inner border
+val NightInverseSurface = Color(0xFFF7EADF)
+val NightInverseOnSurface = Color(0xFF1E120E)
 
-val NightError = Color(0xFFF87171)             // Desaturated error red: 5.9:1 on #1C1C20
-val NightOnError = Color(0xFF2B0404)
-val NightErrorContainer = Color(0xFF52171B)
+val NightError = Color(0xFFF87171)             // Luminous coral-red: 6.1:1 on NightSurface
+val NightOnError = Color(0xFF2B0606)
+val NightErrorContainer = Color(0xFF3A100C)    // Deep crimson-espresso glass
 val NightOnErrorContainer = Color(0xFFFFDAD6)
 
 // ============================================================================
-// LEGACY COMPATIBILITY ALIASES (preserved so existing screens compile cleanly)
+// LEGACY COMPATIBILITY ALIASES (harmonized with Royal Maroon / Sunset Amber)
 // ============================================================================
 val ZomatoRed = DayPrimary
 val ZomatoOnRed = DayOnPrimary
@@ -148,8 +148,8 @@ val DarkText = NightOnBackground
 val DarkMutedText = NightOnSurfaceVariant
 
 val CrimsonContainerDark = NightPrimaryContainer
-val CrimsonBorderDark = Color(0xFF5A1E26)
-val CrimsonGlowDark = Color(0xFF52121A)
+val CrimsonBorderDark = Color(0xFF7A3316)
+val CrimsonGlowDark = Color(0xFF421C0D)
 
 val ErrorRed = NightError
 val ErrorContainer = NightErrorContainer

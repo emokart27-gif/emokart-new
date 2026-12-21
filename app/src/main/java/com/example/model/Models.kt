@@ -742,9 +742,9 @@ data class LegalSettings(
 ) {
     companion object {
         const val DEFAULT_TERMS =
-            "Welcome to EmoKart India. By registering as a Customer, Vendor Partner, or Delivery Partner, you agree to provide accurate Indian mobile numbers, valid 6-digit PIN codes, and comply with all local food safety (FSSAI) and marketplace guidelines. Vendors must maintain accurate catalog pricing and hygiene standards. Delivery Partners must complete deliveries responsibly and safely."
+            "Welcome to Aaharee India. By registering as a Customer, Vendor Partner, or Delivery Partner, you agree to provide accurate Indian mobile numbers, valid 6-digit PIN codes, and comply with all local food safety (FSSAI) and marketplace guidelines. Vendors must maintain accurate catalog pricing and hygiene standards. Delivery Partners must complete deliveries responsibly and safely."
         const val DEFAULT_PRIVACY =
-            "EmoKart respects your privacy. We collect your name, phone number, delivery address, 6-digit PIN code, and foreground GPS coordinates solely to validate serviceable areas, route orders, and power live delivery tracking. We do not sell personal information to third parties."
+            "Aaharee respects your privacy. We collect your name, phone number, delivery address, 6-digit PIN code, and foreground GPS coordinates solely to validate serviceable areas, route orders, and power live delivery tracking. We do not sell personal information to third parties."
         const val DEFAULT_REFUND =
             "Orders cancelled before the Vendor marks status as Preparing qualify for a 100% instant wallet/source refund. Damaged, spoiled, or missing food, grocery, or vegetable items reported within 2 hours of delivery via Help & Support are eligible for full or partial refund after verification."
     }
@@ -769,6 +769,7 @@ data class DeliverySettings(
     val perKmCharge: Double = 8.0,
     val deliveryRadiusKm: Double = 10.0,
     val platformFee: Double = 5.0,
+    val defaultPackagingCharge: Double = 0.0,
     val orderGstPercent: Double = 0.0,
     val partnerDispatchRadiusKm: Double = 5.0,
     val offerTimeoutSeconds: Int = 30,
@@ -794,21 +795,21 @@ data class DeliverySettings(
 data class UpiConfigSettings(
     val upiEnabled: Boolean = false,
     val merchantUpiId: String = "",
-    val merchantPayeeName: String = "EmoKart Marketplace",
+    val merchantPayeeName: String = "Aaharee Marketplace",
     val merchantCode: String = "5411",
-    val transactionNotePrefix: String = "EmoKart Order"
+    val transactionNotePrefix: String = "Aaharee Order"
 )
 
 data class GooglePayConfigSettings(
     val googlePayEnabled: Boolean = true,
     val environment: String = "TEST", // TEST or PRODUCTION
     val merchantId: String = "",
-    val merchantName: String = "EmoKart Marketplace",
+    val merchantName: String = "Aaharee Marketplace",
     val merchantVpa: String = "",
     val gatewayName: String = "",
     val gatewayMerchantId: String = "",
     val merchantCategoryCode: String = "5411",
-    val transactionNotePrefix: String = "EmoKart Order"
+    val transactionNotePrefix: String = "Aaharee Order"
 ) {
     fun hasDirectGpayVpa(): Boolean = merchantVpa.trim().isNotBlank()
     fun hasFutureApiIntegration(): Boolean =
@@ -1353,6 +1354,12 @@ object OrderFinancialCalculator {
         if (delivery.enableShopWiseMinOrder) vendor.minOrderAmount.coerceAtLeast(0.0)
         else delivery.globalMinOrderAmount.coerceAtLeast(0.0)
 
+    fun effectivePackagingFee(vendor: Vendor, delivery: DeliverySettings): Double =
+        round2(
+            if (vendor.packagingFee > 0.0) vendor.packagingFee.coerceAtLeast(0.0)
+            else delivery.defaultPackagingCharge.coerceAtLeast(0.0)
+        )
+
     fun compute(
         vendor: Vendor,
         primaryCategory: String,
@@ -1383,7 +1390,7 @@ object OrderFinancialCalculator {
         val deliveryFee = if (isFreeDelivery) 0.0
         else round2((delivery.baseDeliveryCharge + distKm * delivery.perKmCharge).coerceAtLeast(0.0))
 
-        val packaging = round2(vendor.packagingFee.coerceAtLeast(0.0))
+        val packaging = effectivePackagingFee(vendor, delivery)
         val platformFee = round2(delivery.platformFee.coerceAtLeast(0.0))
         val orderGstPercent = round2(delivery.orderGstPercent.coerceIn(0.0, 28.0))
         val orderGstAmount = round2(((subtotal + packaging).coerceAtLeast(0.0)) * (orderGstPercent / 100.0))
@@ -1601,7 +1608,7 @@ object VendorDashboardMetricsCalculator {
         withdrawals: List<WithdrawalRequest>
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("EmoKart Vendor Payout Statement,${vendor?.shopName?.replace(",", " ") ?: "Store"}")
+        sb.appendLine("Aaharee Vendor Payout Statement,${vendor?.shopName?.replace(",", " ") ?: "Store"}")
         sb.appendLine("Order ID,Status,Customer,Subtotal,Packaging,Commission %,Commission Amt,Taxes (GST/TCS/TDS),Refund,Net Payout")
         orders.filter { it.status in setOf("DELIVERED", "REFUNDED") }.forEach { ord ->
             val taxes = round2(ord.gstAmount + ord.tcsAmount + ord.vendorTdsAmount)
@@ -1812,9 +1819,9 @@ data class AppReleaseConfig(
     val recommendedUpdateMode: String = "FLEXIBLE", // NONE, FLEXIBLE, IMMEDIATE
     val maintenanceMode: Boolean = false,
     val maintenanceTitle: String = "Scheduled Maintenance",
-    val maintenanceMessage: String = "EmoKart is undergoing a brief update to serve you better. Please check back in a few minutes.",
+    val maintenanceMessage: String = "Aaharee is undergoing a brief update to serve you better. Please check back in a few minutes.",
     val updateTitle: String = "Update Available on Google Play",
-    val updateMessage: String = "A newer version of EmoKart is available on Google Play with faster delivery tracking and reliability improvements.",
+    val updateMessage: String = "A newer version of Aaharee is available on Google Play with faster delivery tracking and reliability improvements.",
     val playStorePackageName: String = "com.aistudio.emokart.xkqtzm",
     val playRecoveryPromptEnabled: Boolean = true,
     val releaseNotes: String = "",

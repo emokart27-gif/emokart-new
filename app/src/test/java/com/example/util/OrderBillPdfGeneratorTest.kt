@@ -70,7 +70,7 @@ class OrderBillPdfGeneratorTest {
         assertNull(summary.paymentReference)
         assertEquals(420.0, summary.amountPaid, 0.001)
         assertEquals(0.0, summary.balanceDue, 0.001)
-        assertEquals("EmoKart_COD_Bill_991234.pdf", OrderBillPdfGenerator.suggestedFileName(codOrder))
+        assertEquals("Aaharee_COD_Bill_991234.pdf", OrderBillPdfGenerator.suggestedFileName(codOrder))
     }
 
     @Test
@@ -97,6 +97,6 @@ class OrderBillPdfGeneratorTest {
         assertNull(summary.collectedByLabel)
         assertEquals(585.5, summary.amountPaid, 0.001)
         assertEquals(0.0, summary.balanceDue, 0.001)
-        assertEquals("EmoKart_Online_Bill_778899.pdf", OrderBillPdfGenerator.suggestedFileName(onlineOrder))
+        assertEquals("Aaharee_Online_Bill_778899.pdf", OrderBillPdfGenerator.suggestedFileName(onlineOrder))
     }
 }

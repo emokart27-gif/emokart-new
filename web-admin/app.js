@@ -565,7 +565,7 @@ async function bootstrap() {
         detachListeners();
         await signOut(state.auth);
         showBanner(
-          `Access denied for ${user.email || "this account"}. Please sign in with an authorized EmoKart Admin Google account.`
+          `Access denied for ${user.email || "this account"}. Please sign in with an authorized Aaharee Admin Google account.`
         );
         return;
       }

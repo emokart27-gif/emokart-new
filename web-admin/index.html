@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#E54B4B" />
-  <title>EmoKart Admin — Full Web Console</title>
+  <meta name="theme-color" content="#662402" />
+  <title>Aaharee Admin — Full Web Console</title>
+  <link rel="icon" type="image/png" href="./aaharee-logo.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -12,9 +13,9 @@
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-badge" aria-hidden="true">EK</div>
+        <img src="./aaharee-logo.png" alt="Aaharee Logo" class="brand-badge" style="object-fit:cover;padding:0;border-radius:50%;" />
         <div>
-          <h1 class="brand-title">EmoKart Admin</h1>
+          <h1 class="brand-title">Aaharee Admin</h1>
           <p id="headerLiveSummary" class="brand-subtitle">Full Cross-Device Web Console</p>
         </div>
       </div>
@@ -34,7 +35,7 @@
     <main id="loginView" class="login-wrapper">
       <section class="card login-card" aria-labelledby="loginHeading">
         <div class="pill-badge">Authorized Admin Access Only</div>
-        <h2 id="loginHeading" class="login-title">Sign in to EmoKart Admin</h2>
+        <h2 id="loginHeading" class="login-title">Sign in to Aaharee Admin</h2>
         <p class="muted">
           Full access to Orders, Vendors, Users, Delivery Partners, Products, Categories, Banners,
           Coupons, Payment Gateways, Commissions, Payouts, Flagged Users, Support &amp; Settings.
@@ -47,7 +48,7 @@
         </button>
 
         <p class="helper-note">
-          Protected by Firebase Authentication &amp; Firestore Security Rules. Only verified EmoKart Admin
+          Protected by Firebase Authentication &amp; Firestore Security Rules. Only verified Aaharee Admin
           Google accounts are permitted to access live data.
         </p>
       </section>
@@ -363,22 +364,28 @@
           </div>
           <div class="two-col-grid">
             <form id="deliverySettingsForm" class="card form-stack">
-              <h3 class="card-title">Platform Fee, GST &amp; Delivery Settings</h3>
+              <h3 class="card-title">Platform Fee, Packaging, GST &amp; Delivery Settings</h3>
               <div class="grid-2">
                 <label class="field">
                   <span>Platform Fee (₹)</span>
                   <input id="inputPlatformFee" type="number" step="0.5" min="0" max="1000" class="input" required />
                 </label>
                 <label class="field">
-                  <span>Order GST (%)</span>
-                  <input id="inputOrderGst" type="number" step="0.5" min="0" max="28" class="input" required />
+                  <span>Default Packaging Charges (₹)</span>
+                  <input id="inputDefaultPackagingCharge" type="number" step="1" min="0" max="1000" class="input" required />
                 </label>
               </div>
               <div class="grid-2">
                 <label class="field">
+                  <span>Order GST (%)</span>
+                  <input id="inputOrderGst" type="number" step="0.5" min="0" max="28" class="input" required />
+                </label>
+                <label class="field">
                   <span>Base Delivery Charge (₹)</span>
                   <input id="inputBaseDelivery" type="number" step="1" min="0" max="10000" class="input" required />
                 </label>
+              </div>
+              <div class="grid-2">
                 <label class="field">
                   <span>Per-Km Delivery Charge (₹)</span>
                   <input id="inputPerKm" type="number" step="0.5" min="0" max="1000" class="input" required />

@@ -206,7 +206,7 @@ private fun AppContent(
                 title = { Text("Enable Order & Delivery Alerts") },
                 text = {
                     Text(
-                        "EmoKart uses notifications to alert you about live order acceptance, food preparation, delivery arrival OTPs, and important account updates. You can still browse and order normally if you decline."
+                        "Aaharee uses notifications to alert you about live order acceptance, food preparation, delivery arrival OTPs, and important account updates. You can still browse and order normally if you decline."
                     )
                 },
                 confirmButton = {

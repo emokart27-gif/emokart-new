@@ -318,7 +318,7 @@ fun FlexibleUpdateBanner(
                         )
                         Text(
                             text = if (showDownloaded) {
-                                "Restart EmoKart to finish installing the Google Play update."
+                                "Restart Aaharee to finish installing the Google Play update."
                             } else if (uiState.isDownloadingFlexible) {
                                 "Downloading update from Google Play (${(uiState.downloadProgress * 100).toInt()}%)..."
                             } else {
@@ -379,11 +379,13 @@ fun AdminAppReleaseAndSyncTab(
     syncHealth: SyncHealthState,
     recentSyncEvents: List<SyncBroadcastEvent>,
     isPlayReviewSession: Boolean = false,
+    playReviewEditedCount: Int = 0,
     authorizedReviewAdmins: List<AuthorizedReviewAdmin> = emptyList(),
     onAddAuthorizedReviewAdmin: (email: String, label: String) -> Unit = { _, _ -> },
     onRemoveAuthorizedReviewAdmin: (emailKey: String) -> Unit = {},
     onUpgradeToLiveGoogleAdmin: () -> Unit = {},
     onSyncLiveCloudIntoReview: () -> Unit = {},
+    onResetPlayReviewOverrides: () -> Unit = {},
     onSaveReleaseConfig: (AppReleaseConfig) -> Unit,
     onCheckLivePlayUpdate: () -> Unit = {},
     onLaunchPlayUpdate: (Boolean) -> Unit = {},
@@ -615,7 +617,7 @@ fun AdminAppReleaseAndSyncTab(
                             )
                             Text(
                                 if (isPlayReviewSession) {
-                                    "Live Cloud Read Sync active • Upgrade via Google Sign-In for live cloud writes."
+                                    "Live App Sync active ($playReviewEditedCount updated section${if (playReviewEditedCount == 1) "" else "s"}) • Sign in with Google for multi-device Cloud writes."
                                 } else {
                                     "Authorize a Play Console review Google email for full live two-way Firestore sync."
                                 },
@@ -632,7 +634,7 @@ fun AdminAppReleaseAndSyncTab(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                "Play Policy Zero-Trust Sync: Live Cloud Read Sync (release policy, fees, legal, filters, global sync events) is active now. Sign in below with a Google account authorized by a Primary Admin to enable full two-way Live Cloud Write Sync without exposing payment gateway secrets.",
+                                "Live App Sync Active: Changes made here (Packaging Charges, Delivery Fees, Banners, Categories, Products, Vendors, Coupons, Release Policy) immediately reflect across Customer, Vendor, and Partner screens on this device even after exiting Admin. Sign in below with an authorized Google account to broadcast changes to all other devices via Cloud Firestore.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(12.dp)
@@ -648,6 +650,17 @@ fun AdminAppReleaseAndSyncTab(
                             Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Sync Live Cloud Settings Now")
+                        }
+                        if (playReviewEditedCount > 0) {
+                            OutlinedButton(
+                                onClick = onResetPlayReviewOverrides,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("play_review_reset_overrides_button")
+                            ) {
+                                Text("Reset $playReviewEditedCount Local Review Override${if (playReviewEditedCount == 1) "" else "s"} to Cloud")
+                            }
                         }
                         GoogleSignInButton(
                             onAuthSuccess = {

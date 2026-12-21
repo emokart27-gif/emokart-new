@@ -994,12 +994,12 @@ private fun buildPayoutStatementCsv(
 private fun shareAndCopyCsv(context: Context, csv: String) {
     runCatching {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("EmoKart Payout Statement CSV", csv))
+        cm?.setPrimaryClip(ClipData.newPlainText("Aaharee Payout Statement CSV", csv))
     }
     runCatching {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
-            putExtra(Intent.EXTRA_SUBJECT, "EmoKart Vendor Payout Statement")
+            putExtra(Intent.EXTRA_SUBJECT, "Aaharee Vendor Payout Statement")
             putExtra(Intent.EXTRA_TEXT, csv)
         }
         context.startActivity(Intent.createChooser(sendIntent, "Export Payout Statement (CSV)"))

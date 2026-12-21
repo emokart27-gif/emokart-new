@@ -898,7 +898,7 @@ fun PartnerProfileScreenTab(
             title = { Text("Use Location for Rider Base Address?") },
             text = {
                 Text(
-                    "EmoKart uses your foreground location when you tap GPS to fill your 6-digit PIN code and base delivery zone. You can also enter your PIN and address manually."
+                    "Aaharee uses your foreground location when you tap GPS to fill your 6-digit PIN code and base delivery zone. You can also enter your PIN and address manually."
                 )
             },
             confirmButton = {

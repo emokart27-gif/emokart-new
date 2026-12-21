@@ -244,7 +244,7 @@ fun LandingPortalScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top bar with EmoKart Logo & Back to Explore
+            // Top bar with Aaharee Logo & Back to Explore
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -252,8 +252,8 @@ fun LandingPortalScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Image(
-                        painter = painterResource(R.drawable.ic_emokart_logo),
-                        contentDescription = "EmoKart Logo",
+                        painter = painterResource(R.drawable.ic_aaharee_logo),
+                        contentDescription = "Aaharee Logo",
                         modifier = Modifier
                             .size(46.dp)
                             .clip(CircleShape)
@@ -263,7 +263,7 @@ fun LandingPortalScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            "EmoKart",
+                            "Aaharee",
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.ExtraBold
@@ -329,7 +329,7 @@ fun LandingPortalScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Your Registered EmoKart Profiles", style = MaterialTheme.typography.titleSmall)
+                        Text("Your Registered Aaharee Profiles", style = MaterialTheme.typography.titleSmall)
                         myAccounts.forEach { acc ->
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
@@ -487,7 +487,7 @@ fun LandingPortalScreen(
 
                                 HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
                                 Text(
-                                    text = "By continuing, you agree to EmoKart's policies:",
+                                    text = "By continuing, you agree to Aaharee's policies:",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -518,7 +518,7 @@ fun LandingPortalScreen(
                             }
 
                             1 -> {
-                                Text("Create New EmoKart Account", style = MaterialTheme.typography.titleMedium)
+                                Text("Create New Aaharee Account", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     "Register directly with your Indian WhatsApp number — no Google account required.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -565,7 +565,7 @@ fun LandingPortalScreen(
                                             )
                                         }
                                         Text(
-                                            "Use EmoKart in your Indian language (you can change it anytime later).",
+                                            "Use Aaharee in your Indian language (you can change it anytime later).",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -910,7 +910,7 @@ fun LandingPortalScreen(
             title = { Text("Use Location to Auto-Fill Address?") },
             text = {
                 Text(
-                    "EmoKart uses your foreground location only when you tap GPS to auto-fill your 6-digit PIN code and locality. Location access is optional — you can always type your 6-digit PIN and address manually."
+                    "Aaharee uses your foreground location only when you tap GPS to auto-fill your 6-digit PIN code and locality. Location access is optional — you can always type your 6-digit PIN and address manually."
                 )
             },
             confirmButton = {

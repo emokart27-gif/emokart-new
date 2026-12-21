@@ -52,14 +52,40 @@ object NotificationPopupGuard {
         "REJECTED"
     )
 
+    val VENDOR_GOVERNANCE_TYPES: Set<String> = setOf(
+        "STORE_OVERRIDE_CHANGED",
+        "MENU_POLICY_UPDATED",
+        "COMPLIANCE_VERIFIED",
+        "VENDOR_APPROVED",
+        "VENDOR_REJECTED",
+        "VENDOR_SUSPENDED",
+        "VENDOR_REACTIVATED",
+        "MENU_CHANGE_APPROVED",
+        "MENU_CHANGE_REJECTED"
+    )
+
+    /**
+     * Routine admin configuration / store-override updates stay quietly inside the in-app
+     * Notification Center instead of interrupting the Android OS notification tray.
+     */
+    val INBOX_ONLY_NOTIFICATION_TYPES: Set<String> = setOf(
+        "STORE_OVERRIDE_CHANGED",
+        "MENU_POLICY_UPDATED",
+        "COMPLIANCE_VERIFIED"
+    )
+
+    private const val DEV_TEST_VENDOR_ID = "ven_dev_test_8093432712"
+
     enum class SkipReason(val code: String) {
         NO_ACTIVE_SESSION("no_active_session"),
+        RECIPIENT_MISMATCH("recipient_mismatch"),
         INITIAL_SNAPSHOT_REPLAY("initial_snapshot_replay"),
         ALREADY_READ_OR_DISMISSED("already_read_or_dismissed"),
         ALREADY_SEEN("already_seen"),
         OLDER_THAN_CUTOFF("older_than_cutoff"),
         EXPIRED_TTL("expired_ttl"),
         ROLE_MISMATCH("role_mismatch"),
+        INBOX_ONLY_TYPE("inbox_only_type"),
         DUPLICATE_KEY("duplicate_key"),
         UNCHANGED_ORDER_STATUS("unchanged_order_status")
     }
@@ -150,6 +176,10 @@ object NotificationPopupGuard {
             logDecision(false, notif.id, collapseKey, SkipReason.NO_ACTIVE_SESSION.code)
             return PopupDecision.Skip(SkipReason.NO_ACTIVE_SESSION, collapseKey)
         }
+        if (notif.recipientAuthUid.isNotBlank() && notif.recipientAuthUid != activeUid) {
+            logDecision(false, notif.id, collapseKey, SkipReason.RECIPIENT_MISMATCH.code)
+            return PopupDecision.Skip(SkipReason.RECIPIENT_MISMATCH, collapseKey)
+        }
         if (isInitialSnapshot) {
             logDecision(false, notif.id, collapseKey, SkipReason.INITIAL_SNAPSHOT_REPLAY.code)
             return PopupDecision.Skip(SkipReason.INITIAL_SNAPSHOT_REPLAY, collapseKey)
@@ -162,11 +192,23 @@ object NotificationPopupGuard {
             logDecision(false, notif.id, collapseKey, SkipReason.ALREADY_SEEN.code)
             return PopupDecision.Skip(SkipReason.ALREADY_SEEN, collapseKey)
         }
-        if (notif.targetRole.isNotBlank() && activeRole.isNotBlank() &&
-            !notif.targetRole.equals(activeRole, ignoreCase = true)
+
+        val normalizedType = notif.type.trim().uppercase()
+        val effectiveTargetRole = notif.targetRole.trim().uppercase().ifBlank {
+            if (normalizedType in VENDOR_GOVERNANCE_TYPES) "VENDOR" else ""
+        }
+        if (effectiveTargetRole.isNotBlank() && activeRole.isNotBlank() &&
+            !effectiveTargetRole.equals(activeRole, ignoreCase = true)
         ) {
             logDecision(false, notif.id, collapseKey, SkipReason.ROLE_MISMATCH.code)
             return PopupDecision.Skip(SkipReason.ROLE_MISMATCH, collapseKey)
+        }
+
+        if (normalizedType in INBOX_ONLY_NOTIFICATION_TYPES ||
+            (notif.orderId.trim() == DEV_TEST_VENDOR_ID && normalizedType in VENDOR_GOVERNANCE_TYPES)
+        ) {
+            logDecision(false, notif.id, collapseKey, SkipReason.INBOX_ONLY_TYPE.code)
+            return PopupDecision.Skip(SkipReason.INBOX_ONLY_TYPE, collapseKey)
         }
 
         val createdAtMillis = notif.createdAt?.toDate()?.time ?: 0L

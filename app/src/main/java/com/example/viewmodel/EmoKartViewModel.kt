@@ -93,6 +93,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -110,7 +111,8 @@ data class PortalUiBanner(
 class EmoKartViewModel(
     private val repository: EmoKartRepository,
     private val firebaseAuthUid: String = "",
-    private val sessionStore: UserSessionStore? = null
+    private val sessionStore: UserSessionStore? = null,
+    private val demoAdminStore: DemoAdminStore = DemoAdminStore.shared
 ) : ViewModel() {
 
     private val _sessionUid = MutableStateFlow(firebaseAuthUid)
@@ -136,7 +138,13 @@ class EmoKartViewModel(
     private val _banner = MutableStateFlow<PortalUiBanner?>(null)
     val banner: StateFlow<PortalUiBanner?> = _banner.asStateFlow()
 
-    private val demoAdminStore = DemoAdminStore()
+    val playReviewEditedScopes: StateFlow<Set<String>> = demoAdminStore.editedScopes.asStateFlow()
+
+    private fun usePlayReviewOverlay(scope: String): Flow<Boolean> =
+        combine(_isDemoAdminMode, demoAdminStore.editedScopes) { demo, edited ->
+            demo || (scope in edited)
+        }.distinctUntilChanged()
+
     private val _activeAccountId = MutableStateFlow<String?>(null)
     private val _isAdminSession = MutableStateFlow(false)
     val isAdminSession: StateFlow<Boolean> = _isAdminSession.asStateFlow()
@@ -222,28 +230,28 @@ class EmoKartViewModel(
 
     // --- STREAMS ---
     val legalSettings: StateFlow<LegalSettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.legalSettings else repository.observeLegalSettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_LEGAL).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.legalSettings else repository.observeLegalSettings()
         }.safeStateIn(LegalSettings(), "legal")
 
     val referEarnSettings: StateFlow<ReferEarnSettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.referEarnSettings else repository.observeReferEarnSettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_REFER_EARN).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.referEarnSettings else repository.observeReferEarnSettings()
         }.safeStateIn(ReferEarnSettings(), "refer_earn")
 
     val mapsConfigSettings: StateFlow<MapsConfigSettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.mapsConfigSettings else repository.observeMapsConfigSettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_MAPS_CONFIG).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.mapsConfigSettings else repository.observeMapsConfigSettings()
         }.safeStateIn(MapsConfigSettings(), "maps_config")
 
     val deliverySettings: StateFlow<DeliverySettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.deliverySettings else repository.observeDeliverySettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_DELIVERY_SETTINGS).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.deliverySettings else repository.observeDeliverySettings()
         }.safeStateIn(DeliverySettings(), "delivery_settings")
 
     val cancellationFeePolicy: StateFlow<CancellationFeePolicy> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.cancellationFeePolicy else repository.observeCancellationFeePolicy()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_CANCELLATION_POLICY).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.cancellationFeePolicy else repository.observeCancellationFeePolicy()
         }.safeStateIn(CancellationFeePolicy(), "cancellation_policy")
 
     val liveCloudReleaseConfig: StateFlow<AppReleaseConfig> =
@@ -251,8 +259,8 @@ class EmoKartViewModel(
             .safeStateIn(AppReleaseConfig(), "app_release_live")
 
     val appReleaseConfig: StateFlow<AppReleaseConfig> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.appReleaseConfig else liveCloudReleaseConfig
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_APP_RELEASE).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.appReleaseConfig else liveCloudReleaseConfig
         }.safeStateIn(AppReleaseConfig(), "app_release")
 
     val syncHealth: StateFlow<SyncHealthState> = FirestoreSyncManager.syncHealth
@@ -290,33 +298,33 @@ class EmoKartViewModel(
     val adminResetBusy: StateFlow<Boolean> = _adminResetBusy.asStateFlow()
 
     val googlePayConfigSettings: StateFlow<GooglePayConfigSettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.googlePayConfigSettings else repository.observeGooglePayConfigSettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_GOOGLE_PAY).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.googlePayConfigSettings else repository.observeGooglePayConfigSettings()
         }.safeStateIn(GooglePayConfigSettings(), "google_pay_config")
 
     val paymentGatewayConfig: StateFlow<PaymentGatewayPublicConfig> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.paymentGatewayPublicConfig else repository.observePaymentGatewayPublicConfig()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_PAYMENT_GATEWAYS).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.paymentGatewayPublicConfig else repository.observePaymentGatewayPublicConfig()
         }.safeStateIn(PaymentGatewayPublicConfig(), "payment_gateways_public")
 
     val commissionEngineSettings: StateFlow<CommissionEngineSettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.commissionEngineSettings else repository.observeCommissionEngineSettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_COMMISSION_ENGINE).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.commissionEngineSettings else repository.observeCommissionEngineSettings()
         }.safeStateIn(CommissionEngineSettings(), "commission_engine")
 
     val partnerPayoutSettings: StateFlow<PartnerPayoutSettings> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.partnerPayoutSettings else repository.observePartnerPayoutSettings()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_PARTNER_PAYOUT).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.partnerPayoutSettings else repository.observePartnerPayoutSettings()
         }.safeStateIn(PartnerPayoutSettings(), "partner_payout_config")
 
     val vendorCommissionConfig: StateFlow<VendorCommissionConfig> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.vendorCommissionConfig else repository.observeVendorCommissionConfig()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_VENDOR_COMMISSION).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.vendorCommissionConfig else repository.observeVendorCommissionConfig()
         }.safeStateIn(VendorCommissionConfig(), "vendor_commission_config")
 
     val customerFilterConfig: StateFlow<CustomerFilterConfig> =
-        _isDemoAdminMode.flatMapLatest { demo ->
-            if (demo) demoAdminStore.customerFilterConfig else repository.observeCustomerFilterConfig()
+        usePlayReviewOverlay(DemoAdminStore.SCOPE_CUSTOMER_FILTERS).flatMapLatest { useOverlay ->
+            if (useOverlay) demoAdminStore.customerFilterConfig else repository.observeCustomerFilterConfig()
         }.safeStateIn(CustomerFilterConfig(), "customer_filters")
 
     val onlinePartnerPresences: StateFlow<List<PartnerPresence>> =
@@ -325,21 +333,63 @@ class EmoKartViewModel(
         }.safeStateIn(emptyList(), "partner_presence")
 
     val activeCategories: StateFlow<List<CatalogCategory>> =
-        repository.observeActiveCatalogCategories().safeStateIn(emptyList(), "catalog_categories")
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_CATEGORIES in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) {
+                    demoAdminStore.categories.map { list ->
+                        list.filter { it.active }.sortedBy { it.sortOrder }
+                    }
+                } else {
+                    repository.observeActiveCatalogCategories()
+                }
+            }.safeStateIn(emptyList(), "catalog_categories")
 
     val activeSubCategories: StateFlow<List<CatalogSubCategory>> =
         combine(
             activeCategories,
-            repository.observeActiveCatalogSubCategories()
+            demoAdminStore.editedScopes
+                .map { DemoAdminStore.SCOPE_SUBCATEGORIES in it }
+                .distinctUntilChanged()
+                .flatMapLatest { edited ->
+                    if (edited) {
+                        demoAdminStore.subCategories.map { list ->
+                            list.filter { it.active }.sortedBy { it.sortOrder }
+                        }
+                    } else {
+                        repository.observeActiveCatalogSubCategories()
+                    }
+                }
         ) { cats, subs ->
             CatalogValidationUtils.filterActiveSubCategories(cats, subs)
         }.safeStateIn(emptyList(), "catalog_subcategories")
 
     val activeAppBanners: StateFlow<List<AppBanner>> =
-        repository.observeActiveAppBanners().safeStateIn(emptyList(), "app_banners")
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_BANNERS in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) {
+                    demoAdminStore.banners.map { list ->
+                        list.filter { it.active }.sortedBy { it.sortOrder }
+                    }
+                } else {
+                    repository.observeActiveAppBanners()
+                }
+            }.safeStateIn(emptyList(), "app_banners")
 
     val activeCoupons: StateFlow<List<CouponOffer>> =
-        repository.observeActiveCoupons().safeStateIn(emptyList(), "coupons")
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_COUPONS in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) {
+                    demoAdminStore.coupons.map { list -> list.filter { it.active } }
+                } else {
+                    repository.observeActiveCoupons()
+                }
+            }.safeStateIn(emptyList(), "coupons")
 
     val locationEligibleCoupons: StateFlow<List<CouponOffer>> = combine(
         activeCoupons,
@@ -371,10 +421,28 @@ class EmoKartViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
     val approvedVendors: StateFlow<List<Vendor>> =
-        repository.observeApprovedVendors().safeStateIn(emptyList(), "approved_vendors")
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_VENDORS in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) {
+                    demoAdminStore.vendors.map { list -> list.filter { it.approved && !it.blocked } }
+                } else {
+                    repository.observeApprovedVendors()
+                }
+            }.safeStateIn(emptyList(), "approved_vendors")
 
     val approvedProducts: StateFlow<List<Product>> =
-        repository.observeApprovedProducts().safeStateIn(emptyList(), "approved_products")
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_PRODUCTS in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) {
+                    demoAdminStore.products.map { list -> list.filter { it.approved && it.available } }
+                } else {
+                    repository.observeApprovedProducts()
+                }
+            }.safeStateIn(emptyList(), "approved_products")
 
     val serviceableVendors: StateFlow<List<Vendor>> = combine(
         approvedVendors,
@@ -448,29 +516,67 @@ class EmoKartViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val customerOrders: StateFlow<List<Order>> =
-        _sessionUid.flatMapLatest { uid ->
-            if (uid.isBlank()) flowOf(emptyList()) else repository.observeCustomerOrders(uid)
+        combine(
+            _sessionUid.flatMapLatest { uid ->
+                if (uid.isBlank()) flowOf(emptyList()) else repository.observeCustomerOrders(uid)
+            },
+            demoAdminStore.editedScopes,
+            demoAdminStore.orders
+        ) { liveOrders, edited, overlayOrders ->
+            if (DemoAdminStore.SCOPE_ORDERS !in edited) {
+                liveOrders
+            } else {
+                val overlayById = overlayOrders.associateBy { it.id }
+                liveOrders.map { overlayById[it.id] ?: it }
+            }
         }.safeStateIn(emptyList(), "customer_orders")
 
-    val myVendors: StateFlow<List<Vendor>> = combine(activeAccount, _sessionUid) { acc, uid ->
-        acc to uid
-    }.flatMapLatest { (acc, uid) ->
-        val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
-        if (acc?.role == "VENDOR" && effective.isNotBlank()) repository.observeMyVendors(effective) else flowOf(emptyList())
+    val myVendors: StateFlow<List<Vendor>> = combine(
+        combine(activeAccount, _sessionUid) { acc, uid -> acc to uid }.flatMapLatest { (acc, uid) ->
+            val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
+            if (acc?.role == "VENDOR" && effective.isNotBlank()) repository.observeMyVendors(effective) else flowOf(emptyList())
+        },
+        demoAdminStore.editedScopes,
+        demoAdminStore.vendors
+    ) { liveVendors, edited, overlayVendors ->
+        if (DemoAdminStore.SCOPE_VENDORS !in edited) {
+            liveVendors
+        } else {
+            val overlayById = overlayVendors.associateBy { it.id }
+            liveVendors.map { overlayById[it.id] ?: it }
+        }
     }.safeStateIn(emptyList(), "my_vendors")
 
-    val myVendorProducts: StateFlow<List<Product>> = combine(activeAccount, _sessionUid) { acc, uid ->
-        acc to uid
-    }.flatMapLatest { (acc, uid) ->
-        val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
-        if (acc?.role == "VENDOR" && effective.isNotBlank()) repository.observeMyProducts(effective) else flowOf(emptyList())
+    val myVendorProducts: StateFlow<List<Product>> = combine(
+        combine(activeAccount, _sessionUid) { acc, uid -> acc to uid }.flatMapLatest { (acc, uid) ->
+            val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
+            if (acc?.role == "VENDOR" && effective.isNotBlank()) repository.observeMyProducts(effective) else flowOf(emptyList())
+        },
+        demoAdminStore.editedScopes,
+        demoAdminStore.products
+    ) { liveProducts, edited, overlayProducts ->
+        if (DemoAdminStore.SCOPE_PRODUCTS !in edited) {
+            liveProducts
+        } else {
+            val overlayById = overlayProducts.associateBy { it.id }
+            liveProducts.map { overlayById[it.id] ?: it }
+        }
     }.safeStateIn(emptyList(), "my_products")
 
-    val vendorOrders: StateFlow<List<Order>> = combine(activeAccount, _sessionUid) { acc, uid ->
-        acc to uid
-    }.flatMapLatest { (acc, uid) ->
-        val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
-        if (acc?.role == "VENDOR" && effective.isNotBlank()) repository.observeVendorOrders(effective) else flowOf(emptyList())
+    val vendorOrders: StateFlow<List<Order>> = combine(
+        combine(activeAccount, _sessionUid) { acc, uid -> acc to uid }.flatMapLatest { (acc, uid) ->
+            val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
+            if (acc?.role == "VENDOR" && effective.isNotBlank()) repository.observeVendorOrders(effective) else flowOf(emptyList())
+        },
+        demoAdminStore.editedScopes,
+        demoAdminStore.orders
+    ) { liveOrders, edited, overlayOrders ->
+        if (DemoAdminStore.SCOPE_ORDERS !in edited) {
+            liveOrders
+        } else {
+            val overlayById = overlayOrders.associateBy { it.id }
+            liveOrders.map { overlayById[it.id] ?: it }
+        }
     }.safeStateIn(emptyList(), "vendor_orders")
 
     val partnerAssignedOrders: StateFlow<List<Order>> = combine(activeAccount, _sessionUid) { acc, uid ->
@@ -1186,8 +1292,8 @@ class EmoKartViewModel(
                 badgeText = badgeText
             )
             showMessage(
-                if (existingId.isNullOrBlank()) "Coupon '${code.trim().uppercase()}' created! (Demo Mode)"
-                else "Coupon '${code.trim().uppercase()}' updated! (Demo Mode)"
+                if (existingId.isNullOrBlank()) "Coupon '${code.trim().uppercase()}' created! (Live in App)"
+                else "Coupon '${code.trim().uppercase()}' updated! (Live in App)"
             )
             return
         }
@@ -1220,7 +1326,7 @@ class EmoKartViewModel(
     fun adminToggleCouponActive(couponId: String, active: Boolean) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.toggleCoupon(couponId, active)
-            showMessage(if (active) "Coupon activated (Demo Mode)" else "Coupon paused (Demo Mode)")
+            showMessage(if (active) "Coupon activated (Live in App)" else "Coupon paused (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -1233,7 +1339,7 @@ class EmoKartViewModel(
     fun adminDeleteCouponOffer(couponId: String) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.deleteCoupon(couponId)
-            showMessage("Coupon deleted (Demo Mode)")
+            showMessage("Coupon deleted (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -1645,13 +1751,14 @@ class EmoKartViewModel(
                 .onSuccess { email ->
                     sessionStore?.clear()
                     _cachedActiveAccount.value = null
+                    demoAdminStore.clearEditedScopes()
                     repository.setActiveSessionUid(firebaseAuthUid)
                     _sessionUid.value = firebaseAuthUid
                     _isDemoAdminMode.value = false
                     _isAdminSession.value = true
                     _activeAccountId.value = null
                     _showAuthPortal.value = false
-                    showMessage("Live Admin Console unlocked ($email)")
+                    showMessage("Live Cloud Admin unlocked ($email) — all updates sync live to every device")
                     onSuccess()
                 }
                 .onFailure { err ->
@@ -1661,22 +1768,48 @@ class EmoKartViewModel(
         }
     }
 
+    private fun unlockPlayReviewAdminSession(onSuccess: () -> Unit) {
+        sessionStore?.clear()
+        _cachedActiveAccount.value = null
+        _activeAccountId.value = null
+        _showAuthPortal.value = false
+        val liveRelease = liveCloudReleaseConfig.value
+        if (!demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_APP_RELEASE) &&
+            (liveRelease.updatedAt != null || liveRelease.catalogRevision > 1L || liveRelease.latestVersionCode > 1)
+        ) {
+            demoAdminStore.appReleaseConfig.value = liveRelease
+        }
+        _isDemoAdminMode.value = true
+        _isAdminSession.value = true
+        syncLiveCloudDataIntoPlayReview(silent = true, resetLocalOverrides = false)
+        showMessage("Play Review Admin unlocked — updates reflect live in the app immediately!")
+        onSuccess()
+    }
+
     fun loginAdmin(username: String, password: String, onSuccess: () -> Unit = {}) {
         if (PasswordHasher.verifyDemoAdminCredentials(username, password)) {
-            sessionStore?.clear()
-            _cachedActiveAccount.value = null
-            _activeAccountId.value = null
-            _showAuthPortal.value = false
-            demoAdminStore.resetToSampleData()
-            val liveRelease = liveCloudReleaseConfig.value
-            if (liveRelease.updatedAt != null || liveRelease.catalogRevision > 1L || liveRelease.latestVersionCode > 1) {
-                demoAdminStore.appReleaseConfig.value = liveRelease
+            if (firebaseAuthUid.isNotBlank()) {
+                viewModelScope.launch {
+                    val cloudCheck = repository.verifyGoogleAdminSession()
+                    cloudCheck.onSuccess { email ->
+                        sessionStore?.clear()
+                        _cachedActiveAccount.value = null
+                        demoAdminStore.clearEditedScopes()
+                        repository.setActiveSessionUid(firebaseAuthUid)
+                        _sessionUid.value = firebaseAuthUid
+                        _isDemoAdminMode.value = false
+                        _isAdminSession.value = true
+                        _activeAccountId.value = null
+                        _showAuthPortal.value = false
+                        showMessage("Live Cloud Admin unlocked ($email) — updates sync live to all devices!")
+                        onSuccess()
+                    }.onFailure {
+                        unlockPlayReviewAdminSession(onSuccess)
+                    }
+                }
+            } else {
+                unlockPlayReviewAdminSession(onSuccess)
             }
-            _isDemoAdminMode.value = true
-            _isAdminSession.value = true
-            syncLiveCloudDataIntoPlayReview(silent = true)
-            showMessage("Play Review Admin unlocked (Live Cloud Read Sync active; sign in with an authorized Google account for live cloud writes)")
-            onSuccess()
             return
         }
         if (PasswordHasher.isDeveloperBypassUserId(username)) {
@@ -1690,6 +1823,7 @@ class EmoKartViewModel(
                     if (valid) {
                         sessionStore?.clear()
                         _cachedActiveAccount.value = null
+                        demoAdminStore.clearEditedScopes()
                         repository.setActiveSessionUid(firebaseAuthUid)
                         _sessionUid.value = firebaseAuthUid
                         _isDemoAdminMode.value = false
@@ -2425,10 +2559,8 @@ class EmoKartViewModel(
     // Orders & Tracking & 3-Way Chat
     fun updateOrderStatus(order: Order, newStatus: String) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.orders.update { list ->
-                list.map { if (it.id == order.id) it.copy(status = newStatus) else it }
-            }
-            showMessage("Order updated to $newStatus (Demo Mode)")
+            demoAdminStore.updateOrderStatus(order.id, newStatus)
+            showMessage("Order updated to $newStatus (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -2480,7 +2612,7 @@ class EmoKartViewModel(
         if (!_isAdminSession.value) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.saveCancellationFeePolicy(policy)
-            showMessage("Cancellation fee & partner alert policy saved! (Demo Mode)")
+            showMessage("Cancellation fee & partner alert policy saved! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -2494,7 +2626,7 @@ class EmoKartViewModel(
         if (!_isAdminSession.value) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.waiveUserCancellationFee(account)
-            showMessage("Pending cancellation fee waived for ${account.fullName}! (Demo Mode)")
+            showMessage("Pending cancellation fee waived for ${account.fullName}! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -2508,7 +2640,7 @@ class EmoKartViewModel(
         if (!_isAdminSession.value) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.resetUserCancellationWarnings(account)
-            showMessage("Warnings reset, fees waived & ${account.fullName} unblocked! (Demo Mode)")
+            showMessage("Warnings reset, fees waived & ${account.fullName} unblocked! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -2522,7 +2654,7 @@ class EmoKartViewModel(
         if (!_isAdminSession.value) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.reEnableUserCod(account)
-            showMessage("COD re-enabled for ${account.fullName}! (Demo Mode)")
+            showMessage("COD re-enabled for ${account.fullName}! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -2536,7 +2668,7 @@ class EmoKartViewModel(
         if (!_isAdminSession.value) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.permanentlySuspendUser(account)
-            showMessage("${account.fullName} permanently suspended! (Demo Mode)")
+            showMessage("${account.fullName} permanently suspended! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -2551,7 +2683,7 @@ class EmoKartViewModel(
             val rider = demoAdminStore.accounts.value.firstOrNull { it.role == "PARTNER" && it.approved && !it.blocked }
             if (rider != null) {
                 demoAdminStore.assignPartnerToOrder(order, rider)
-                showMessage("Order offer dispatched to ${rider.fullName}! (Demo Mode)")
+                showMessage("Order offer dispatched to ${rider.fullName}! (Live in App)")
             } else {
                 showMessage("No online partners available in Demo Mode")
             }
@@ -3162,7 +3294,7 @@ class EmoKartViewModel(
                     )
                 }
             }
-            showMessage("Account updated (Demo Mode)")
+            showMessage("Account updated (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3213,7 +3345,7 @@ class EmoKartViewModel(
                 vehicleType = vehicleType,
                 vehicleNumber = vehicleNumber
             )
-            showMessage("$role '${fullName.trim()}' created & approved! (Demo Mode)")
+            showMessage("$role '${fullName.trim()}' created & approved! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3284,7 +3416,7 @@ class EmoKartViewModel(
                 logType = "VENDOR_UPDATED",
                 logSummary = "Updated store details for ${shopName.trim()}"
             )
-            showMessage("Store '${shopName.trim()}' updated! (Demo Mode)")
+            showMessage("Store '${shopName.trim()}' updated! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3316,7 +3448,7 @@ class EmoKartViewModel(
                 logType = "VENDOR_COMMISSION_UPDATED",
                 logSummary = "Set ${vendor.shopName} commission to $commissionPercent%"
             )
-            showMessage("${vendor.shopName} commission set to $commissionPercent% (Demo Mode)")
+            showMessage("${vendor.shopName} commission set to $commissionPercent% (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3331,7 +3463,7 @@ class EmoKartViewModel(
             demoAdminStore.accounts.update { list ->
                 list.map { if (it.id == partnerAccount.id) it.copy(partnerCommissionRate = commissionPercent) else it }
             }
-            showMessage("${partnerAccount.fullName} partner commission set to $commissionPercent% (Demo Mode)")
+            showMessage("${partnerAccount.fullName} partner commission set to $commissionPercent% (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3359,7 +3491,7 @@ class EmoKartViewModel(
                 logType = "VENDOR_STATUS_UPDATED",
                 logSummary = "Updated approval status for ${vendor.shopName}"
             )
-            showMessage("Vendor ${vendor.shopName} updated (Demo Mode)")
+            showMessage("Vendor ${vendor.shopName} updated (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3405,7 +3537,7 @@ class EmoKartViewModel(
                 available = available,
                 approved = approved
             )
-            showMessage("${name.trim()} added & live! (Demo Mode)")
+            showMessage("${name.trim()} added & live! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3466,7 +3598,7 @@ class EmoKartViewModel(
                     approved = approved
                 )
             }
-            showMessage("Product '${name.trim()}' updated! (Demo Mode)")
+            showMessage("Product '${name.trim()}' updated! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3493,7 +3625,7 @@ class EmoKartViewModel(
     fun adminSetProductFoodType(productId: String, foodType: String) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.updateProduct(productId) { it.copy(foodType = foodType) }
-            showMessage("Dietary label updated to ${if (foodType == "NON_VEG") "Non-Veg" else "Veg"} (Demo Mode)")
+            showMessage("Dietary label updated to ${if (foodType == "NON_VEG") "Non-Veg" else "Veg"} (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3506,7 +3638,7 @@ class EmoKartViewModel(
     fun adminApproveProduct(productId: String, approved: Boolean) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.updateProduct(productId) { it.copy(approved = approved) }
-            showMessage(if (approved) "Product approved & live! (Demo Mode)" else "Product hidden (Demo Mode)")
+            showMessage(if (approved) "Product approved & live! (Live in App)" else "Product hidden (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3519,7 +3651,7 @@ class EmoKartViewModel(
     fun adminDeleteProduct(productId: String) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.deleteProduct(productId)
-            showMessage("Product removed (Demo Mode)")
+            showMessage("Product removed (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3556,7 +3688,7 @@ class EmoKartViewModel(
                 active = active,
                 sortOrder = sortOrder
             )
-            showMessage("Category '${name.trim()}' saved! (Demo Mode)")
+            showMessage("Category '${name.trim()}' saved! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3580,7 +3712,7 @@ class EmoKartViewModel(
     fun adminToggleCategoryActive(category: CatalogCategory, active: Boolean, cascadeToChildren: Boolean = !active) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.toggleCategoryActive(category, active, cascadeToChildren)
-            showMessage("Category '${category.name}' ${if (active) "activated" else "deactivated"}! (Demo Mode)")
+            showMessage("Category '${category.name}' ${if (active) "activated" else "deactivated"}! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3613,6 +3745,7 @@ class EmoKartViewModel(
                     }
                 }.sortedBy { it.sortOrder }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_CATEGORIES)
             return
         }
         viewModelScope.launch {
@@ -3624,7 +3757,7 @@ class EmoKartViewModel(
     fun adminDeleteCategory(categoryId: String) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.deleteCategory(categoryId, null, false)
-            showMessage("Category deleted (Demo Mode)")
+            showMessage("Category deleted (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3637,7 +3770,7 @@ class EmoKartViewModel(
     fun adminDeleteCategoryWithCascade(category: CatalogCategory, deleteChildren: Boolean) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.deleteCategory(category.id, category.code, deleteChildren)
-            showMessage("Deleted '${category.name}' (Demo Mode)")
+            showMessage("Deleted '${category.name}' (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3686,7 +3819,7 @@ class EmoKartViewModel(
                 active = active,
                 sortOrder = sortOrder
             )
-            showMessage("Sub-category '${name.trim()}' saved! (Demo Mode)")
+            showMessage("Sub-category '${name.trim()}' saved! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3729,6 +3862,7 @@ class EmoKartViewModel(
                     }
                 }.sortedBy { it.sortOrder }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_SUBCATEGORIES)
             return
         }
         viewModelScope.launch {
@@ -3740,7 +3874,7 @@ class EmoKartViewModel(
     fun adminDeleteSubCategory(subCategoryId: String) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.deleteSubCategory(subCategoryId)
-            showMessage("Sub-category deleted (Demo Mode)")
+            showMessage("Sub-category deleted (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3753,7 +3887,7 @@ class EmoKartViewModel(
     fun adminSeedSampleCategories() {
         if (_isDemoAdminMode.value) {
             demoAdminStore.resetToSampleData()
-            showMessage("Sample Categories & Subcategories refreshed! (Demo Mode)")
+            showMessage("Sample Categories & Subcategories refreshed! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3785,7 +3919,7 @@ class EmoKartViewModel(
                 active = active,
                 sortOrder = sortOrder
             )
-            showMessage("App banner '${title.trim()}' saved! (Demo Mode)")
+            showMessage("App banner '${title.trim()}' saved! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3807,7 +3941,7 @@ class EmoKartViewModel(
     fun adminDeleteBanner(bannerId: String) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.deleteBanner(bannerId)
-            showMessage("Banner removed (Demo Mode)")
+            showMessage("Banner removed (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3825,7 +3959,7 @@ class EmoKartViewModel(
     ) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.updateWithdrawal(withdrawal.id, status, note.orEmpty(), payoutReference, null)
-            showMessage("Withdrawal marked $status (Demo Mode)")
+            showMessage("Withdrawal marked $status (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3842,7 +3976,7 @@ class EmoKartViewModel(
             withdrawals.forEach { w ->
                 demoAdminStore.updateWithdrawal(w.id, targetStatus, note, "DEMO-UTR", batchId)
             }
-            showMessage("Batch updated ${withdrawals.size} payout(s) to $targetStatus! (Demo Mode)")
+            showMessage("Batch updated ${withdrawals.size} payout(s) to $targetStatus! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3870,7 +4004,7 @@ class EmoKartViewModel(
                 config = config.copy(applyMode = if (applyToAllExistingVendors) "ALL_EXISTING" else "NEW_ONLY"),
                 note = "Saved global vendor commission rules"
             )
-            showMessage("Global vendor commission rules saved! (Demo Mode)")
+            showMessage("Global vendor commission rules saved! (Live in App)")
             return
         }
         val prev = vendorCommissionConfig.value
@@ -3913,7 +4047,7 @@ class EmoKartViewModel(
         if (_isDemoAdminMode.value) {
             if (useGlobal) {
                 demoAdminStore.resetVendorCommissionToGlobal(vendor)
-                showMessage("${vendor.shopName} reset to Global Default commission! (Demo Mode)")
+                showMessage("${vendor.shopName} reset to Global Default commission! (Live in App)")
             } else {
                 demoAdminStore.saveVendorCommissionOverride(
                     vendor = vendor,
@@ -3927,7 +4061,7 @@ class EmoKartViewModel(
                     effectiveToMillis = effectiveToMillis,
                     note = note.orEmpty()
                 )
-                showMessage("Custom commission override saved for ${vendor.shopName}! (Demo Mode)")
+                showMessage("Custom commission override saved for ${vendor.shopName}! (Live in App)")
             }
             return
         }
@@ -3974,7 +4108,7 @@ class EmoKartViewModel(
     fun adminReplySupport(ticketId: String, reply: String, resolved: Boolean) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.replySupportTicket(ticketId, reply, resolved)
-            showMessage("Support reply sent (Demo Mode)")
+            showMessage("Support reply sent (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -3986,12 +4120,14 @@ class EmoKartViewModel(
 
     fun adminSaveLegal(terms: String, privacy: String, refund: String) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.legalSettings.value = LegalSettings(
-                termsAndConditions = terms,
-                privacyPolicy = privacy,
-                refundRules = refund
+            demoAdminStore.saveLegalSettings(
+                LegalSettings(
+                    termsAndConditions = terms,
+                    privacyPolicy = privacy,
+                    refundRules = refund
+                )
             )
-            showMessage("Legal policies updated (Demo Mode)")
+            showMessage("Legal policies updated live in app!")
             return
         }
         viewModelScope.launch {
@@ -4003,12 +4139,14 @@ class EmoKartViewModel(
 
     fun adminSaveReferEarn(enabled: Boolean, referrerBonus: Double, refereeBonus: Double) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.referEarnSettings.value = ReferEarnSettings(
-                referEnabled = enabled,
-                referrerBonus = referrerBonus,
-                refereeBonus = refereeBonus
+            demoAdminStore.saveReferEarnSettings(
+                ReferEarnSettings(
+                    referEnabled = enabled,
+                    referrerBonus = referrerBonus,
+                    refereeBonus = refereeBonus
+                )
             )
-            showMessage("Refer & Earn settings saved (Demo Mode)")
+            showMessage("Refer & Earn settings saved live in app!")
             return
         }
         viewModelScope.launch {
@@ -4020,11 +4158,13 @@ class EmoKartViewModel(
 
     fun adminSaveMapsConfig(apiKey: String, defaultCommission: Double) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.mapsConfigSettings.value = MapsConfigSettings(
-                googleMapsApiKey = apiKey,
-                defaultCommissionPercent = defaultCommission
+            demoAdminStore.saveMapsConfigSettings(
+                MapsConfigSettings(
+                    googleMapsApiKey = apiKey,
+                    defaultCommissionPercent = defaultCommission
+                )
             )
-            showMessage("Maps & commission default updated (Demo Mode)")
+            showMessage("Maps & commission default updated live in app!")
             return
         }
         viewModelScope.launch {
@@ -4036,8 +4176,8 @@ class EmoKartViewModel(
 
     fun adminSaveDeliverySettings(settings: DeliverySettings) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.deliverySettings.value = settings
-            showMessage("Delivery & dispatch settings saved! (Demo Mode)")
+            demoAdminStore.saveDeliverySettings(settings)
+            showMessage("Delivery & dispatch settings saved live in app!")
             return
         }
         viewModelScope.launch {
@@ -4050,8 +4190,8 @@ class EmoKartViewModel(
     fun adminSetCodEnabled(enabled: Boolean) {
         val updated = deliverySettings.value.copy(codEnabled = enabled)
         if (_isDemoAdminMode.value) {
-            demoAdminStore.deliverySettings.value = updated
-            showMessage("Cash on Delivery ${if (enabled) "enabled" else "disabled"}! (Demo Mode)")
+            demoAdminStore.saveDeliverySettings(updated)
+            showMessage("Cash on Delivery ${if (enabled) "enabled" else "disabled"} live in app!")
             return
         }
         viewModelScope.launch {
@@ -4072,8 +4212,8 @@ class EmoKartViewModel(
             "Platform Fee set to $formattedFee per order!"
         }
         if (_isDemoAdminMode.value) {
-            demoAdminStore.deliverySettings.value = updated
-            showMessage("$successText (Demo Mode)")
+            demoAdminStore.saveDeliverySettings(updated)
+            showMessage("$successText (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4096,8 +4236,8 @@ class EmoKartViewModel(
             "Order GST set to $formattedPct (CGST $half% + SGST $half%)!"
         }
         if (_isDemoAdminMode.value) {
-            demoAdminStore.deliverySettings.value = updated
-            showMessage("$successText (Demo Mode)")
+            demoAdminStore.saveDeliverySettings(updated)
+            showMessage("$successText (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4107,11 +4247,82 @@ class EmoKartViewModel(
         }
     }
 
+    fun adminSetDefaultPackagingCharge(amountInr: Double) {
+        if (!_isAdminSession.value) return
+        val sanitized = kotlin.math.round(amountInr.coerceIn(0.0, 1000.0) * 100.0) / 100.0
+        val updated = deliverySettings.value.copy(defaultPackagingCharge = sanitized)
+        val formatted = String.format(java.util.Locale.US, "₹%.2f", sanitized)
+        val successText = if (sanitized <= 0.0) {
+            "Default Packaging Charges set to ₹0.00 (Free unless shop sets its own)!"
+        } else {
+            "Default Packaging Charges set to $formatted per delivery order!"
+        }
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.saveDeliverySettings(updated)
+            showMessage("$successText (Live in App)")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveDeliverySettings(updated)
+                .onSuccess { showMessage(successText) }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to update Packaging Charges", true) }
+        }
+    }
+
+    fun adminSetVendorPackagingCharge(vendor: Vendor, amountInr: Double) {
+        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
+        val sanitized = kotlin.math.round(amountInr.coerceIn(0.0, 10000.0) * 100.0) / 100.0
+        val formatted = String.format(java.util.Locale.US, "₹%.2f", sanitized)
+        val successText = if (sanitized <= 0.0) {
+            "Cleared custom packaging charges for ${vendor.shopName} (uses default)!"
+        } else {
+            "Packaging Charges set to $formatted for ${vendor.shopName}!"
+        }
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.updateVendor(
+                vendorId = vendor.id,
+                transform = { it.copy(packagingFee = sanitized) },
+                logType = "PACKAGING_UPDATED",
+                logSummary = "Set packaging charges for ${vendor.shopName} to $formatted"
+            )
+            showMessage("$successText (Live in App)")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateVendorPackagingFee(vendor.id, sanitized)
+                .onSuccess { showMessage(successText) }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to update Packaging Charges", true) }
+        }
+    }
+
+    fun vendorSetPackagingCharge(vendor: Vendor, amountInr: Double) {
+        val sanitized = kotlin.math.round(amountInr.coerceIn(0.0, 10000.0) * 100.0) / 100.0
+        val formatted = String.format(java.util.Locale.US, "₹%.2f", sanitized)
+        val successText = if (sanitized <= 0.0) {
+            "Packaging Charges turned OFF (₹0.00) for ${vendor.shopName}!"
+        } else {
+            "Packaging Charges updated to $formatted for ${vendor.shopName}!"
+        }
+        if (demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_VENDORS)) {
+            demoAdminStore.updateVendor(
+                vendorId = vendor.id,
+                transform = { it.copy(packagingFee = sanitized) },
+                logType = "PACKAGING_UPDATED",
+                logSummary = "Vendor updated packaging charges for ${vendor.shopName} to $formatted"
+            )
+        }
+        viewModelScope.launch {
+            repository.updateVendorPackagingFee(vendor.id, sanitized)
+                .onSuccess { showMessage(successText) }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to save Packaging Charges", true) }
+        }
+    }
+
     fun adminSaveCustomerFilterConfig(config: CustomerFilterConfig) {
         if (!_isAdminSession.value) return
         if (_isDemoAdminMode.value) {
-            demoAdminStore.customerFilterConfig.value = config
-            showMessage("Customer filter options updated! (Demo Mode)")
+            demoAdminStore.saveCustomerFilterConfig(config)
+            showMessage("Customer filter options updated live in app!")
             return
         }
         viewModelScope.launch {
@@ -4123,8 +4334,8 @@ class EmoKartViewModel(
 
     fun adminSaveGooglePayConfig(settings: GooglePayConfigSettings) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.googlePayConfigSettings.value = settings
-            showMessage("Google Pay integration settings saved! (Demo Mode)")
+            demoAdminStore.saveGooglePayConfigSettings(settings)
+            showMessage("Google Pay integration settings saved live in app!")
             return
         }
         viewModelScope.launch {
@@ -4186,7 +4397,7 @@ class EmoKartViewModel(
                     } else a
                 }
             }
-            showMessage("Delivery Partner '${fullName.trim()}' updated! (Demo Mode)")
+            showMessage("Delivery Partner '${fullName.trim()}' updated! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4219,7 +4430,7 @@ class EmoKartViewModel(
     fun adminManualAssignPartner(order: Order, partnerAccount: Account) {
         if (_isDemoAdminMode.value) {
             demoAdminStore.assignPartnerToOrder(order, partnerAccount)
-            showMessage("Assigned Order #${order.id.takeLast(6)} to ${partnerAccount.fullName}! (Demo Mode)")
+            showMessage("Assigned Order #${order.id.takeLast(6)} to ${partnerAccount.fullName}! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4234,8 +4445,8 @@ class EmoKartViewModel(
 
     fun adminSaveCommissionEngine(settings: CommissionEngineSettings) {
         if (_isDemoAdminMode.value) {
-            demoAdminStore.commissionEngineSettings.value = settings
-            showMessage("Commission & payout engine rules saved! (Demo Mode)")
+            demoAdminStore.saveCommissionEngineSettings(settings)
+            showMessage("Commission & payout engine rules saved live in app!")
             return
         }
         viewModelScope.launch {
@@ -4264,8 +4475,8 @@ class EmoKartViewModel(
             return showMessage("Tip pass-through percentage must be between 0% and 100%.", true)
         }
         if (_isDemoAdminMode.value) {
-            demoAdminStore.partnerPayoutSettings.value = settings
-            showMessage("Partner Payout & Commission settings saved! (Demo Mode)")
+            demoAdminStore.savePartnerPayoutSettings(settings)
+            showMessage("Partner Payout & Commission settings saved live in app!")
             return
         }
         viewModelScope.launch {
@@ -4279,7 +4490,7 @@ class EmoKartViewModel(
         if (amountSettled <= 0.0) return showMessage("Enter valid settlement amount", true)
         if (_isDemoAdminMode.value) {
             demoAdminStore.settlePartnerCod(partnerAccount, amountSettled, note)
-            showMessage("COD cash float settled for ${partnerAccount.fullName} (Demo Mode)")
+            showMessage("COD cash float settled for ${partnerAccount.fullName} (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4300,7 +4511,7 @@ class EmoKartViewModel(
         if (amount <= 0.0) return showMessage("Enter valid adjustment amount", true)
         if (_isDemoAdminMode.value) {
             demoAdminStore.recordAdjustment(targetAccount, type, amount, direction, description)
-            showMessage("Ledger adjustment recorded for ${targetAccount.fullName} (Demo Mode)")
+            showMessage("Ledger adjustment recorded for ${targetAccount.fullName} (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4333,7 +4544,7 @@ class EmoKartViewModel(
                 logType = "VENDOR_APPROVED",
                 logSummary = "Approved vendor application for ${vendor.shopName}"
             )
-            showMessage("${vendor.shopName} approved & activated! (Demo Mode)")
+            showMessage("${vendor.shopName} approved & activated! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4373,7 +4584,7 @@ class EmoKartViewModel(
                 logType = "VENDOR_REJECTED",
                 logSummary = "Rejected vendor application for ${vendor.shopName}"
             )
-            showMessage("${vendor.shopName} application rejected. (Demo Mode)")
+            showMessage("${vendor.shopName} application rejected. (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4412,7 +4623,7 @@ class EmoKartViewModel(
                 logType = if (suspend) "VENDOR_SUSPENDED" else "VENDOR_REACTIVATED",
                 logSummary = if (suspend) "Suspended store ${vendor.shopName}" else "Re-activated store ${vendor.shopName}"
             )
-            showMessage(if (suspend) "${vendor.shopName} suspended. (Demo Mode)" else "${vendor.shopName} re-activated! (Demo Mode)")
+            showMessage(if (suspend) "${vendor.shopName} suspended. (Live in App)" else "${vendor.shopName} re-activated! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4443,7 +4654,7 @@ class EmoKartViewModel(
                 logType = "COMPLIANCE_VERIFIED",
                 logSummary = if (verified) "Verified FSSAI & KYC compliance for ${vendor.shopName}" else "Marked compliance unverified for ${vendor.shopName}"
             )
-            showMessage(if (verified) "Compliance verified for ${vendor.shopName}! (Demo Mode)" else "Compliance verification revoked. (Demo Mode)")
+            showMessage(if (verified) "Compliance verified for ${vendor.shopName}! (Live in App)" else "Compliance verification revoked. (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4468,14 +4679,19 @@ class EmoKartViewModel(
     fun adminSetVendorStoreOverride(vendor: Vendor, overrideMode: String, note: String? = null) {
         if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
         val cleanMode = overrideMode.trim().uppercase().takeIf { it in listOf("NONE", "FORCE_OPEN", "FORCE_CLOSED") } ?: "NONE"
+        val readableMode = when (cleanMode) {
+            "FORCE_OPEN" -> "Force Open"
+            "FORCE_CLOSED" -> "Force Closed"
+            else -> "Normal Schedule"
+        }
         if (_isDemoAdminMode.value) {
             demoAdminStore.updateVendor(
                 vendorId = vendor.id,
                 transform = { it.copy(adminStatusOverride = cleanMode) },
                 logType = "STORE_OVERRIDE_CHANGED",
-                logSummary = "Set store status override for ${vendor.shopName} to $cleanMode"
+                logSummary = "Set store status override for ${vendor.shopName} to $readableMode"
             )
-            showMessage("Store override set to $cleanMode for ${vendor.shopName} (Demo Mode)")
+            showMessage("Store status set to $readableMode for ${vendor.shopName} (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4490,9 +4706,9 @@ class EmoKartViewModel(
                 requireMenuApproval = vendor.requireMenuApproval,
                 rejectionReason = vendor.rejectionReason,
                 actionType = "STORE_OVERRIDE_CHANGED",
-                auditSummary = "Set store status override for ${vendor.shopName} to $cleanMode",
+                auditSummary = "Set store status override for ${vendor.shopName} to $readableMode",
                 auditDetails = note?.trim()?.takeIf { it.isNotBlank() }
-            ).onSuccess { showMessage("Store override set to $cleanMode for ${vendor.shopName}") }
+            ).onSuccess { showMessage("Store status set to $readableMode for ${vendor.shopName}") }
                 .onFailure { showMessage(it.localizedMessage ?: "Override update failed", true) }
         }
     }
@@ -4506,7 +4722,7 @@ class EmoKartViewModel(
                 logType = "MENU_POLICY_UPDATED",
                 logSummary = "${if (required) "Enabled" else "Disabled"} Admin menu/price approval for ${vendor.shopName}"
             )
-            showMessage("Menu approval policy updated for ${vendor.shopName} (Demo Mode)")
+            showMessage("Menu approval policy updated for ${vendor.shopName} (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4551,8 +4767,8 @@ class EmoKartViewModel(
                 }
             }
             showMessage(
-                if (approve) "Approved menu update for '${product.name}'! (Demo Mode)"
-                else "Rejected menu update for '${product.name}'. (Demo Mode)"
+                if (approve) "Approved menu update for '${product.name}'! (Live in App)"
+                else "Rejected menu update for '${product.name}'. (Live in App)"
             )
             return
         }
@@ -4569,7 +4785,7 @@ class EmoKartViewModel(
         if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
         if (_isDemoAdminMode.value) {
             demoAdminStore.refundOrder(order, reason)
-            showMessage("Order #${order.id.takeLast(6)} refunded & logged. (Demo Mode)")
+            showMessage("Order #${order.id.takeLast(6)} refunded & logged. (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4582,7 +4798,7 @@ class EmoKartViewModel(
     fun adminSeedStarterCatalog() {
         if (_isDemoAdminMode.value) {
             demoAdminStore.resetToSampleData()
-            showMessage("Demo sample dataset refreshed! (Demo Mode)")
+            showMessage("Demo sample dataset refreshed! (Live in App)")
             return
         }
         viewModelScope.launch {
@@ -4679,8 +4895,8 @@ class EmoKartViewModel(
             }
             demoAdminStore.savePaymentGateways(publicConfig, nextVault)
             showMessage(
-                if (vaultKeyRotated) "PAYMENT_VAULT_SECRET & Payment Gateways saved! (Demo Mode)"
-                else "Payment Gateway settings & encrypted secrets saved! (Demo Mode)"
+                if (vaultKeyRotated) "PAYMENT_VAULT_SECRET & Payment Gateways saved! (Live in App)"
+                else "Payment Gateway settings & encrypted secrets saved! (Live in App)"
             )
             return
         }
@@ -4731,7 +4947,7 @@ class EmoKartViewModel(
 
         if (_isDemoAdminMode.value) {
             demoAdminStore.processDemoGatewayRefund(log, amountInr, reason)
-            showMessage("Refunded ${FormatUtils.inr(amountInr)} via ${log.gateway}! (Demo Mode)")
+            showMessage("Refunded ${FormatUtils.inr(amountInr)} via ${log.gateway}! (Live in App)")
             return
         }
 
@@ -4825,37 +5041,105 @@ class EmoKartViewModel(
         )
     }
 
-    fun syncLiveCloudDataIntoPlayReview(silent: Boolean = false) {
-        if (!_isDemoAdminMode.value) return
+    fun syncLiveCloudDataIntoPlayReview(
+        silent: Boolean = false,
+        resetLocalOverrides: Boolean = false
+    ) {
+        if (!_isDemoAdminMode.value && !resetLocalOverrides) return
+        if (resetLocalOverrides) {
+            demoAdminStore.clearEditedScopes()
+        }
         viewModelScope.launch {
             var syncedCount = 0
-            runCatching { repository.observeAppReleaseConfig().first() }.onSuccess { cfg ->
-                demoAdminStore.appReleaseConfig.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_APP_RELEASE)) {
+                runCatching { repository.observeAppReleaseConfig().first() }.onSuccess { cfg ->
+                    demoAdminStore.appReleaseConfig.value = cfg
+                    syncedCount++
+                }
             }
-            runCatching { repository.observeDeliverySettings().first() }.onSuccess { cfg ->
-                demoAdminStore.deliverySettings.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_DELIVERY_SETTINGS)) {
+                runCatching { repository.observeDeliverySettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.deliverySettings.value = cfg
+                    syncedCount++
+                }
             }
-            runCatching { repository.observeLegalSettings().first() }.onSuccess { cfg ->
-                demoAdminStore.legalSettings.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_LEGAL)) {
+                runCatching { repository.observeLegalSettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.legalSettings.value = cfg
+                    syncedCount++
+                }
             }
-            runCatching { repository.observeCancellationFeePolicy().first() }.onSuccess { cfg ->
-                demoAdminStore.cancellationFeePolicy.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_CANCELLATION_POLICY)) {
+                runCatching { repository.observeCancellationFeePolicy().first() }.onSuccess { cfg ->
+                    demoAdminStore.cancellationFeePolicy.value = cfg
+                    syncedCount++
+                }
             }
-            runCatching { repository.observeReferEarnSettings().first() }.onSuccess { cfg ->
-                demoAdminStore.referEarnSettings.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_REFER_EARN)) {
+                runCatching { repository.observeReferEarnSettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.referEarnSettings.value = cfg
+                    syncedCount++
+                }
             }
-            runCatching { repository.observeCustomerFilterConfig().first() }.onSuccess { cfg ->
-                demoAdminStore.customerFilterConfig.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_CUSTOMER_FILTERS)) {
+                runCatching { repository.observeCustomerFilterConfig().first() }.onSuccess { cfg ->
+                    demoAdminStore.customerFilterConfig.value = cfg
+                    syncedCount++
+                }
             }
-            runCatching { repository.observePaymentGatewayPublicConfig().first() }.onSuccess { cfg ->
-                demoAdminStore.paymentGatewayPublicConfig.value = cfg
-                syncedCount++
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_PAYMENT_GATEWAYS)) {
+                runCatching { repository.observePaymentGatewayPublicConfig().first() }.onSuccess { cfg ->
+                    demoAdminStore.paymentGatewayPublicConfig.value = cfg
+                    syncedCount++
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_VENDORS)) {
+                runCatching { repository.observeApprovedVendors().first() }.onSuccess { liveVendors ->
+                    if (liveVendors.isNotEmpty()) {
+                        demoAdminStore.vendors.value = liveVendors
+                        syncedCount++
+                    }
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_PRODUCTS)) {
+                runCatching { repository.observeApprovedProducts().first() }.onSuccess { liveProducts ->
+                    if (liveProducts.isNotEmpty()) {
+                        demoAdminStore.products.value = liveProducts
+                        syncedCount++
+                    }
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_CATEGORIES)) {
+                runCatching { repository.observeActiveCatalogCategories().first() }.onSuccess { liveCategories ->
+                    if (liveCategories.isNotEmpty()) {
+                        demoAdminStore.categories.value = liveCategories
+                        syncedCount++
+                    }
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_SUBCATEGORIES)) {
+                runCatching { repository.observeActiveCatalogSubCategories().first() }.onSuccess { liveSubs ->
+                    if (liveSubs.isNotEmpty()) {
+                        demoAdminStore.subCategories.value = liveSubs
+                        syncedCount++
+                    }
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_BANNERS)) {
+                runCatching { repository.observeActiveAppBanners().first() }.onSuccess { liveBanners ->
+                    if (liveBanners.isNotEmpty()) {
+                        demoAdminStore.banners.value = liveBanners
+                        syncedCount++
+                    }
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_COUPONS)) {
+                runCatching { repository.observeActiveCoupons().first() }.onSuccess { liveCoupons ->
+                    if (liveCoupons.isNotEmpty()) {
+                        demoAdminStore.coupons.value = liveCoupons
+                        syncedCount++
+                    }
+                }
             }
             runCatching { repository.observeGlobalSyncEventHistory().first() }.onSuccess { events ->
                 if (events.isNotEmpty()) {
@@ -4864,7 +5148,13 @@ class EmoKartViewModel(
                 }
             }
             if (!silent) {
-                showMessage("Synced $syncedCount live Cloud Firestore streams into Play Review Admin.")
+                showMessage(
+                    if (resetLocalOverrides) {
+                        "Reset local Play Review overrides & synced $syncedCount live Cloud Firestore streams."
+                    } else {
+                        "Synced $syncedCount live Cloud Firestore streams into Play Review Admin (keeping your active updates)."
+                    }
+                )
             }
         }
     }

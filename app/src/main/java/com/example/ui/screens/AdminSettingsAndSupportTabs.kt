@@ -348,8 +348,8 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
                                 prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "EmoKart Admin Web Login")
-                                    putExtra(Intent.EXTRA_TEXT, "EmoKart Admin Web Portal: $cleaned")
+                                    putExtra(Intent.EXTRA_SUBJECT, "Aaharee Admin Web Login")
+                                    putExtra(Intent.EXTRA_TEXT, "Aaharee Admin Web Portal: $cleaned")
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Admin Web Link"))
                             },
@@ -389,7 +389,7 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Google Maps API Key Settings", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Leave blank to use EmoKart's Free Google Location & Live Route Tracker mode. Paste a Google Maps Embed/JS API key anytime to enable embedded map tiles.",
+                        "Leave blank to use Aaharee's Free Google Location & Live Route Tracker mode. Paste a Google Maps Embed/JS API key anytime to enable embedded map tiles.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

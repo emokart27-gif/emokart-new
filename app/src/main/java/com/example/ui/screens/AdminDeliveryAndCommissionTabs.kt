@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Storefront
@@ -376,6 +377,160 @@ fun AdminOrderGstSetupCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdminPackagingChargeSetupCard(
+    vm: EmoKartViewModel,
+    settings: DeliverySettings
+) {
+    val isActive = settings.defaultPackagingCharge > 0.0
+    var lastPositiveCharge by remember {
+        mutableStateOf(if (settings.defaultPackagingCharge > 0.0) settings.defaultPackagingCharge else 10.0)
+    }
+    var chargeInput by remember(settings.defaultPackagingCharge) {
+        mutableStateOf(
+            if (settings.defaultPackagingCharge % 1.0 == 0.0) settings.defaultPackagingCharge.toInt().toString()
+            else String.format(java.util.Locale.US, "%.2f", settings.defaultPackagingCharge)
+        )
+    }
+    if (settings.defaultPackagingCharge > 0.0) {
+        lastPositiveCharge = settings.defaultPackagingCharge
+    }
+
+    val parsedInput = chargeInput.toDoubleOrNull()
+    val isValidInput = parsedInput != null && parsedInput in 0.0..1000.0
+    val presets = listOf(0.0, 5.0, 10.0, 15.0, 20.0, 30.0)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("admin_packaging_charge_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Rounded.Inventory2,
+                        contentDescription = "Delivery Packaging Charges",
+                        tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column {
+                        Text(
+                            "Packaging Charges Setup",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Default delivery packing charge shown at checkout & customer bill (vendors can set shop-specific rates)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = isActive,
+                    onCheckedChange = { enabled ->
+                        val nextCharge = if (enabled) lastPositiveCharge.coerceAtLeast(1.0) else 0.0
+                        chargeInput = if (nextCharge % 1.0 == 0.0) nextCharge.toInt().toString()
+                        else String.format(java.util.Locale.US, "%.2f", nextCharge)
+                        vm.adminSetDefaultPackagingCharge(nextCharge)
+                    },
+                    modifier = Modifier.testTag("admin_packaging_charge_switch")
+                )
+            }
+
+            Surface(
+                color = if (isActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isActive) {
+                        "Active Default Packaging Charge: ${FormatUtils.inr(settings.defaultPackagingCharge)} per order"
+                    } else {
+                        "Default Packaging Charge: OFF (₹0.00 — Only vendor-set packing charges apply)"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            Text(
+                "Quick Presets",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    val isSelected = parsedInput != null && kotlin.math.abs(parsedInput - preset) < 0.01
+                    val label = if (preset == 0.0) "₹0 (Free)" else "₹${preset.toInt()}"
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            chargeInput = preset.toInt().toString()
+                            if (preset > 0.0) lastPositiveCharge = preset
+                        },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("admin_packaging_preset_${preset.toInt()}")
+                    )
+                }
+            }
+
+            DecimalField(
+                value = chargeInput,
+                onValueChange = { chargeInput = it },
+                label = "Default Packaging Charges (₹)",
+                testTag = "admin_packaging_charge_input"
+            )
+
+            if (!isValidInput) {
+                Text(
+                    "Enter a valid packaging charge between ₹0 and ₹1,000.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Button(
+                onClick = {
+                    val valueToSave = parsedInput ?: return@Button
+                    if (valueToSave > 0.0) lastPositiveCharge = valueToSave
+                    vm.adminSetDefaultPackagingCharge(valueToSave)
+                },
+                enabled = isValidInput,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_save_packaging_charge_button")
+            ) {
+                Text(
+                    if (parsedInput != null && parsedInput == 0.0) "Save Packaging Charges (Free ₹0)"
+                    else if (parsedInput != null) "Save Packaging Charges (${FormatUtils.inr(parsedInput)})"
+                    else "Save Packaging Charges"
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun AdminDeliverySettingsTab(
     vm: EmoKartViewModel,
@@ -395,6 +550,7 @@ fun AdminDeliverySettingsTab(
     val parsedPerKm = perKmCharge.toDoubleOrNull() ?: settings.perKmCharge
     val parsedFree = freeDeliveryAmt.toDoubleOrNull() ?: settings.freeDeliveryAmount
     val parsedPlatformFee = settings.platformFee
+    val parsedPackagingCharge = settings.defaultPackagingCharge
     val parsedOrderGstPercent = settings.orderGstPercent
     val parsedMin = globalMinOrder.toDoubleOrNull() ?: settings.globalMinOrderAmount
     val parsedRadius = deliveryRadiusKm.toDoubleOrNull() ?: settings.deliveryRadiusKm
@@ -406,6 +562,10 @@ fun AdminDeliverySettingsTab(
     ) {
         item {
             AdminPlatformFeeSetupCard(vm = vm, settings = settings)
+        }
+
+        item {
+            AdminPackagingChargeSetupCard(vm = vm, settings = settings)
         }
 
         item {
@@ -587,6 +747,7 @@ fun AdminDeliverySettingsTab(
                                     perKmCharge = perKmCharge.toDoubleOrNull() ?: settings.perKmCharge,
                                     deliveryRadiusKm = deliveryRadiusKm.toDoubleOrNull() ?: settings.deliveryRadiusKm,
                                     platformFee = settings.platformFee,
+                                    defaultPackagingCharge = settings.defaultPackagingCharge,
                                     orderGstPercent = settings.orderGstPercent,
                                     partnerDispatchRadiusKm = partnerDispatchRadiusKm.toDoubleOrNull() ?: settings.partnerDispatchRadiusKm,
                                     offerTimeoutSeconds = (offerTimeoutSec.toIntOrNull() ?: settings.offerTimeoutSeconds).coerceIn(10, 180),
@@ -614,6 +775,12 @@ fun AdminDeliverySettingsTab(
                     val sampleFee = parsedBase + 3.5 * parsedPerKm
                     Text(
                         "• Platform Fee: ${if (parsedPlatformFee > 0.0) FormatUtils.inr(parsedPlatformFee) else "₹0.00 (Waived)"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        "• Default Packaging Charges: ${if (parsedPackagingCharge > 0.0) FormatUtils.inr(parsedPackagingCharge) else "₹0.00 (Vendor-wise only)"}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -931,7 +1098,7 @@ fun AdminCommissionEngineTab(
             }
         } else {
             item {
-                Text("Merchant Volume Tiers & Packaging Fees", style = MaterialTheme.typography.titleSmall)
+                Text("Merchant Volume Tiers & Packaging Charges", style = MaterialTheme.typography.titleSmall)
             }
             items(vendors, key = { "tier_${it.id}" }) { vendor ->
                 var selectedTier by remember(vendor.id, vendor.merchantTier) { mutableStateOf(vendor.merchantTier) }
@@ -948,7 +1115,7 @@ fun AdminCommissionEngineTab(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DecimalField(minText, { minText = it }, "Shop Min Order (₹)", Modifier.weight(1f))
-                            DecimalField(packText, { packText = it }, "Packaging Fee (₹)", Modifier.weight(1f))
+                            DecimalField(packText, { packText = it }, "Packaging Charges (₹)", Modifier.weight(1f))
                         }
                         Button(
                             onClick = {

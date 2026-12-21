@@ -96,7 +96,7 @@ fun shareEmergencyLocation(
         append("I need immediate help!\n")
         append("Live Location: $mapsUrl\n")
         append("Area: $locality (PIN $pinCode)\n")
-        if (!activeOrderId.isNullOrBlank()) append("EmoKart Order: #${activeOrderId.takeLast(6)}\n")
+        if (!activeOrderId.isNullOrBlank()) append("Aaharee Order: #${activeOrderId.takeLast(6)}\n")
         append("India Emergency Helpline: 112")
     }
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -124,10 +124,13 @@ fun SosEmergencyPillButton(
             .testTag("sos_emergency_button"),
         contentAlignment = Alignment.Center
     ) {
+        val sosBorder = Color.White.copy(alpha = 0.28f)
+        val sosColor = com.example.ui.theme.LocalEmoKartExtendedColors.current.sosRed
         Surface(
             shape = RoundedCornerShape(999.dp),
-            color = SosCrimson,
-            shadowElevation = 2.dp,
+            color = sosColor,
+            border = BorderStroke(1.dp, sosBorder),
+            shadowElevation = 3.dp,
             modifier = Modifier.height(34.dp)
         ) {
             Row(

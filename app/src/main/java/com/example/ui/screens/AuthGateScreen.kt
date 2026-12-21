@@ -83,7 +83,7 @@ fun AuthGateScreen(onAuthSuccess: () -> Unit) {
                     Icon(Icons.Rounded.DeliveryDining, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "EmoKart India",
+                        "Aaharee",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimary,
                         fontWeight = FontWeight.Bold
@@ -93,7 +93,7 @@ fun AuthGateScreen(onAuthSuccess: () -> Unit) {
 
             Image(
                 painter = painterResource(R.drawable.img_hero_delivery),
-                contentDescription = "EmoKart food, grocery, and fresh vegetables",
+                contentDescription = "Aaharee food, grocery, and fresh vegetables",
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(210.dp)
@@ -144,7 +144,7 @@ fun AuthGateScreen(onAuthSuccess: () -> Unit) {
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Sign in to EmoKart Cloud", style = MaterialTheme.typography.titleMedium)
+                    Text("Sign in to Aaharee Cloud", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Authenticate securely with Google to verify your PIN code, register or log into your role portal, and sync live orders.",
                         style = MaterialTheme.typography.bodySmall,

@@ -198,7 +198,7 @@ class VendorDashboardAndRbacTest {
         assertEquals(42, metrics.ratingCount)
 
         val csv = VendorDashboardMetricsCalculator.buildVendorStatementCsv(vendor, orders, withdrawals)
-        assertTrue(csv.contains("EmoKart Vendor Payout Statement,Spice  Garden"))
+        assertTrue(csv.contains("Aaharee Vendor Payout Statement,Spice  Garden"))
         assertTrue(csv.contains("ord_1,DELIVERED,Aarav  K,400.0,20.0,15.0,60.0,18.8,0.0,341.2"))
         assertTrue(csv.contains("ord_3,DELIVERED,Kabir,500.0,0.0,15.0,75.0,23.5,0.0,401.5"))
         assertFalse(csv.contains("ord_2,PREPARING"))

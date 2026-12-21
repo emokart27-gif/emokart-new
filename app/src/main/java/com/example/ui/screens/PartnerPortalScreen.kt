@@ -322,7 +322,7 @@ fun PartnerPortalScreen(
             title = { Text("Location Access for Active Deliveries") },
             text = {
                 Text(
-                    "EmoKart uses foreground location while you are online or delivering an order to match nearby pickups, provide turn-by-turn navigation, and share live delivery progress with customers."
+                    "Aaharee uses foreground location while you are online or delivering an order to match nearby pickups, provide turn-by-turn navigation, and share live delivery progress with customers."
                 )
             },
             confirmButton = {

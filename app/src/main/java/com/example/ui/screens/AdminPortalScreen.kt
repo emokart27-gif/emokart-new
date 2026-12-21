@@ -131,6 +131,7 @@ fun AdminPortalScreen(
     val activeChatMessages by vm.activeChatMessages.collectAsStateWithLifecycle()
     val activeSessionUid by vm.activeSessionUid.collectAsStateWithLifecycle()
     val isPlayReviewAdmin by vm.isDemoAdminMode.collectAsStateWithLifecycle()
+    val playReviewEditedScopes by vm.playReviewEditedScopes.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val appReleaseConfig by vm.appReleaseConfig.collectAsStateWithLifecycle()
     val liveCloudReleaseConfig by vm.liveCloudReleaseConfig.collectAsStateWithLifecycle()
@@ -186,7 +187,7 @@ fun AdminPortalScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("EmoKart Admin Console", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                                Text("Aaharee Admin Console", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                             }
                             Surface(
                                 color = if (isPlayReviewAdmin) {
@@ -200,7 +201,7 @@ fun AdminPortalScreen(
                                     .testTag(if (isPlayReviewAdmin) "play_review_admin_mode_badge" else "live_admin_mode_badge")
                             ) {
                                 Text(
-                                    if (isPlayReviewAdmin) "PLAY REVIEW • LIVE READ SYNC" else "LIVE CLOUD SYNC",
+                                    if (isPlayReviewAdmin) "PLAY REVIEW • LIVE APP SYNC" else "LIVE CLOUD SYNC",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isPlayReviewAdmin) MaterialTheme.colorScheme.onSecondaryContainer else ZomatoEmerald,
@@ -347,11 +348,13 @@ fun AdminPortalScreen(
                     syncHealth = syncHealth,
                     recentSyncEvents = adminSyncEvents,
                     isPlayReviewSession = isPlayReviewAdmin,
+                    playReviewEditedCount = playReviewEditedScopes.size,
                     authorizedReviewAdmins = authorizedReviewAdmins,
                     onAddAuthorizedReviewAdmin = { email, label -> vm.addAuthorizedReviewAdmin(email, label) },
                     onRemoveAuthorizedReviewAdmin = { emailKey -> vm.removeAuthorizedReviewAdmin(emailKey) },
                     onUpgradeToLiveGoogleAdmin = { vm.loginAdminWithGoogle() },
-                    onSyncLiveCloudIntoReview = { vm.syncLiveCloudDataIntoPlayReview(silent = false) },
+                    onSyncLiveCloudIntoReview = { vm.syncLiveCloudDataIntoPlayReview(silent = false, resetLocalOverrides = false) },
+                    onResetPlayReviewOverrides = { vm.syncLiveCloudDataIntoPlayReview(silent = false, resetLocalOverrides = true) },
                     onSaveReleaseConfig = { vm.saveAppReleaseConfig(it) },
                     onCheckLivePlayUpdate = onCheckLivePlayUpdate,
                     onLaunchPlayUpdate = onLaunchPlayUpdate,

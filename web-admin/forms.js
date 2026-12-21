@@ -37,6 +37,7 @@ function getChk(id) {
 export function populateDeliverySettingsForm() {
   const s = state.deliverySettings || {};
   setVal("inputPlatformFee", s.platformFee ?? 5);
+  setVal("inputDefaultPackagingCharge", s.defaultPackagingCharge ?? 0);
   setVal("inputOrderGst", s.orderGstPercent ?? 0);
   setVal("inputBaseDelivery", s.baseDeliveryCharge ?? 25);
   setVal("inputPerKm", s.perKmCharge ?? 8);
@@ -164,9 +165,9 @@ export function populateAppReleaseForm() {
   setChk("relMaintenanceMode", r.maintenanceMode === true);
   setChk("relPlayRecovery", r.playRecoveryPromptEnabled !== false);
   setVal("relUpdateTitle", r.updateTitle || "New Update Available on Google Play");
-  setVal("relUpdateMessage", r.updateMessage || "A newer version of EmoKart is available on Google Play with stability and security improvements.");
+  setVal("relUpdateMessage", r.updateMessage || "A newer version of Aaharee is available on Google Play with stability and security improvements.");
   setVal("relMaintenanceTitle", r.maintenanceTitle || "Scheduled Maintenance");
-  setVal("relMaintenanceMessage", r.maintenanceMessage || "EmoKart is undergoing brief maintenance to improve performance. Please check back shortly.");
+  setVal("relMaintenanceMessage", r.maintenanceMessage || "Aaharee is undergoing brief maintenance to improve performance. Please check back shortly.");
   setVal("relNotes", r.releaseNotes || "");
 }
 
@@ -195,13 +196,14 @@ export function bindAllForms() {
       perKmCharge: getNum("inputPerKm", 8),
       deliveryRadiusKm: getNum("inputDeliveryRadius", 10),
       platformFee: getNum("inputPlatformFee", 5),
+      defaultPackagingCharge: Math.max(0, Math.min(1000, getNum("inputDefaultPackagingCharge", 0))),
       orderGstPercent: Math.max(0, Math.min(28, getNum("inputOrderGst", 0))),
       partnerDispatchRadiusKm: Math.max(1, Math.min(100, getNum("inputDispatchRadius", 5))),
       offerTimeoutSeconds: Math.max(10, Math.min(180, Math.round(getNum("inputOfferTimeout", 30)))),
       codEnabled: getChk("inputCodEnabled"),
       updatedAt: serverTimestamp(),
     });
-    showToast("Platform fee, GST & delivery settings saved!");
+    showToast("Platform fee, packaging, GST & delivery settings saved!");
   });
 
   // Cancellation Policy
@@ -489,9 +491,9 @@ export function bindAllForms() {
       recommendedUpdateMode: mode,
       maintenanceMode,
       maintenanceTitle: (getStr("relMaintenanceTitle") || "Scheduled Maintenance").slice(0, 120),
-      maintenanceMessage: (getStr("relMaintenanceMessage") || "EmoKart is undergoing brief maintenance.").slice(0, 400),
+      maintenanceMessage: (getStr("relMaintenanceMessage") || "Aaharee is undergoing brief maintenance.").slice(0, 400),
       updateTitle: (getStr("relUpdateTitle") || "New Update Available on Google Play").slice(0, 120),
-      updateMessage: (getStr("relUpdateMessage") || "A newer version of EmoKart is available on Google Play.").slice(0, 400),
+      updateMessage: (getStr("relUpdateMessage") || "A newer version of Aaharee is available on Google Play.").slice(0, 400),
       releaseNotes: getStr("relNotes").slice(0, 600),
       playStorePackageName: pkg,
       playRecoveryPromptEnabled: getChk("relPlayRecovery"),

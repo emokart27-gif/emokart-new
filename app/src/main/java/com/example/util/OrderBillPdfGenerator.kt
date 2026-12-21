@@ -118,7 +118,7 @@ object OrderBillPdfGenerator {
                 settlementLineLabel = if (cashCollected) "Amount Paid (Cash on Delivery)" else "Amount Payable on Delivery",
                 amountPaid = if (cashCollected) order.totalAmount else 0.0,
                 balanceDue = if (cashCollected) 0.0 else order.totalAmount,
-                footerNote = "Paid via Cash on Delivery (COD). Thank you for ordering with EmoKart! System-generated tax invoice."
+                footerNote = "Paid via Cash on Delivery (COD). Thank you for ordering with Aaharee! System-generated tax invoice."
             )
         }
 
@@ -156,7 +156,7 @@ object OrderBillPdfGenerator {
             settlementLineLabel = "Amount Paid Online ($channel)",
             amountPaid = if (paidOnline) order.totalAmount else 0.0,
             balanceDue = if (paidOnline) 0.0 else order.totalAmount,
-            footerNote = "Prepaid online via $channel. No cash due at delivery. Thank you for ordering with EmoKart!"
+            footerNote = "Prepaid online via $channel. No cash due at delivery. Thank you for ordering with Aaharee!"
         )
     }
 
@@ -174,7 +174,7 @@ object OrderBillPdfGenerator {
     fun suggestedFileName(order: Order): String {
         val suffix = order.id.takeLast(6).uppercase(Locale.US).ifBlank { "BILL" }
         val modeTag = if (isCodOrder(order)) "COD" else "Online"
-        return "EmoKart_${modeTag}_Bill_$suffix.pdf"
+        return "Aaharee_${modeTag}_Bill_$suffix.pdf"
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -297,14 +297,14 @@ object OrderBillPdfGenerator {
                 pageNumber += 1
                 page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                 canvas = page.canvas
-                canvas.drawText("EmoKart — ${paymentSummary.invoiceSubtitle} (Page $pageNumber)", MARGIN, 36f, mutedPaint)
+                canvas.drawText("Aaharee — ${paymentSummary.invoiceSubtitle} (Page $pageNumber)", MARGIN, 36f, mutedPaint)
                 canvas.drawLine(MARGIN, 44f, RIGHT_X, 44f, dividerPaint)
                 return 64f
             }
 
             // Top Brand Header
             canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 86f, headerBgPaint)
-            canvas.drawText("EmoKart", MARGIN, 38f, brandTitlePaint)
+            canvas.drawText("Aaharee", MARGIN, 38f, brandTitlePaint)
             canvas.drawText(paymentSummary.invoiceSubtitle, MARGIN, 58f, headerSubPaint)
             val invoiceRightPaint = Paint(headerSubPaint).apply {
                 textAlign = Paint.Align.RIGHT
@@ -322,8 +322,8 @@ object OrderBillPdfGenerator {
             canvas.drawText("SOLD & FULFILLED BY", 315f, y, sectionTitlePaint)
             y += 16f
 
-            canvas.drawText(order.customerName.ifBlank { "EmoKart Customer" }, MARGIN, y, bodyPaint)
-            canvas.drawText(order.vendorName.ifBlank { "EmoKart Partner Store" }, 315f, y, bodyPaint)
+            canvas.drawText(order.customerName.ifBlank { "Aaharee Customer" }, MARGIN, y, bodyPaint)
+            canvas.drawText(order.vendorName.ifBlank { "Aaharee Partner Store" }, 315f, y, bodyPaint)
             y += 14f
 
             if (order.customerPhone.isNotBlank()) {
@@ -424,9 +424,10 @@ object OrderBillPdfGenerator {
             }
 
             drawBillLine("Item Subtotal", FormatUtils.inr(order.subtotal))
-            if (order.packagingFee > 0.0) {
-                drawBillLine("Packaging Fee", FormatUtils.inr(order.packagingFee))
-            }
+            drawBillLine(
+                "Packaging Charges",
+                if (order.packagingFee > 0.0) FormatUtils.inr(order.packagingFee) else "FREE"
+            )
             drawBillLine(
                 "Delivery Fee",
                 if (order.deliveryFee <= 0.0) "FREE" else FormatUtils.inr(order.deliveryFee)

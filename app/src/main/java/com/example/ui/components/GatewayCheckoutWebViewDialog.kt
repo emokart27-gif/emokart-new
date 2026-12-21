@@ -343,7 +343,7 @@ private fun buildRazorpayCheckoutHtml(session: ActiveGatewayCheckoutSession): St
         put("key", init.publishableKey)
         put("amount", init.amountPaise)
         put("currency", init.currency)
-        put("name", "EmoKart")
+        put("name", "Aaharee")
         put("description", "Food Order from ${session.shopName} (#${session.orderId.takeLast(6)})")
         put("order_id", init.gatewayOrderId)
         put("method", methodFlags)
@@ -428,7 +428,7 @@ private fun buildPaytmCheckoutHtml(session: ActiveGatewayCheckoutSession): Strin
             "merchant",
             JSONObject().apply {
                 put("mid", init.publishableKey)
-                put("name", "EmoKart")
+                put("name", "Aaharee")
                 put("redirect", false)
             }
         )

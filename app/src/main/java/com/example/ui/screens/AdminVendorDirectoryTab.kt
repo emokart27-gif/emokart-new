@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -93,6 +94,7 @@ fun AdminVendorDirectoryTab(
     var suspendTarget by remember { mutableStateOf<Vendor?>(null) }
     var complianceTarget by remember { mutableStateOf<Vendor?>(null) }
     var commissionTarget by remember { mutableStateOf<Vendor?>(null) }
+    var packagingTarget by remember { mutableStateOf<Vendor?>(null) }
 
     val pendingMenuProducts = remember(products) {
         products.filter { it.pendingMenuReview || !it.approved }
@@ -230,7 +232,8 @@ fun AdminVendorDirectoryTab(
                         onVerifyCompliance = { complianceTarget = vendor },
                         onOverrideStoreStatus = { mode -> vm.adminSetVendorStoreOverride(vendor, mode) },
                         onToggleMenuApproval = { req -> vm.adminSetVendorMenuApprovalRequired(vendor, req) },
-                        onConfigureCommission = { commissionTarget = vendor }
+                        onConfigureCommission = { commissionTarget = vendor },
+                        onConfigurePackaging = { packagingTarget = vendor }
                     )
                 }
             }
@@ -554,6 +557,65 @@ fun AdminVendorDirectoryTab(
             dismissButton = { TextButton(onClick = { commissionTarget = null }) { Text("Cancel") } }
         )
     }
+
+    // Quick Vendor Packaging Charges Dialog
+    packagingTarget?.let { v ->
+        var packText by remember(v.id, v.packagingFee) {
+            mutableStateOf(
+                if (v.packagingFee % 1.0 == 0.0) v.packagingFee.toInt().toString()
+                else String.format(Locale.US, "%.2f", v.packagingFee)
+            )
+        }
+        val parsedPack = packText.toDoubleOrNull()
+        val isValidPack = parsedPack != null && parsedPack in 0.0..10000.0
+        val presets = listOf(0.0, 5.0, 10.0, 15.0, 20.0, 30.0)
+
+        AlertDialog(
+            onDismissRequest = { packagingTarget = null },
+            title = { Text("Packaging Charges: ${v.shopName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Set delivery packaging charges for this shop. Shown to customers on checkout & bill. Set ₹0 to use the global default.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { preset ->
+                            FilterChip(
+                                selected = parsedPack != null && kotlin.math.abs(parsedPack - preset) < 0.01,
+                                onClick = { packText = preset.toInt().toString() },
+                                label = { Text(if (preset == 0.0) "₹0 (Default)" else "₹${preset.toInt()}") },
+                                modifier = Modifier.testTag("admin_vendor_pack_preset_${preset.toInt()}")
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = packText,
+                        onValueChange = { packText = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("Packaging Charges (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_vendor_pack_dialog_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = isValidPack,
+                    onClick = {
+                        vm.adminSetVendorPackagingCharge(v, parsedPack ?: 0.0)
+                        packagingTarget = null
+                    },
+                    modifier = Modifier.testTag("admin_vendor_pack_dialog_save")
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { packagingTarget = null }) { Text("Cancel") } }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -570,7 +632,8 @@ private fun AdminVendorGovernanceCard(
     onVerifyCompliance: () -> Unit,
     onOverrideStoreStatus: (String) -> Unit,
     onToggleMenuApproval: (Boolean) -> Unit,
-    onConfigureCommission: () -> Unit
+    onConfigureCommission: () -> Unit,
+    onConfigurePackaging: () -> Unit
 ) {
     val lifecycle = vendor.effectiveLifecycleStatus()
     Card(
@@ -633,7 +696,7 @@ private fun AdminVendorGovernanceCard(
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
-                        "Comm (${if (isCustomCommission) "Custom" else "Global"}): $commissionSummary",
+                        "Comm (${if (isCustomCommission) "Custom" else "Global"}): $commissionSummary • Packaging: ${if (vendor.packagingFee > 0.0) FormatUtils.inr(vendor.packagingFee) else "Global Default"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -732,6 +795,14 @@ private fun AdminVendorGovernanceCard(
                     Icon(Icons.Rounded.Percent, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Commission & Payout")
+                }
+                OutlinedButton(
+                    onClick = onConfigurePackaging,
+                    modifier = Modifier.testTag("admin_packaging_vendor_${vendor.id}")
+                ) {
+                    Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Packaging Charges")
                 }
             }
         }
