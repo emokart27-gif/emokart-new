@@ -55,8 +55,8 @@ import com.example.location.LocationTracker
 import com.example.util.LocalAppStrings
 import kotlinx.coroutines.launch
 
-private val SosCrimson = Color(0xFFD32F2F)
-private val SosDarkRed = Color(0xFFB71C1C)
+private val SosCrimson = com.example.ui.theme.StatusErrorRed
+private val SosDarkRed = com.example.ui.theme.StatusOnErrorBgDay
 
 data class IndianHelpline(
     val number: String,

@@ -96,8 +96,10 @@ import com.example.model.Vendor
 import com.example.model.VendorCommissionCalculator
 import com.example.model.VendorCommissionConfig
 import com.example.model.VendorDashboardMetricsCalculator
+import com.example.model.VendorDeliveryPinUtils
 import com.example.model.VendorDietaryType
 import com.example.ui.components.DietaryTypeBadge
+import com.example.ui.components.VendorMultiPinDeliverySection
 import com.example.ui.components.FlagDisputeDialog
 import com.example.ui.components.GoogleAddressAutocompleteField
 import com.example.ui.components.HelpSupportDialog
@@ -227,9 +229,15 @@ fun VendorPortalScreen(
                             "HYBRID" -> "${effectiveRule.commissionPercent}%+${FormatUtils.inr(effectiveRule.flatFeePerOrder)}"
                             else -> "${effectiveRule?.commissionPercent ?: vendor?.commissionRate ?: 12.0}%"
                         }
+                        val pinCount = vendor?.effectiveServicePinCodes()?.size ?: 1
+                        val pinSummary = if (pinCount > 1) {
+                            "PIN ${vendor?.pinCode ?: account.pinCode} (+${pinCount - 1} delivery areas)"
+                        } else {
+                            "PIN ${vendor?.pinCode ?: account.pinCode}"
+                        }
                         Text(vendor?.shopName ?: account.fullName, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Vendor • Comm $ruleLabel (${if (effectiveRule?.isCustomOverride == true) "Custom" else "Global"}) • PIN ${vendor?.pinCode ?: account.pinCode}",
+                            "Vendor • Comm $ruleLabel (${if (effectiveRule?.isCustomOverride == true) "Custom" else "Global"}) • $pinSummary",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -787,7 +795,13 @@ private fun VendorStoreProfileTab(
     var defaultPrepText by remember(vendor) { mutableStateOf((vendor?.defaultPrepTimeMinutes ?: 20).toString()) }
     var pinCode by remember(vendor) { mutableStateOf(vendor?.pinCode ?: account.pinCode) }
     var lastAutoPin by remember(vendor) { mutableStateOf(vendor?.pinCode ?: account.pinCode) }
-    var extraPins by remember(vendor) { mutableStateOf(vendor?.servicePinCodes?.joinToString(", ") ?: account.pinCode) }
+    var deliveryPinList by remember(vendor) {
+        mutableStateOf(
+            vendor?.effectiveServicePinCodes()
+                ?: VendorDeliveryPinUtils.mergeDeliveryPins(account.pinCode, emptyList())
+        )
+    }
+    var gpsActionAddsDeliveryPin by remember { mutableStateOf(false) }
     var locality by remember(vendor) { mutableStateOf(vendor?.locality ?: (account.address ?: "")) }
     var minOrderText by remember(vendor) { mutableStateOf((vendor?.minOrderAmount ?: 0.0).toString()) }
     var packagingText by remember(vendor) { mutableStateOf((vendor?.packagingFee ?: 0.0).toString()) }
@@ -832,12 +846,25 @@ private fun VendorStoreProfileTab(
         if (perms[Manifest.permission.ACCESS_FINE_LOCATION] == true || perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
             scope.launch {
                 tracker.detectCurrentLocation().onSuccess { loc ->
-                    lastAutoPin = loc.pinCode
-                    pinCode = loc.pinCode
-                    locality = loc.locality
-                    vm.applyDetectedLocation(loc)
+                    if (gpsActionAddsDeliveryPin) {
+                        gpsActionAddsDeliveryPin = false
+                        if (VendorDeliveryPinUtils.isValidPin(loc.pinCode)) {
+                            deliveryPinList = VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, deliveryPinList + loc.pinCode)
+                            vm.showMessage("Added GPS delivery PIN ${loc.pinCode}!")
+                        } else {
+                            vm.showMessage("Could not detect a 6-digit PIN from GPS. Please enter it manually.", true)
+                        }
+                    } else {
+                        lastAutoPin = loc.pinCode
+                        pinCode = loc.pinCode
+                        deliveryPinList = VendorDeliveryPinUtils.mergeDeliveryPins(loc.pinCode, deliveryPinList)
+                        locality = loc.locality
+                        vm.applyDetectedLocation(loc)
+                    }
                 }
             }
+        } else {
+            gpsActionAddsDeliveryPin = false
         }
     }
 
@@ -1029,12 +1056,14 @@ private fun VendorStoreProfileTab(
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(onClick = {
+                            gpsActionAddsDeliveryPin = false
                             if (tracker.hasLocationPermission()) {
                                 scope.launch {
                                     tracker.detectCurrentLocation().onSuccess { loc ->
                                         if (loc.pinCode.length == 6 && loc.pinCode.all(Char::isDigit)) {
                                             lastAutoPin = loc.pinCode
                                             pinCode = loc.pinCode
+                                            deliveryPinList = VendorDeliveryPinUtils.mergeDeliveryPins(loc.pinCode, deliveryPinList)
                                         }
                                         locality = loc.fullAddress.take(200)
                                         vm.applyDetectedLocation(loc)
@@ -1047,7 +1076,31 @@ private fun VendorStoreProfileTab(
                             Text("GPS")
                         }
                     }
-                    OutlinedTextField(value = extraPins, onValueChange = { extraPins = it }, label = { Text("All Serviceable PIN Codes (comma-separated)") }, modifier = Modifier.fillMaxWidth())
+                    VendorMultiPinDeliverySection(
+                        primaryPin = pinCode,
+                        deliveryPins = deliveryPinList,
+                        onDeliveryPinsChange = { deliveryPinList = it },
+                        onRequestAddCurrentGpsPin = {
+                            if (tracker.hasLocationPermission()) {
+                                scope.launch {
+                                    tracker.detectCurrentLocation().onSuccess { loc ->
+                                        if (VendorDeliveryPinUtils.isValidPin(loc.pinCode)) {
+                                            deliveryPinList = VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, deliveryPinList + loc.pinCode)
+                                            vm.showMessage("Added GPS delivery PIN ${loc.pinCode}!")
+                                        } else {
+                                            vm.showMessage("Could not detect a 6-digit PIN from GPS. Please enter it manually.", true)
+                                        }
+                                    }.onFailure {
+                                        vm.showMessage(it.localizedMessage ?: "Enable GPS to detect current PIN.", true)
+                                    }
+                                }
+                            } else {
+                                gpsActionAddsDeliveryPin = true
+                                showGpsRationale = true
+                            }
+                        },
+                        testTagPrefix = "vendor_profile_multi_pin"
+                    )
                     GoogleAddressAutocompleteField(
                         value = locality,
                         onValueChange = { locality = it.take(200) },
@@ -1142,7 +1195,7 @@ private fun VendorStoreProfileTab(
                                     categories = selectedCategories.toList(),
                                     dietaryType = dietaryType,
                                     pinCode = pinCode,
-                                    extraPinsCsv = extraPins,
+                                    extraPinsCsv = VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, deliveryPinList).joinToString(", "),
                                     locality = locality,
                                     imageData = storeImageBase64,
                                     logoData = storeLogoBase64,

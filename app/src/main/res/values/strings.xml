@@ -1,3 +1,22 @@
 <resources>
     <string name="app_name">Aaharee</string>
+    <string name="no_offers_active_at_location">No Active Offers At Your Location</string>
+    <string name="offers_empty_location_hint_pin">Checking PIN %1$s. Active deals for your area will appear here automatically.</string>
+    <string name="offers_empty_location_hint_unset">Set your delivery PIN code to view active offers in your area.</string>
+    <string name="vendor_multi_pin_title">Multi-PIN Delivery Locations</string>
+    <string name="vendor_multi_pin_subtitle">Add multiple 6-digit PIN codes where you want to deliver. Customers in all listed PIN codes can discover your store and order your products.</string>
+    <string name="vendor_multi_pin_input_label">Add delivery PIN code (or comma-separated PINs)</string>
+    <string name="vendor_multi_pin_add_button">Add PIN</string>
+    <string name="vendor_multi_pin_add_gps">Add Current GPS PIN</string>
+    <string name="vendor_multi_pin_clear_extra">Clear Extra PINs</string>
+    <string name="vendor_multi_pin_primary_badge">Primary</string>
+    <string name="catalog_buy_now">Buy Now</string>
+    <string name="catalog_add_to_cart">Add to Cart</string>
+    <string name="catalog_proceed_to_checkout">Checkout &amp; Buy</string>
+    <string name="catalog_view_shop_menu">View Menu &amp; Products</string>
+    <string name="catalog_search_shop_hint">Search items in this shop...</string>
+    <string name="catalog_search_category_hint">Search items or shops...</string>
+    <string name="catalog_all_categories">All Categories</string>
+    <string name="catalog_products_heading">Products</string>
+    <string name="catalog_all_sections">All Products</string>
 </resources>

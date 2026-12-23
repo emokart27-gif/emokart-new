@@ -601,7 +601,7 @@ service cloud.firestore {
              data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
              (!('dietaryType' in data) || data.dietaryType == null || data.dietaryType in ['PURE_VEG', 'VEG', 'NON_VEG', 'BOTH']) &&
              data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
-             data.servicePinCodes is list && data.servicePinCodes.size() >= 1 && data.servicePinCodes.size() <= 25 &&
+             data.servicePinCodes is list && data.servicePinCodes.size() >= 1 && data.servicePinCodes.size() <= 100 &&
              data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 200 &&
              data.latitude is number && data.longitude is number &&
              data.rating is number && data.rating >= 0 && data.rating <= 5 &&
@@ -651,7 +651,7 @@ service cloud.firestore {
              data.available is bool &&
              data.rating is number && data.rating >= 0 && data.rating <= 5 &&
              data.ratingCount is int && data.ratingCount >= 0 &&
-             data.pinCodes is list && data.pinCodes.size() >= 1 && data.pinCodes.size() <= 25 &&
+             data.pinCodes is list && data.pinCodes.size() >= 1 && data.pinCodes.size() <= 100 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -1349,7 +1349,7 @@ service cloud.firestore {
         existing().vendorOwnerAuthUid == request.auth.uid ||
         existing().partnerAuthUid == request.auth.uid ||
         ('offeredPartnerAuthUid' in existing() && existing().offeredPartnerAuthUid == request.auth.uid) ||
-        (existing().partnerAuthUid == '' && existing().status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'])
+        existing().partnerAuthUid == ''
       );
       allow list: if (
         isAdmin() ||
@@ -1358,7 +1358,7 @@ service cloud.firestore {
         existing().vendorOwnerAuthUid == request.auth.uid ||
         existing().partnerAuthUid == request.auth.uid ||
         ('offeredPartnerAuthUid' in existing() && existing().offeredPartnerAuthUid == request.auth.uid) ||
-        (existing().partnerAuthUid == '' && existing().status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'])
+        existing().partnerAuthUid == ''
       );
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         matchesActorOrUnauth(incoming().customerAuthUid) &&

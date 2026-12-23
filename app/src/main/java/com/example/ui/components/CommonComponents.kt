@@ -40,10 +40,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.Cake
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Fastfood
 import androidx.compose.material.icons.rounded.Flag
@@ -56,7 +58,9 @@ import androidx.compose.material.icons.rounded.LocalPizza
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Spa
@@ -118,6 +122,7 @@ import com.example.location.AddressSuggestion
 import com.example.location.DetectedLocation
 import com.example.location.LocationTracker
 import com.example.model.AppNotification
+import com.example.model.OrderStatus
 import com.example.model.Rating
 import com.example.model.SupportTicket
 import com.example.model.Vendor
@@ -1331,13 +1336,96 @@ fun ServiceableAreaCard(
     }
 }
 
+enum class StatusTone {
+    SUCCESS,
+    WARNING,
+    ERROR
+}
+
+/**
+ * Accessible status pill that ALWAYS pairs semantic color with an icon and clear text label
+ * (WCAG AA compliant — never relies on color alone).
+ */
+@Composable
+fun StatusBadge(
+    label: String,
+    icon: ImageVector,
+    tone: StatusTone,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalEmoKartExtendedColors.current
+    val (bg, fg, border) = when (tone) {
+        StatusTone.SUCCESS -> Triple(ext.statusSuccessBg, ext.onStatusSuccessBg, ext.statusSuccess)
+        StatusTone.WARNING -> Triple(ext.statusWarningBg, ext.onStatusWarningBg, ext.statusWarning)
+        StatusTone.ERROR -> Triple(ext.statusErrorBg, ext.onStatusErrorBg, ext.statusError)
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, border.copy(alpha = 0.45f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun StockAvailabilityBadge(
+    available: Boolean,
+    stockQty: Int? = null,
+    modifier: Modifier = Modifier
+) {
+    val (label, icon, tone) = when {
+        !available || stockQty == 0 -> Triple("Out of Stock", Icons.Rounded.Cancel, StatusTone.ERROR)
+        stockQty != null && stockQty in 1..5 -> Triple("Low Stock ($stockQty left)", Icons.Rounded.WarningAmber, StatusTone.WARNING)
+        else -> Triple("In Stock", Icons.Rounded.CheckCircle, StatusTone.SUCCESS)
+    }
+    StatusBadge(label = label, icon = icon, tone = tone, modifier = modifier)
+}
+
+@Composable
+fun OrderStatusBadge(
+    statusRaw: String,
+    modifier: Modifier = Modifier
+) {
+    val status = OrderStatus.fromRaw(statusRaw)
+    val (icon, tone) = when (status) {
+        OrderStatus.DELIVERED -> Icons.Rounded.CheckCircle to StatusTone.SUCCESS
+        OrderStatus.OUT_FOR_DELIVERY, OrderStatus.PICKED_UP, OrderStatus.DRIVER_ASSIGNED, OrderStatus.REACHED_SHOP ->
+            Icons.Rounded.DeliveryDining to StatusTone.SUCCESS
+        OrderStatus.READY_FOR_PICKUP -> Icons.Rounded.Storefront to StatusTone.SUCCESS
+        OrderStatus.PREPARING, OrderStatus.ACCEPTED -> Icons.Rounded.Restaurant to StatusTone.WARNING
+        OrderStatus.PLACED, OrderStatus.PAYMENT_PENDING -> Icons.Rounded.Schedule to StatusTone.WARNING
+        OrderStatus.CANCELLED, OrderStatus.REFUNDED -> Icons.Rounded.Cancel to StatusTone.ERROR
+    }
+    StatusBadge(label = status.label, icon = icon, tone = tone, modifier = modifier)
+}
+
 @Composable
 fun StarRatingBadge(rating: Double, count: Int, modifier: Modifier = Modifier) {
     val ext = LocalEmoKartExtendedColors.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = if (count > 0) ext.ratingBadgeBg else MaterialTheme.colorScheme.secondaryContainer,
-        border = if (ext.isDark) BorderStroke(1.dp, ext.cardGlowBorder.copy(alpha = 0.6f)) else null,
         modifier = modifier
     ) {
         Row(
@@ -1347,11 +1435,7 @@ fun StarRatingBadge(rating: Double, count: Int, modifier: Modifier = Modifier) {
             Icon(
                 Icons.Rounded.Star,
                 contentDescription = "Rating",
-                tint = when {
-                    count <= 0 -> MaterialTheme.colorScheme.onSecondaryContainer
-                    ext.isDark -> ext.onRatingBadge
-                    else -> ext.starGold
-                },
+                tint = if (count > 0) ext.onRatingBadge else MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(12.dp)
             )
             Spacer(Modifier.width(3.dp))

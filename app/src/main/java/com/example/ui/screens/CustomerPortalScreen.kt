@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -91,6 +92,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -182,7 +184,9 @@ import com.example.viewmodel.EmoKartViewModel
 @Composable
 fun CustomerPortalScreen(
     vm: EmoKartViewModel,
-    account: Account?
+    account: Account?,
+    onGoogleAdminSignInStarted: () -> Unit = {},
+    onGoogleAdminSignInCancelled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -201,6 +205,8 @@ fun CustomerPortalScreen(
     var showSosDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var homeLegalDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var catalogDestination by remember { mutableStateOf<com.example.model.CustomerCatalogDestination?>(null) }
 
     val currentPin by vm.selectedPinCode.collectAsStateWithLifecycle()
     val currentLocality by vm.selectedLocality.collectAsStateWithLifecycle()
@@ -227,6 +233,7 @@ fun CustomerPortalScreen(
     val preferredLanguage by vm.preferredLanguage.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val allApprovedVendors by vm.approvedVendors.collectAsStateWithLifecycle()
+    val allApprovedProducts by vm.approvedProducts.collectAsStateWithLifecycle()
     val serviceableVendors by vm.serviceableVendors.collectAsStateWithLifecycle()
     val filteredServiceableVendors by vm.filteredServiceableVendors.collectAsStateWithLifecycle()
     val filteredProducts by vm.filteredProducts.collectAsStateWithLifecycle()
@@ -276,6 +283,40 @@ fun CustomerPortalScreen(
     val cartQuantities = remember(cart) { cart.associate { it.product.id to it.quantity } }
 
     val ext = LocalEmoKartExtendedColors.current
+
+    // Dedicated full-page Category / Shop catalog screen (with Buy Now & Checkout support)
+    catalogDestination?.let { dest ->
+        val vegOnlyInitial = (account != null && vegModeOn) || (vegModeEnabled && !nonVegModeEnabled)
+        val nonVegOnlyInitial = !vegOnlyInitial && !vegModeEnabled && nonVegModeEnabled
+        CustomerCatalogBrowseScreen(
+            destination = dest,
+            currentPin = currentPin,
+            currentLocality = currentLocality,
+            allApprovedProducts = allApprovedProducts,
+            allApprovedVendors = allApprovedVendors,
+            serviceableVendors = serviceableVendors,
+            dynamicCategories = activeCategories,
+            cart = cart,
+            initialVegOnly = vegOnlyInitial,
+            initialNonVegOnly = nonVegOnlyInitial,
+            onBack = { catalogDestination = null },
+            onOpenShop = { vendorId ->
+                catalogDestination = com.example.model.CustomerCatalogDestination.ShopPage(vendorId)
+            },
+            onAddToCart = { vm.addToCart(it) },
+            onUpdateQty = { id, d -> vm.updateCartQuantity(id, d) },
+            onBuyNow = { prod ->
+                vm.prepareBuyNow(prod)
+                catalogDestination = null
+                selectedTab = 1
+            },
+            onProceedToCheckout = {
+                catalogDestination = null
+                selectedTab = 1
+            }
+        )
+        return
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -369,7 +410,7 @@ fun CustomerPortalScreen(
                             if (account == null) {
                                 OutlinedButton(
                                     onClick = { showAdminLoginDialog = true },
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.testTag("header_admin_button")
@@ -378,10 +419,10 @@ fun CustomerPortalScreen(
                                         Icons.Rounded.AdminPanelSettings,
                                         contentDescription = "Admin Login",
                                         modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = ext.statusSuccess
                                     )
                                     Spacer(Modifier.width(3.dp))
-                                    Text("Admin", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    Text("Admin", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ext.statusSuccess)
                                 }
                             } else {
                                 IconButton(
@@ -432,36 +473,38 @@ fun CustomerPortalScreen(
                                 if (customerFilterConfig.filtersBarEnabled && selectedTab == 0) {
                                     Box(
                                         modifier = Modifier
-                                            .padding(end = 6.dp)
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(ext.addButtonStart, ext.addButtonEnd)
-                                                )
-                                            )
+                                            .minimumInteractiveComponentSize()
                                             .clickable { showFilterSheet = true }
-                                            .testTag("header_filter_icon_button"),
+                                            .testTag("header_filter_icon_button")
+                                            .padding(end = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        BadgedBox(
-                                            badge = {
-                                                if (activeFilterCount > 0) {
-                                                    Badge(
-                                                        containerColor = ext.sosRed,
-                                                        contentColor = Color.White
-                                                    ) {
-                                                        Text("$activeFilterCount", fontWeight = FontWeight.Bold)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(ext.addButtonStart),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (activeFilterCount > 0) {
+                                                        Badge(
+                                                            containerColor = ext.sosRed,
+                                                            contentColor = Color.White
+                                                        ) {
+                                                            Text("$activeFilterCount", fontWeight = FontWeight.Bold)
+                                                        }
                                                     }
                                                 }
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Tune,
+                                                    contentDescription = "Open customer filters",
+                                                    tint = ext.onAddButton,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
                                             }
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Tune,
-                                                contentDescription = "Open customer filters",
-                                                tint = ext.onAddButton,
-                                                modifier = Modifier.size(20.dp)
-                                            )
                                         }
                                     }
                                 }
@@ -580,16 +623,33 @@ fun CustomerPortalScreen(
                     nonVegModeEnabled = nonVegModeEnabled,
                     onSelectCategoryCode = { vm.updateCategoryCode(it) },
                     onSelectSubCategoryName = { vm.updateSubCategoryName(it) },
+                    onOpenCategoryPage = { code, title ->
+                        catalogDestination = com.example.model.CustomerCatalogDestination.CategoryPage(
+                            categoryCode = code,
+                            categoryTitle = title
+                        )
+                    },
+                    onOpenShopPage = { vendor ->
+                        catalogDestination = com.example.model.CustomerCatalogDestination.ShopPage(
+                            vendorId = vendor.id
+                        )
+                    },
                     onOpenFilterSheet = { showFilterSheet = true },
                     onToggleFilterOption = { vm.toggleCustomerFilterOption(it) },
                     onClearAllFilters = { vm.clearAllCustomerFilters() },
                     onToggleCustomerVegMode = { vm.setCustomerVegModeOn(it) },
+                    onSelectAllDietaryMode = { vm.selectAllDietaryMode() },
+                    onSelectVegOnlyMode = { vm.selectVegOnlyMode() },
+                    onSelectNonVegOnlyMode = { vm.selectNonVegOnlyMode() },
                     onToggleVegMode = { vm.setVegMode(it) },
                     onToggleNonVegMode = { vm.setNonVegMode(it) },
                     onApplyCouponCode = { vm.applyCouponCode(it) },
                     onAddToCart = { vm.addToCart(it) },
                     onUpdateQty = { id, d -> vm.updateCartQuantity(id, d) },
-                    onChangeLocation = { showLocationDialog = true }
+                    onChangeLocation = { showLocationDialog = true },
+                    onOpenPrivacyPolicy = { homeLegalDialog = "Privacy Policy" to legalSettings.privacyPolicy },
+                    onOpenTerms = { homeLegalDialog = "Terms & Conditions" to legalSettings.termsAndConditions },
+                    onOpenRefundRules = { homeLegalDialog = "Refund & Cancellation Policy" to legalSettings.refundRules }
                 )
 
                 1 -> {
@@ -852,6 +912,14 @@ fun CustomerPortalScreen(
         )
     }
 
+    homeLegalDialog?.let { (title, body) ->
+        LegalDocumentDialog(
+            title = title,
+            body = body,
+            onDismiss = { homeLegalDialog = null }
+        )
+    }
+
     chatOrder?.let { ord ->
         OrderChatDialog(
             order = ord,
@@ -882,7 +950,7 @@ fun CustomerPortalScreen(
     }
 
     if (showAdminLoginDialog) {
-        var adminUser by remember { mutableStateOf("EmoKart@Admin") }
+        var adminUser by remember { mutableStateOf("") }
         var adminPass by remember { mutableStateOf("") }
         var showAdminPass by remember { mutableStateOf(false) }
         var isResetMode by remember { mutableStateOf(false) }
@@ -924,16 +992,28 @@ fun CustomerPortalScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         GoogleSignInButton(
+                            onClickStarted = {
+                                resetError = null
+                                if (!isResetMode) {
+                                    onGoogleAdminSignInStarted()
+                                }
+                            },
                             onAuthSuccess = {
                                 resetError = null
-                                vm.showMessage(
-                                    if (isResetMode) "Google verified! Enter your new Admin password below."
-                                    else "Google verified! Open Live Admin Console or sign in with password."
-                                )
+                                if (isResetMode) {
+                                    vm.showMessage("Google verified! Enter your new Admin password below.")
+                                } else {
+                                    onGoogleAdminSignInCancelled()
+                                    vm.loginAdminWithGoogle(onSuccess = { showAdminLoginDialog = false })
+                                }
                             },
                             onAuthError = {
+                                onGoogleAdminSignInCancelled()
                                 resetError = it
                                 vm.showMessage(it, true)
+                            },
+                            onAuthCancelled = {
+                                onGoogleAdminSignInCancelled()
                             }
                         )
                     } else {
@@ -989,6 +1069,7 @@ fun CustomerPortalScreen(
                             resetError = null
                         },
                         label = { Text("Admin Username") },
+                        placeholder = { Text("Enter admin username") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("admin_username_input")
                     )
@@ -1121,6 +1202,9 @@ fun CustomerPortalScreen(
                                 adminPass.isBlank() -> {
                                     vm.loginAdminWithGoogle(onSuccess = { showAdminLoginDialog = false })
                                 }
+                                adminUser.isBlank() -> {
+                                    vm.showMessage("Please enter your Admin username", true)
+                                }
                                 else -> {
                                     vm.loginAdmin(
                                         username = adminUser,
@@ -1214,16 +1298,24 @@ private fun CustomerMarketTab(
     nonVegModeEnabled: Boolean,
     onSelectCategoryCode: (String?) -> Unit,
     onSelectSubCategoryName: (String?) -> Unit,
+    onOpenCategoryPage: (String?, String) -> Unit,
+    onOpenShopPage: (Vendor) -> Unit,
     onOpenFilterSheet: () -> Unit,
     onToggleFilterOption: (CustomerFilterOption) -> Unit,
     onClearAllFilters: () -> Unit,
     onToggleCustomerVegMode: (Boolean) -> Unit,
+    onSelectAllDietaryMode: () -> Unit,
+    onSelectVegOnlyMode: () -> Unit,
+    onSelectNonVegOnlyMode: () -> Unit,
     onToggleVegMode: (Boolean) -> Unit,
     onToggleNonVegMode: (Boolean) -> Unit,
     onApplyCouponCode: (String) -> Unit,
     onAddToCart: (Product) -> Unit,
     onUpdateQty: (String, Int) -> Unit,
-    onChangeLocation: () -> Unit
+    onChangeLocation: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
+    onOpenRefundRules: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val categoryDisplayItems = remember(dynamicCategories) {
@@ -1252,61 +1344,6 @@ private fun CustomerMarketTab(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Post-Login Veg Mode ON/OFF Switch (restricts hotels, restaurants & shops to Vegetarian only)
-        if (isLoggedIn) {
-            item {
-                val ext = LocalEmoKartExtendedColors.current
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (vegModeOn) ext.vegToggleBg else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.5.dp,
-                        if (vegModeOn) ext.vegToggleBorder else ext.cardGlowBorder
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleCustomerVegMode(!vegModeOn) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            DietaryTypeBadge(foodType = "VEG")
-                            Column {
-                                Text(
-                                    if (vegModeOn) "VEG MODE IS ON" else "Veg Mode",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (vegModeOn) ext.vegGreen else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    if (vegModeOn) "Showing Pure Veg & Veg hotels, restaurants & shops only"
-                                    else "Turn ON to see only vegetarian restaurants & shops",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = vegModeOn,
-                            onCheckedChange = onToggleCustomerVegMode,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = ext.vegSwitchTrack
-                            ),
-                            modifier = Modifier.testTag("customer_veg_mode_switch")
-                        )
-                    }
-                }
-            }
-        }
-
         // Single Category Showcase Row
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1321,7 +1358,7 @@ private fun CustomerMarketTab(
                             categoryCode = "ALL",
                             fallbackResId = R.drawable.ic_aaharee_logo,
                             selected = selectedCategoryCode == null,
-                            onClick = { onSelectCategoryCode(null) }
+                            onClick = { onOpenCategoryPage(null, "All Categories") }
                         )
                     }
                     items(categoryDisplayItems, key = { it.code }) { cat ->
@@ -1333,11 +1370,7 @@ private fun CustomerMarketTab(
                             categoryCode = cat.code,
                             fallbackResId = null,
                             selected = selectedCategoryCode.equals(cat.code, ignoreCase = true),
-                            onClick = {
-                                onSelectCategoryCode(
-                                    if (selectedCategoryCode.equals(cat.code, ignoreCase = true)) null else cat.code
-                                )
-                            }
+                            onClick = { onOpenCategoryPage(cat.code, cat.name) }
                         )
                     }
                 }
@@ -1372,11 +1405,14 @@ private fun CustomerMarketTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(164.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .border(1.5.dp, bannerExt.bannerBorder, RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, bannerExt.bannerBorder, RoundedCornerShape(12.dp))
                                 .clickable {
                                     if (!banner.targetCategoryCode.isNullOrBlank()) {
-                                        onSelectCategoryCode(banner.targetCategoryCode)
+                                        onOpenCategoryPage(
+                                            banner.targetCategoryCode,
+                                            banner.title.ifBlank { banner.targetCategoryCode }
+                                        )
                                     } else {
                                         onChangeLocation()
                                     }
@@ -1423,12 +1459,12 @@ private fun CustomerMarketTab(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     if (cleanBadge != null) {
-                                        Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(8.dp)) {
+                                        Surface(color = ext.amberAccent, shape = RoundedCornerShape(8.dp)) {
                                             Text(
                                                 cleanBadge,
-                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                color = ext.onAmberAccent,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
@@ -1486,8 +1522,8 @@ private fun CustomerMarketTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(155.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .border(1.5.dp, ext.bannerBorder, RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, ext.bannerBorder, RoundedCornerShape(12.dp))
                         .clickable { onChangeLocation() }
                         .testTag("default_hero_banner")
                 ) {
@@ -1533,109 +1569,184 @@ private fun CustomerMarketTab(
             }
         }
 
-        // Location-Based Coupons & Offers Carousel for Customer
-        if (eligibleCoupons.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = ZomatoRed, modifier = Modifier.size(18.dp))
-                            Text(
-                                strings.offersForYou,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+        // Compact Location-Based Coupons & Offers Carousel (shows only offers active at customer's location)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val offerExt = LocalEmoKartExtendedColors.current
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = offerExt.amberText, modifier = Modifier.size(15.dp))
                         Text(
-                            "${eligibleCoupons.size} active",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ZomatoEmerald,
+                            strings.offersForYou,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (eligibleCoupons.isNotEmpty()) "${eligibleCoupons.size} active" else "0 active",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (eligibleCoupons.isNotEmpty()) offerExt.statusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (eligibleCoupons.isEmpty()) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("offers_empty_location_card"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.LocalOffer,
+                                        contentDescription = "No offers available",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = strings.noOffersAtLocation,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (currentPin.isNotBlank()) {
+                                        val areaPart = currentLocality.takeIf { it.isNotBlank() && !it.equals("PIN $currentPin", ignoreCase = true) }
+                                        if (areaPart != null) "Location: $areaPart ($currentPin)" else "Location PIN: $currentPin"
+                                    } else {
+                                        "Set your delivery PIN code to check local offers."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(eligibleCoupons, key = { "offer_${it.id}" }) { coupon ->
                             val isSelected = appliedCouponCode.equals(coupon.code, ignoreCase = true)
                             Card(
                                 modifier = Modifier
-                                    .width(248.dp)
+                                    .width(224.dp)
                                     .testTag("customer_offer_card_${coupon.code}"),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) ZomatoEmerald.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+                                    containerColor = if (isSelected) offerExt.statusSuccessBg.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface
                                 ),
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) ZomatoEmerald else ZomatoRed.copy(alpha = 0.35f)
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                                 )
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(color = ZomatoRed, shape = RoundedCornerShape(6.dp)) {
+                                        Surface(color = offerExt.amberAccent, shape = RoundedCornerShape(8.dp)) {
                                             Text(
                                                 coupon.headlineBenefit(),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                color = offerExt.onAmberAccent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
+                                        Spacer(Modifier.width(4.dp))
                                         Surface(
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            shape = RoundedCornerShape(6.dp)
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                                         ) {
                                             Text(
                                                 coupon.code,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
-                                    Text(
-                                        coupon.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        buildString {
-                                            if (coupon.minOrderAmount > 0.0) append("Min ${FormatUtils.inr(coupon.minOrderAmount)} • ")
-                                            append(coupon.locationSummary())
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        OutlinedButton(
-                                            onClick = { onApplyCouponCode(coupon.code) },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                                            modifier = Modifier
-                                                .height(32.dp)
-                                                .testTag("customer_apply_offer_${coupon.code}")
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
                                         ) {
                                             Text(
-                                                if (isSelected) "Applied ✓" else strings.applyCoupon,
+                                                coupon.title,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
+                                            Text(
+                                                buildString {
+                                                    if (coupon.minOrderAmount > 0.0) append("Min ${FormatUtils.inr(coupon.minOrderAmount)} • ")
+                                                    append(coupon.locationSummary())
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clickable { onApplyCouponCode(coupon.code) }
+                                                .testTag("customer_apply_offer_${coupon.code}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (isSelected) offerExt.statusSuccess else MaterialTheme.colorScheme.primary
+                                            ) {
+                                                Text(
+                                                    text = if (isSelected) "Applied ✓" else "Apply",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1646,97 +1757,142 @@ private fun CustomerMarketTab(
             }
         }
 
-        // Dish-level Veg / Non-Veg Mode Toggles (shown when strict Post-Login Veg Mode is OFF & Admin enabled dietary filters)
-        if ((!isLoggedIn || !vegModeOn) && filterConfig.showDietarySection) {
+        // Compact Single-Row Dietary Mode Selector: All | Veg | Non-Veg
+        val vegOnlyActive = (isLoggedIn && vegModeOn) || (vegModeEnabled && !nonVegModeEnabled)
+        val nonVegOnlyActive = !vegOnlyActive && !vegModeEnabled && nonVegModeEnabled
+        val allModeActive = !vegOnlyActive && vegModeEnabled && nonVegModeEnabled
+
+        if (filterConfig.showDietarySection) {
             item {
                 val ext = LocalEmoKartExtendedColors.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (vegModeEnabled) ext.vegToggleBg else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.5.dp,
-                            if (vegModeEnabled) ext.vegToggleBorder else ext.cardGlowBorder
-                        ),
+                    // All Mode Pill (shows ALL shops & restaurants)
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { onToggleVegMode(!vegModeEnabled) }
+                            .minimumInteractiveComponentSize()
+                            .clickable { onSelectAllDietaryMode() }
+                            .testTag("all_dietary_mode_button"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (allModeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (allModeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.Center
                             ) {
-                                DietaryTypeBadge(foodType = "VEG")
-                                Column {
-                                    Text("Veg Items", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        if (vegModeEnabled) "ON" else "OFF",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (vegModeEnabled) ext.vegGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.GridView,
+                                    contentDescription = "All restaurants and shops",
+                                    tint = if (allModeActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "All",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (allModeActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Switch(
-                                checked = vegModeEnabled,
-                                onCheckedChange = onToggleVegMode,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = ext.vegSwitchTrack
-                                ),
-                                modifier = Modifier.testTag("veg_mode_switch")
-                            )
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (nonVegModeEnabled) ext.nonVegToggleBg else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.5.dp,
-                            if (nonVegModeEnabled) ext.nonVegToggleBorder else ext.cardGlowBorder
-                        ),
+                    // Veg Mode Pill (shows ONLY vegetarian shops & restaurants)
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { onToggleNonVegMode(!nonVegModeEnabled) }
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                if (vegOnlyActive) onSelectAllDietaryMode() else onSelectVegOnlyMode()
+                            }
+                            .testTag("veg_mode_switch"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (vegOnlyActive) ext.vegToggleBg else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = if (vegOnlyActive) 1.5.dp else 1.dp,
+                                color = if (vegOnlyActive) ext.vegToggleBorder else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                DietaryTypeBadge(foodType = "VEG")
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Veg",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (vegOnlyActive) ext.onStatusSuccessBg else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Non-Veg Mode Pill (shows ONLY non-veg shops & restaurants)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                if (nonVegOnlyActive) onSelectAllDietaryMode() else onSelectNonVegOnlyMode()
+                            }
+                            .testTag("non_veg_mode_switch"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (nonVegOnlyActive) ext.nonVegToggleBg else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = if (nonVegOnlyActive) 1.5.dp else 1.dp,
+                                color = if (nonVegOnlyActive) ext.nonVegToggleBorder else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
                             ) {
                                 DietaryTypeBadge(foodType = "NON_VEG")
-                                Column {
-                                    Text("Non-Veg", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        if (nonVegModeEnabled) "ON" else "OFF",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (nonVegModeEnabled) ext.nonVegRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Non-Veg",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (nonVegOnlyActive) ext.onStatusErrorBg else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Switch(
-                                checked = nonVegModeEnabled,
-                                onCheckedChange = onToggleNonVegMode,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = ext.nonVegSwitchTrack
-                                ),
-                                modifier = Modifier.testTag("non_veg_mode_switch")
-                            )
                         }
                     }
                 }
@@ -1755,20 +1911,21 @@ private fun CustomerMarketTab(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            if (isLoggedIn && vegModeOn) {
-                                "No Pure Veg or Vegetarian shops found in PIN $currentPin right now."
-                            } else {
-                                "Service is not available in your area (PIN $currentPin), we are coming soon!"
+                            when {
+                                vegOnlyActive -> "No Vegetarian shops or restaurants found in PIN $currentPin right now."
+                                nonVegOnlyActive -> "No Non-Veg shops or restaurants found in PIN $currentPin right now."
+                                else -> "Service is not available in your area (PIN $currentPin), we are coming soon!"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            if (isLoggedIn && vegModeOn) {
-                                "Turn OFF Veg Mode above to see all stores, or switch to another PIN code."
-                            } else {
-                                "No active approved vendors currently serve PIN $currentPin. Tap below to enter another PIN code, use Google Address suggestions, or switch on GPS."
+                            when {
+                                vegOnlyActive || nonVegOnlyActive ->
+                                    "Tap All mode above to view all shops & restaurants, or switch to another PIN code."
+                                else ->
+                                    "No active approved vendors currently serve PIN $currentPin. Tap below to enter another PIN code, use Google Address suggestions, or switch on GPS."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -1777,9 +1934,12 @@ private fun CustomerMarketTab(
                             Button(onClick = onChangeLocation) {
                                 Text("Change Location / PIN")
                             }
-                            if (isLoggedIn && vegModeOn) {
-                                OutlinedButton(onClick = { onToggleCustomerVegMode(false) }) {
-                                    Text("Turn Off Veg Mode")
+                            if (vegOnlyActive || nonVegOnlyActive) {
+                                OutlinedButton(
+                                    onClick = onSelectAllDietaryMode,
+                                    modifier = Modifier.testTag("empty_state_show_all_shops_button")
+                                ) {
+                                    Text("Show All")
                                 }
                             }
                         }
@@ -1940,8 +2100,11 @@ private fun CustomerMarketTab(
             // Zomato Restaurant/Store Cards
             item {
                 Text(
-                    if (isLoggedIn && vegModeOn) "Vegetarian Hotels, Restaurants & Shops (${filteredVendors.size})"
-                    else "Popular Shops Around You (${filteredVendors.size})",
+                    when {
+                        vegOnlyActive -> "Vegetarian Shops & Restaurants (${filteredVendors.size})"
+                        nonVegOnlyActive -> "Non-Veg Shops & Restaurants (${filteredVendors.size})"
+                        else -> "Popular Shops Around You (${filteredVendors.size})"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1959,12 +2122,19 @@ private fun CustomerMarketTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "No stores match your active filters.",
+                                when {
+                                    vegOnlyActive -> "No vegetarian shops match your active filters."
+                                    nonVegOnlyActive -> "No non-veg shops match your active filters."
+                                    else -> "No stores match your active filters."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = onClearAllFilters) {
-                                Text("Reset Filters")
+                            TextButton(onClick = {
+                                onSelectAllDietaryMode()
+                                onClearAllFilters()
+                            }) {
+                                Text(if (!allModeActive) "Show All" else "Reset Filters")
                             }
                         }
                     }
@@ -1978,10 +2148,13 @@ private fun CustomerMarketTab(
                         }
                         val shopExt = LocalEmoKartExtendedColors.current
                         Card(
-                            modifier = Modifier.width(248.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = if (shopExt.isDark) 0.dp else 2.dp),
-                            border = BorderStroke(1.2.dp, shopExt.cardGlowBorder),
+                            modifier = Modifier
+                                .width(248.dp)
+                                .clickable { onOpenShopPage(vendor) }
+                                .testTag("shop_card_${vendor.id}"),
+                            shape = RoundedCornerShape(12.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = if (shopExt.isDark) 0.dp else 1.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Column {
@@ -1994,7 +2167,7 @@ private fun CustomerMarketTab(
                                     )
                                     if (vendorBestOffer != null) {
                                         Surface(
-                                            color = ZomatoEmerald,
+                                            color = shopExt.amberAccent,
                                             shape = RoundedCornerShape(8.dp),
                                             modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
                                         ) {
@@ -2002,7 +2175,7 @@ private fun CustomerMarketTab(
                                                 vendorBestOffer,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White,
+                                                color = shopExt.onAmberAccent,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
@@ -2050,6 +2223,12 @@ private fun CustomerMarketTab(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Text(
+                                        text = "View Menu & Products →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
                         }
@@ -2074,16 +2253,31 @@ private fun CustomerMarketTab(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                if (!vegModeEnabled && !nonVegModeEnabled && !vegModeOn) {
-                                    "Veg & Non-Veg item filters are both OFF. Turn ON an item filter above to view Food & Bakery items."
-                                } else {
-                                    "No approved products match your filter in PIN $currentPin yet."
+                                when {
+                                    !vegModeEnabled && !nonVegModeEnabled && !vegModeOn ->
+                                        "Dietary filters are OFF. Tap All, Veg, or Non-Veg above to view items."
+                                    vegOnlyActive ->
+                                        "No vegetarian restaurant items match your filter in PIN $currentPin yet."
+                                    nonVegOnlyActive ->
+                                        "No non-veg restaurant items match your filter in PIN $currentPin yet."
+                                    else ->
+                                        "No approved products match your filter in PIN $currentPin yet."
                                 },
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            if (activeFilters.isAnyActive(filterConfig, sortOption)) {
-                                OutlinedButton(onClick = onClearAllFilters) {
-                                    Text("Clear Active Filters")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!allModeActive) {
+                                    OutlinedButton(
+                                        onClick = onSelectAllDietaryMode,
+                                        modifier = Modifier.testTag("empty_products_show_all_button")
+                                    ) {
+                                        Text("Show All")
+                                    }
+                                }
+                                if (activeFilters.isAnyActive(filterConfig, sortOption)) {
+                                    OutlinedButton(onClick = onClearAllFilters) {
+                                        Text("Clear Active Filters")
+                                    }
                                 }
                             }
                         }
@@ -2094,10 +2288,10 @@ private fun CustomerMarketTab(
                     val qty = cartQuantities[prod.id] ?: 0
                     val prodExt = LocalEmoKartExtendedColors.current
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = if (prodExt.isDark) 0.dp else 1.dp),
-                        border = BorderStroke(1.2.dp, prodExt.cardGlowBorder)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -2121,6 +2315,7 @@ private fun CustomerMarketTab(
                                     prod.name,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -2132,7 +2327,7 @@ private fun CustomerMarketTab(
                                         "${FormatUtils.inr(prod.price)} • ${prod.unit}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = LocalEmoKartExtendedColors.current.priceHighlight
+                                        color = prodExt.priceHighlight
                                     )
                                     if (prod.mrpPrice != null && prod.mrpPrice > prod.price) {
                                         Text(
@@ -2145,13 +2340,13 @@ private fun CustomerMarketTab(
                                     val effectiveDisc = prod.effectiveDiscountPercent()
                                     if (effectiveDisc > 0) {
                                         Surface(
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                            shape = RoundedCornerShape(6.dp)
+                                            color = prodExt.amberAccent,
+                                            shape = RoundedCornerShape(8.dp)
                                         ) {
                                             Text(
                                                 "$effectiveDisc% OFF",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                color = prodExt.onAmberAccent,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
@@ -2160,26 +2355,31 @@ private fun CustomerMarketTab(
                                 }
                                 if (!prod.offerTag.isNullOrBlank()) {
                                     Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                                        color = prodExt.amberAccent,
+                                        shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
+                                            Icon(Icons.Rounded.LocalOffer, contentDescription = null, tint = prodExt.onAmberAccent, modifier = Modifier.size(11.dp))
                                             Text(
                                                 prod.offerTag,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                color = prodExt.onAmberAccent,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
+                                }
+                                if (!prod.available || (prod.stockQty != null && prod.stockQty <= 5)) {
+                                    com.example.ui.components.StockAvailabilityBadge(
+                                        available = prod.available,
+                                        stockQty = prod.stockQty
+                                    )
                                 }
                                 if (!prod.description.isNullOrBlank()) {
                                     Text(
@@ -2202,8 +2402,8 @@ private fun CustomerMarketTab(
                                     contentDescription = prod.name,
                                     modifier = Modifier
                                         .size(92.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
                                 )
                                 ZomatoAddStepper(
                                     quantity = qty,
@@ -2212,6 +2412,59 @@ private fun CustomerMarketTab(
                                     modifier = Modifier.testTag("add_to_cart_${prod.id}")
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Google Play Policy & Privacy Disclosure Footer (accessible to guests and signed-in users)
+        item {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "Aaharee • Privacy & Policy Compliance",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Foreground location only for local store discovery • Zero-permission Photo Picker • No personal data sold • In-app Account Deletion available in Profile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = onOpenPrivacyPolicy,
+                            modifier = Modifier.testTag("home_privacy_policy_button")
+                        ) {
+                            Text("Privacy Policy", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(
+                            onClick = onOpenTerms,
+                            modifier = Modifier.testTag("home_terms_button")
+                        ) {
+                            Text("Terms", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(
+                            onClick = onOpenRefundRules,
+                            modifier = Modifier.testTag("home_refund_policy_button")
+                        ) {
+                            Text("Refunds", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -2232,25 +2485,26 @@ private fun CategoryStoryBubble(
     onClick: () -> Unit
 ) {
     val ext = LocalEmoKartExtendedColors.current
-    val tileShape = if (selected) RoundedCornerShape(20.dp) else CircleShape
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp)
+            .testTag("category_bubble_${categoryCode.lowercase()}")
     ) {
         Box(
             modifier = Modifier
-                .size(66.dp)
-                .clip(tileShape)
+                .size(64.dp)
+                .clip(CircleShape)
                 .background(
-                    Brush.verticalGradient(
-                        if (selected) listOf(ext.categorySelectedStart, ext.categorySelectedEnd)
-                        else listOf(ext.categoryTileBgStart, ext.categoryTileBgEnd)
-                    )
+                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface
                 )
                 .border(
-                    width = if (selected) 2.2.dp else 1.3.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else ext.cardGlowBorder,
-                    shape = tileShape
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape
                 )
                 .padding(4.dp)
         ) {
@@ -2258,7 +2512,7 @@ private fun CategoryStoryBubble(
                 Image(
                     painter = painterResource(fallbackResId),
                     contentDescription = label,
-                    modifier = Modifier.fillMaxSize().clip(tileShape),
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
             } else {
@@ -2268,7 +2522,7 @@ private fun CategoryStoryBubble(
                     iconName = iconName,
                     categoryCode = categoryCode,
                     contentDescription = label,
-                    modifier = Modifier.fillMaxSize().clip(tileShape)
+                    modifier = Modifier.fillMaxSize().clip(CircleShape)
                 )
             }
         }
@@ -2277,7 +2531,7 @@ private fun CategoryStoryBubble(
             label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) ext.statusSuccess else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -2295,15 +2549,11 @@ private fun ZomatoAddStepper(
     if (quantity <= 0) {
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(ext.addButtonStart, ext.addButtonEnd)
-                    )
-                )
+                .clip(RoundedCornerShape(8.dp))
+                .background(ext.addButtonStart)
                 .clickable(onClick = onAdd)
-                .defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .defaultMinSize(minWidth = 80.dp, minHeight = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -2316,7 +2566,7 @@ private fun ZomatoAddStepper(
     } else {
         Surface(
             color = MaterialTheme.colorScheme.primary,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(8.dp),
             modifier = modifier
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2546,7 +2796,7 @@ private fun CustomerCartCheckoutTab(
                         activeCoupons.firstOrNull { it.code.equals(code, ignoreCase = true) }
                     }
                 }
-                val couponEval = remember(selectedCoupon, subtotal, prelimDeliveryFee, currentPin, currentLocality, primaryCategory) {
+                val couponEval = remember(selectedCoupon, subtotal, prelimDeliveryFee, currentPin, currentLocality, currentFullAddress, primaryCategory) {
                     selectedCoupon?.let {
                         CouponCalculator.evaluate(
                             coupon = it,
@@ -2554,7 +2804,8 @@ private fun CustomerCartCheckoutTab(
                             deliveryFee = prelimDeliveryFee,
                             pinCode = currentPin,
                             locality = currentLocality,
-                            primaryCategory = primaryCategory
+                            primaryCategory = primaryCategory,
+                            fullAddress = currentFullAddress
                         )
                     }
                 }
@@ -2570,7 +2821,8 @@ private fun CustomerCartCheckoutTab(
                     discountAmount = totalDiscount,
                     delivery = deliverySettings,
                     engine = commissionEngine,
-                    pendingCancellationFeeDue = account?.pendingCancellationFee?.coerceAtLeast(0.0) ?: 0.0
+                    pendingCancellationFeeDue = account?.pendingCancellationFee?.coerceAtLeast(0.0) ?: 0.0,
+                    deliveryPinCode = currentPin
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2623,6 +2875,33 @@ private fun CustomerCartCheckoutTab(
                                             },
                                             label = { Text("${c.code} • ${c.headlineBenefit()}") },
                                             modifier = Modifier.testTag("checkout_coupon_chip_${c.code}")
+                                        )
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("checkout_offers_empty_location")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.LocalOffer,
+                                            contentDescription = "No offers available",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = strings.noOffersAtLocation,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -3072,6 +3351,7 @@ private fun CustomerCartCheckoutTab(
                                             }
                                         }
                                     },
+                                    shape = RoundedCornerShape(8.dp),
                                     enabled = breakdown.meetsMinOrder &&
                                         breakdown.withinRadius &&
                                         !gatewayCheckoutBusy &&

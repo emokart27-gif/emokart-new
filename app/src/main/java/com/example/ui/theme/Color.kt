@@ -4,7 +4,8 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * User-selectable appearance modes persisted locally via SharedPreferences.
- * Defaults to [SYSTEM] to respect the Android OS-level dark mode setting.
+ * Defaults to [SYSTEM] so the app respects the user's device display theme on first launch,
+ * while allowing manual override to Day Mode or Night Mode at any time.
  */
 enum class AppThemeMode(
     val code: String,
@@ -19,12 +20,12 @@ enum class AppThemeMode(
     DAY(
         code = "day",
         label = "Day Mode",
-        description = "Warm cream ivory and royal maroon surfaces for daytime clarity"
+        description = "Clean off-white canvas with Fresh Emerald Green and Warm Amber highlights"
     ),
     NIGHT(
         code = "night",
         label = "Night Mode",
-        description = "Deep espresso-burgundy surfaces with warm amber accents for night comfort"
+        description = "Deep slate dark surfaces with Fresh Emerald and Warm Amber accents"
     );
 
     companion object {
@@ -36,109 +37,124 @@ enum class AppThemeMode(
 }
 
 // ============================================================================
-// DAY MODE (LIGHT THEME) TOKENS — Warm Cream Ivory & Royal Maroon (WCAG AA/AAA)
+// STATUS SEMANTIC COLORS — Accessible WCAG AA (4.5:1+ on white/off-white)
 // ============================================================================
-val DayPrimary = Color(0xFF8E1420)             // Royal Maroon / Wine Crimson: 8.2:1 with #FFFFFF
-val DayOnPrimary = Color(0xFFFFFFFF)
-val DayPrimaryContainer = Color(0xFFFBE4DF)    // Soft warm blush-peach pill tint
-val DayOnPrimaryContainer = Color(0xFF5A0B13)  // Deep burgundy ink: 11.4:1 on DayPrimaryContainer
+val StatusSuccessGreen = Color(0xFF15803D)      // In Stock / Delivered (5.02:1 on #FFFFFF)
+val StatusSuccessBgDay = Color(0xFFDCFCE7)      // Soft emerald tint container
+val StatusOnSuccessBgDay = Color(0xFF14532D)    // Deep forest text (9.3:1 on #DCFCE7)
 
-val DaySecondary = Color(0xFF2E7D32)           // Fresh Leaf Veg/Open green: 5.1:1 with #FFFFFF
-val DayOnSecondary = Color(0xFFFFFFFF)
-val DaySecondaryContainer = Color(0xFFEAF5E4)  // Soft warm sage-cream container
-val DayOnSecondaryContainer = Color(0xFF144218)
+val StatusWarningAmber = Color(0xFFB45309)      // Preparing / Low Stock (5.02:1 on #FFFFFF)
+val StatusWarningBgDay = Color(0xFFFEF3C7)      // Soft amber tint container
+val StatusOnWarningBgDay = Color(0xFF78350F)    // Deep amber ink (8.1:1 on #FEF3C7)
 
-val DayTertiary = Color(0xFFB45309)            // Warm golden-amber accent: 5.02:1 with #FFFFFF
-val DayOnTertiary = Color(0xFFFFFFFF)
-val DayTertiaryContainer = Color(0xFFFEF0D5)
-val DayOnTertiaryContainer = Color(0xFF572705)
+val StatusErrorRed = Color(0xFFDC2626)          // Out of Stock / Errors (4.83:1 on #FFFFFF)
+val StatusErrorBgDay = Color(0xFFFEE2E2)        // Soft red tint container
+val StatusOnErrorBgDay = Color(0xFF7F1D1D)      // Deep crimson text (8.4:1 on #FEE2E2)
 
-val DayBackground = Color(0xFFFFF8F1)          // Warm creamy ivory canvas
-val DaySurface = Color(0xFFFFFDF9)             // Crisp warm ivory-white elevated card
-val DaySurfaceVariant = Color(0xFFF7ECE1)      // Warm soft sand-cream search/pill surface
+// ============================================================================
+// DAY MODE (LIGHT THEME) TOKENS — Fresh Emerald Green & Warm Appetite Amber
+// ============================================================================
+val DayPrimary = Color(0xFF16A34A)              // Fresh Emerald Green: primary actions, active tabs, trust badges
+val DayOnPrimary = Color(0xFFFFFFFF)            // Pure White text on #16A34A buttons
+val DayPrimaryContainer = Color(0xFFDCFCE7)     // Soft emerald pill & active nav indicator
+val DayOnPrimaryContainer = Color(0xFF14532D)   // Deep emerald ink: 9.3:1 on DayPrimaryContainer
+
+val DaySecondary = Color(0xFFF59E0B)            // Warm Appetite Amber: bakery/hot food, discounts, ratings, banners
+val DayOnSecondary = Color(0xFF0F172A)          // Deep Charcoal text on #F59E0B badges (8.72:1 AAA)
+val DaySecondaryContainer = Color(0xFFFEF3C7)   // Soft warm amber container
+val DayOnSecondaryContainer = Color(0xFF78350F) // Deep amber-brown text (8.1:1 AAA)
+
+val DayTertiary = StatusWarningAmber            // #B45309: Preparing / Low Stock / high-contrast amber text (5.02:1)
+val DayOnTertiary = Color(0xFFFFFFFF)           // Pure white (5.02:1 on #B45309)
+val DayTertiaryContainer = StatusWarningBgDay   // #FEF3C7
+val DayOnTertiaryContainer = StatusOnWarningBgDay // #78350F
+
+val DayBackground = Color(0xFFF8FAFC)           // Clean Off-White main screen background
+val DaySurface = Color(0xFFFFFFFF)              // Pure White cards, category tiles, bottom sheets
+val DaySurfaceVariant = Color(0xFFF1F5F9)       // Subtle slate-100 search bar & subtle surfaces
 val DaySurfaceContainerLowest = Color(0xFFFFFFFF)
-val DaySurfaceContainerLow = Color(0xFFFFFAF4) // Bottom navigation bar warm cream
-val DaySurfaceContainer = Color(0xFFF9EFE4)
-val DaySurfaceContainerHigh = Color(0xFFF3E4D5)
-val DaySurfaceContainerHighest = Color(0xFFEAD7C5)
+val DaySurfaceContainerLow = Color(0xFFFFFFFF)  // Pure White bottom navigation bar
+val DaySurfaceContainer = Color(0xFFF8FAFC)
+val DaySurfaceContainerHigh = Color(0xFFF1F5F9)
+val DaySurfaceContainerHighest = Color(0xFFE2E8F0)
 
-val DayOnBackground = Color(0xFF1E120E)        // Deep espresso ink: 17.5:1 on DayBackground
-val DayOnSurface = Color(0xFF1E120E)           // 18.0:1 on DaySurface
-val DayOnSurfaceVariant = Color(0xFF6B5347)    // Warm cocoa-taupe muted text: 6.4:1 on DaySurface
-val DayOutline = Color(0xFFE0C7B2)             // Warm biscuit-tan card & chip outline
-val DayOutlineVariant = Color(0xFFEDD9C8)      // Soft cream-tan divider & inner border
-val DayInverseSurface = Color(0xFF26140E)
-val DayInverseOnSurface = Color(0xFFFFF7EF)
+val DayOnBackground = Color(0xFF0F172A)         // Deep Charcoal headings, prices, product titles (17.1:1 AAA)
+val DayOnSurface = Color(0xFF0F172A)            // Deep Charcoal on Pure White (17.8:1 AAA)
+val DayOnSurfaceVariant = Color(0xFF475569)     // Slate Gray descriptions, weights, delivery times (7.58:1 AAA)
+val DayOutline = Color(0xFFE2E8F0)              // Subtle light-gray border for cards, tiles, inputs
+val DayOutlineVariant = Color(0xFFE2E8F0)       // Subtle light-gray divider & inner border
+val DayInverseSurface = Color(0xFF0F172A)
+val DayInverseOnSurface = Color(0xFFF8FAFC)
 
-val DayError = Color(0xFFB91C1C)               // Deep crimson Non-Veg / SOS / Error: 6.47:1 with #FFFFFF
+val DayError = StatusErrorRed                   // #DC2626 Out of Stock / Errors (4.83:1 with #FFFFFF)
 val DayOnError = Color(0xFFFFFFFF)
-val DayErrorContainer = Color(0xFFFCE8E3)      // Soft warm peach-rose container
-val DayOnErrorContainer = Color(0xFF6B0E15)
+val DayErrorContainer = StatusErrorBgDay        // #FEE2E2
+val DayOnErrorContainer = StatusOnErrorBgDay    // #7F1D1D
 
 // ============================================================================
-// NIGHT MODE (DARK THEME) TOKENS — Deep Espresso Burgundy + Glowing Sunset Amber
+// NIGHT MODE (DARK THEME) TOKENS — Deep Slate + Fresh Emerald + Warm Amber
 // ============================================================================
-val NightPrimary = Color(0xFFFB923C)           // Luminous Sunset Amber-Orange: 8.9:1 with NightOnPrimary
-val NightOnPrimary = Color(0xFF1D0B04)         // Deep espresso ink on bright amber controls
-val NightPrimaryContainer = Color(0xFF3E1C0C)  // Deep roasted amber-bronze glass container
-val NightOnPrimaryContainer = Color(0xFFFFDFC4)
+val NightPrimary = Color(0xFF22C55E)            // Luminous Fresh Emerald on dark slate (9.8:1 with NightOnPrimary)
+val NightOnPrimary = Color(0xFF052E16)          // Deep forest ink on luminous emerald
+val NightPrimaryContainer = Color(0xFF14532D)   // Deep emerald pill container
+val NightOnPrimaryContainer = Color(0xFFDCFCE7) // Crisp mint-white text
 
-val NightSecondary = Color(0xFF4ADE80)         // Vibrant leaf emerald: 9.8:1 with NightOnSecondary
-val NightOnSecondary = Color(0xFF062310)
-val NightSecondaryContainer = Color(0xFF24160B)// Warm deep olive-espresso container
-val NightOnSecondaryContainer = Color(0xFFD9F99D)
+val NightSecondary = Color(0xFFF59E0B)          // Warm Appetite Amber (8.72:1 with #0F172A)
+val NightOnSecondary = Color(0xFF0F172A)        // Deep Charcoal ink on #F59E0B
+val NightSecondaryContainer = Color(0xFF451A03) // Deep warm amber container
+val NightOnSecondaryContainer = Color(0xFFFEF3C7)
 
-val NightTertiary = Color(0xFFFBBF24)          // Warm glowing golden star/badge amber
-val NightOnTertiary = Color(0xFF241400)
-val NightTertiaryContainer = Color(0xFF3A2208)
-val NightOnTertiaryContainer = Color(0xFFFDE68A)
+val NightTertiary = Color(0xFFFBBF24)           // Accessible warm amber highlight on dark slate
+val NightOnTertiary = Color(0xFF0F172A)
+val NightTertiaryContainer = Color(0xFF451A03)
+val NightOnTertiaryContainer = Color(0xFFFEF3C7)
 
-val NightBackground = Color(0xFF140906)        // Deep espresso-mahogany obsidian (never pure #000000)
-val NightSurface = Color(0xFF1F100B)           // Elevated dark roasted cocoa card surface
-val NightSurfaceVariant = Color(0xFF28150E)    // Search bar & pill interior
-val NightSurfaceContainerLowest = Color(0xFF100705)
-val NightSurfaceContainerLow = Color(0xFF190C08) // Deep espresso bottom navigation bar
-val NightSurfaceContainer = Color(0xFF22120C)
-val NightSurfaceContainerHigh = Color(0xFF2C170F)
-val NightSurfaceContainerHighest = Color(0xFF381E14)
+val NightBackground = Color(0xFF0F172A)         // Deep Charcoal Slate canvas
+val NightSurface = Color(0xFF1E293B)            // Elevated Slate card surface
+val NightSurfaceVariant = Color(0xFF273449)     // Search bar & pill interior
+val NightSurfaceContainerLowest = Color(0xFF0B1120)
+val NightSurfaceContainerLow = Color(0xFF152033)// Bottom navigation bar
+val NightSurfaceContainer = Color(0xFF1E293B)
+val NightSurfaceContainerHigh = Color(0xFF273449)
+val NightSurfaceContainerHighest = Color(0xFF334155)
 
-val NightOnBackground = Color(0xFFFFF7EF)      // Crisp warm cream-white: 17.6:1 on NightBackground
-val NightOnSurface = Color(0xFFFFF7EF)         // 16.4:1 on NightSurface
-val NightOnSurfaceVariant = Color(0xFFD1B6A5)  // Warm latte-sand muted text: 8.9:1 on NightSurface
-val NightOutline = Color(0xFFD96B27)           // Luminous copper-amber outline for night cards & chips
-val NightOutlineVariant = Color(0xFF5C2914)    // Subtle burnt-copper divider & inner border
-val NightInverseSurface = Color(0xFFF7EADF)
-val NightInverseOnSurface = Color(0xFF1E120E)
+val NightOnBackground = Color(0xFFF8FAFC)       // Crisp off-white text (17.1:1 AAA)
+val NightOnSurface = Color(0xFFF8FAFC)          // Crisp off-white text (14.4:1 AAA)
+val NightOnSurfaceVariant = Color(0xFFCBD5E1)   // Muted slate-300 text (10.5:1 AAA)
+val NightOutline = Color(0xFF334155)            // Slate-700 card & chip borders
+val NightOutlineVariant = Color(0xFF334155)     // Subtle divider border
+val NightInverseSurface = Color(0xFFF8FAFC)
+val NightInverseOnSurface = Color(0xFF0F172A)
 
-val NightError = Color(0xFFF87171)             // Luminous coral-red: 6.1:1 on NightSurface
-val NightOnError = Color(0xFF2B0606)
-val NightErrorContainer = Color(0xFF3A100C)    // Deep crimson-espresso glass
-val NightOnErrorContainer = Color(0xFFFFDAD6)
+val NightError = Color(0xFFF87171)              // Accessible coral-red on dark slate (6.8:1)
+val NightOnError = Color(0xFF450A0A)
+val NightErrorContainer = Color(0xFF450A0A)
+val NightOnErrorContainer = Color(0xFFFEE2E2)
 
 // ============================================================================
-// LEGACY COMPATIBILITY ALIASES (harmonized with Royal Maroon / Sunset Amber)
+// LEGACY COMPATIBILITY ALIASES (Harmonized with Fresh Emerald & Warm Amber)
 // ============================================================================
-val ZomatoRed = DayPrimary
-val ZomatoOnRed = DayOnPrimary
-val ZomatoBlushContainer = DayPrimaryContainer
+val ZomatoRed = DayPrimary                      // #16A34A Primary Brand Emerald
+val ZomatoOnRed = DayOnPrimary                  // #FFFFFF
+val ZomatoBlushContainer = DayPrimaryContainer  // #DCFCE7
 val ZomatoOnBlushContainer = DayOnPrimaryContainer
 
-val ZomatoEmerald = DaySecondary
-val ZomatoOnEmerald = DayOnSecondary
-val ZomatoEmeraldContainer = NightSecondaryContainer
-val ZomatoOnEmeraldContainer = NightOnSecondaryContainer
+val ZomatoEmerald = StatusSuccessGreen          // #15803D In Stock / Delivered / Accessible Emerald Text
+val ZomatoOnEmerald = Color(0xFFFFFFFF)
+val ZomatoEmeraldContainer = StatusSuccessBgDay
+val ZomatoOnEmeraldContainer = StatusOnSuccessBgDay
 
-val ZomatoAmber = DayTertiary
-val ZomatoOnAmber = DayOnTertiary
-val ZomatoAmberContainer = NightTertiaryContainer
-val ZomatoOnAmberContainer = NightOnTertiaryContainer
+val ZomatoAmber = DaySecondary                  // #F59E0B Warm Appetite Amber
+val ZomatoOnAmber = DayOnSecondary              // #0F172A Deep Charcoal
+val ZomatoAmberContainer = DaySecondaryContainer
+val ZomatoOnAmberContainer = DayOnSecondaryContainer
 
-val ZomatoCanvas = NightBackground
-val ZomatoCardSurface = NightSurface
-val ZomatoSurfaceSoft = NightSurfaceVariant
-val ZomatoBorder = NightOutline
-val ZomatoInk = NightOnBackground
-val ZomatoSlate = NightOnSurfaceVariant
+val ZomatoCanvas = DayBackground
+val ZomatoCardSurface = DaySurface
+val ZomatoSurfaceSoft = DaySurfaceVariant
+val ZomatoBorder = DayOutline
+val ZomatoInk = DayOnBackground
+val ZomatoSlate = DayOnSurfaceVariant
 
 val DarkBackground = NightBackground
 val DarkSurface = NightSurface
@@ -148,9 +164,9 @@ val DarkText = NightOnBackground
 val DarkMutedText = NightOnSurfaceVariant
 
 val CrimsonContainerDark = NightPrimaryContainer
-val CrimsonBorderDark = Color(0xFF7A3316)
-val CrimsonGlowDark = Color(0xFF421C0D)
+val CrimsonBorderDark = NightOutline
+val CrimsonGlowDark = NightPrimaryContainer
 
-val ErrorRed = NightError
-val ErrorContainer = NightErrorContainer
-val OnErrorContainer = NightOnErrorContainer
+val ErrorRed = StatusErrorRed
+val ErrorContainer = StatusErrorBgDay
+val OnErrorContainer = StatusOnErrorBgDay

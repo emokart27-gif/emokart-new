@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Save
@@ -86,7 +88,8 @@ fun AdminPaymentGatewaysTab(
     publicConfig: PaymentGatewayPublicConfig,
     secretVault: PaymentGatewaySecretVault,
     vaultSecretMask: String,
-    paymentLogs: List<PaymentTransactionLog>
+    paymentLogs: List<PaymentTransactionLog>,
+    codEnabled: Boolean = true
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = Gateway Settings, 1 = Transaction & Payment Logs
     var refundTargetLog by remember { mutableStateOf<PaymentTransactionLog?>(null) }
@@ -120,7 +123,8 @@ fun AdminPaymentGatewaysTab(
                 vm = vm,
                 publicConfig = publicConfig,
                 secretVault = secretVault,
-                vaultSecretMask = vaultSecretMask
+                vaultSecretMask = vaultSecretMask,
+                codEnabled = codEnabled
             )
         } else {
             AdminPaymentLogsPanel(
@@ -148,9 +152,11 @@ private fun AdminGatewaySettingsPanel(
     vm: EmoKartViewModel,
     publicConfig: PaymentGatewayPublicConfig,
     secretVault: PaymentGatewaySecretVault,
-    vaultSecretMask: String
+    vaultSecretMask: String,
+    codEnabled: Boolean = true
 ) {
     val clipboard = LocalClipboardManager.current
+    var codToggleState by remember(codEnabled) { mutableStateOf(codEnabled) }
 
     var rzpEnabled by remember { mutableStateOf(publicConfig.razorpayEnabled) }
     var rzpMode by remember { mutableStateOf(publicConfig.razorpayMode) }
@@ -213,6 +219,86 @@ private fun AdminGatewaySettingsPanel(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Cash on Delivery (COD) Checkout Toggle
+        item {
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = if (codToggleState) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Payments,
+                                contentDescription = "Cash on Delivery payment option",
+                                tint = if (codToggleState) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            )
+                            Column {
+                                Text(
+                                    text = "Cash on Delivery (COD)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (codToggleState) "ON — Customers can choose Cash on Delivery at checkout"
+                                    else "OFF — COD is hidden and blocked at customer checkout",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = codToggleState,
+                            onCheckedChange = { enabled ->
+                                codToggleState = enabled
+                                vm.adminSetCodEnabled(enabled)
+                            },
+                            modifier = Modifier.testTag("admin_cod_enabled_switch")
+                        )
+                    }
+                    Surface(
+                        color = if (codToggleState) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (codToggleState) Icons.Rounded.CheckCircle else Icons.Rounded.Block,
+                                contentDescription = if (codToggleState) "Enabled" else "Disabled",
+                                tint = if (codToggleState) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (codToggleState) "COD Status: ENABLED (Instant live switch)"
+                                else "COD Status: DISABLED — Only online payment gateways allowed",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (codToggleState) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Global Routing & Checkout Behaviour
         item {
             Card(

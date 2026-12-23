@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -120,6 +121,7 @@ import com.example.ui.theme.ZomatoRed
 import com.example.util.FormatUtils
 import com.example.util.GeoUtils
 import com.example.util.ImageUtils
+import com.example.util.PartnerPickupMatcher
 import com.example.viewmodel.EmoKartViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -192,10 +194,10 @@ fun IncomingOrderAlertModal(
     )
 
     val pickupKm = remember(partnerLat, partnerLng, order.vendorLat, order.vendorLng) {
-        kotlin.math.round(GeoUtils.haversineKm(partnerLat, partnerLng, order.vendorLat, order.vendorLng) * 10.0) / 10.0
+        PartnerPickupMatcher.pickupDistanceKm(partnerLat, partnerLng, order.vendorLat, order.vendorLng)
     }
     val totalKm = remember(pickupKm, order.distanceKm) {
-        kotlin.math.round((pickupKm + order.distanceKm) * 10.0) / 10.0
+        kotlin.math.round(((pickupKm ?: 0.0) + order.distanceKm) * 10.0) / 10.0
     }
     val itemCount = remember(order.items) { order.parsedItems().sumOf { it.qty } }
     val basePayout = remember(order) {
@@ -288,7 +290,8 @@ fun IncomingOrderAlertModal(
                         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Column {
-                                Text("PICKUP • ${order.vendorName} ($pickupKm km away)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                val pickupLabel = pickupKm?.let { "$it km away" } ?: "PIN ${order.pinCode}"
+                                Text("PICKUP • ${order.vendorName} ($pickupLabel)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Store PIN ${order.pinCode} (${"%.4f".format(order.vendorLat)}, ${"%.4f".format(order.vendorLng)})",
                                     style = MaterialTheme.typography.bodySmall,
@@ -739,21 +742,24 @@ fun PartnerProfileScreenTab(
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedButton(onClick = {
-                            if (tracker.hasLocationPermission()) {
-                                scope.launch {
-                                    tracker.detectCurrentLocation().onSuccess { loc ->
-                                        if (loc.pinCode.length == 6 && loc.pinCode.all(Char::isDigit)) {
-                                            lastAutoPin = loc.pinCode
-                                            pinCode = loc.pinCode
+                        OutlinedButton(
+                            onClick = {
+                                if (tracker.hasLocationPermission()) {
+                                    scope.launch {
+                                        tracker.detectCurrentLocation().onSuccess { loc ->
+                                            if (loc.pinCode.length == 6 && loc.pinCode.all(Char::isDigit)) {
+                                                lastAutoPin = loc.pinCode
+                                                pinCode = loc.pinCode
+                                            }
+                                            address = loc.fullAddress
+                                            vm.applyDetectedLocation(loc)
                                         }
-                                        address = loc.fullAddress
-                                        vm.applyDetectedLocation(loc)
                                     }
-                                }
-                            } else showGpsRationale = true
-                        }) {
-                            Icon(Icons.Rounded.GpsFixed, contentDescription = "GPS", modifier = Modifier.size(16.dp))
+                                } else showGpsRationale = true
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.GpsFixed, contentDescription = "Detect GPS Location", modifier = Modifier.size(18.dp))
                         }
                     }
                     GoogleAddressAutocompleteField(

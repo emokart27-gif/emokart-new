@@ -68,6 +68,7 @@ import com.example.payment.GatewayPaymentMethod
 import com.example.payment.PaymentCredentialCipher
 import com.example.payment.PaymentGatewayClient
 import com.example.sync.FirestoreSyncManager
+import com.example.util.PartnerPickupMatcher
 import com.example.payment.PaymentGatewayProvider
 import com.example.payment.PaymentGatewayPublicConfig
 import com.example.payment.PaymentGatewaySecretVault
@@ -394,21 +395,35 @@ class EmoKartViewModel(
     val locationEligibleCoupons: StateFlow<List<CouponOffer>> = combine(
         activeCoupons,
         _selectedPinCode,
-        _selectedLocality
-    ) { coupons, pin, locality ->
-        val now = System.currentTimeMillis()
-        coupons.filter { c ->
-            c.active &&
-                !c.isExpired(now) &&
-                !c.isUsageExhausted() &&
-                CouponCalculator.isApplicableToLocation(c, pin, locality)
-        }
+        _selectedLocality,
+        _selectedFullAddress
+    ) { coupons, pin, locality, fullAddress ->
+        CouponCalculator.filterEligibleForLocation(
+            coupons = coupons,
+            pinCode = pin,
+            locality = locality,
+            fullAddress = fullAddress
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val myAccounts: StateFlow<List<Account>> =
+    val myAccounts: StateFlow<List<Account>> = combine(
         _sessionUid.flatMapLatest { uid ->
             if (uid.isBlank()) flowOf(emptyList()) else repository.observeMyAccounts(uid)
-        }.safeStateIn(emptyList(), "my_accounts")
+        },
+        _sessionUid,
+        demoAdminStore.editedScopes,
+        demoAdminStore.accounts
+    ) { liveAccounts, uid, edited, demoAccounts ->
+        if (DemoAdminStore.SCOPE_ACCOUNTS !in edited) {
+            liveAccounts
+        } else {
+            val overlayById = demoAccounts.associateBy { it.id }
+            val updatedLive = liveAccounts.map { overlayById[it.id] ?: it }
+            val existingIds = updatedLive.map { it.id }.toSet()
+            val extraDemo = demoAccounts.filter { it.authUid == uid && it.id !in existingIds }
+            updatedLive + extraDemo
+        }
+    }.safeStateIn(emptyList(), "my_accounts")
 
     private val _cachedActiveAccount = MutableStateFlow<Account?>(null)
 
@@ -433,29 +448,60 @@ class EmoKartViewModel(
             }.safeStateIn(emptyList(), "approved_vendors")
 
     val approvedProducts: StateFlow<List<Product>> =
-        demoAdminStore.editedScopes
-            .map { DemoAdminStore.SCOPE_PRODUCTS in it }
-            .distinctUntilChanged()
-            .flatMapLatest { edited ->
-                if (edited) {
-                    demoAdminStore.products.map { list -> list.filter { it.approved && it.available } }
-                } else {
-                    repository.observeApprovedProducts()
+        combine(
+            demoAdminStore.editedScopes
+                .map { (DemoAdminStore.SCOPE_PRODUCTS in it) to (DemoAdminStore.SCOPE_VENDORS in it) }
+                .distinctUntilChanged(),
+            demoAdminStore.products,
+            demoAdminStore.vendors
+        ) { (productsEdited, vendorsEdited), demoProducts, demoVendors ->
+            Triple(productsEdited, vendorsEdited, demoProducts to demoVendors)
+        }.flatMapLatest { (productsEdited, vendorsEdited, demoPair) ->
+            val (demoProducts, demoVendors) = demoPair
+            if (productsEdited) {
+                flowOf(demoProducts.filter { it.approved && it.available })
+            } else {
+                repository.observeApprovedProducts().map { liveProducts ->
+                    if (!vendorsEdited) {
+                        liveProducts
+                    } else {
+                        val liveIds = liveProducts.map { it.id }.toSet()
+                        val demoVendorIds = demoVendors.filter { it.approved && !it.blocked }.map { it.id }.toSet()
+                        val supplementalDemoProducts = demoProducts.filter {
+                            it.approved && it.available && it.vendorId in demoVendorIds && it.id !in liveIds
+                        }
+                        liveProducts + supplementalDemoProducts
+                    }
                 }
-            }.safeStateIn(emptyList(), "approved_products")
+            }
+        }.safeStateIn(emptyList(), "approved_products")
 
     val serviceableVendors: StateFlow<List<Vendor>> = combine(
         approvedVendors,
+        approvedProducts,
         _selectedPinCode,
         activeAccount,
-        _vegModeOn
-    ) { list, pin, acc, vegStrict ->
+        combine(_vegModeOn, _vegModeEnabled, _nonVegModeEnabled) { strict, veg, nonVeg ->
+            Triple(strict, veg, nonVeg)
+        }
+    ) { list, prods, pin, acc, (vegStrict, vegOn, nonVegOn) ->
+        val effectiveVeg = if (acc != null && vegStrict) true else vegOn
+        val effectiveNonVeg = if (acc != null && vegStrict) false else nonVegOn
+        val nonVegVendorIds = prods
+            .asSequence()
+            .filter { it.available && it.isNonVegItem() }
+            .map { it.vendorId.trim() }
+            .toSet()
         list.filter { v ->
             val matchesPin = v.isEffectivelyOpen() && (
-                pin.isBlank() || v.pinCode == pin || pin in v.servicePinCodes
+                pin.isBlank() || v.deliversToPin(pin)
             )
-            val matchesVegStore = if (acc != null && vegStrict) v.isVegetarianStore() else true
-            matchesPin && matchesVegStore
+            val matchesDietary = v.matchesDietaryMode(
+                vegEnabled = effectiveVeg,
+                nonVegEnabled = effectiveNonVeg,
+                hasNonVegProducts = v.id.trim() in nonVegVendorIds
+            )
+            matchesPin && matchesDietary
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -579,18 +625,52 @@ class EmoKartViewModel(
         }
     }.safeStateIn(emptyList(), "vendor_orders")
 
-    val partnerAssignedOrders: StateFlow<List<Order>> = combine(activeAccount, _sessionUid) { acc, uid ->
-        acc to uid
-    }.flatMapLatest { (acc, uid) ->
-        val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
-        if (acc?.role == "PARTNER" && acc.approved && effective.isNotBlank()) repository.observePartnerAssignedOrders(effective) else flowOf(emptyList())
+    val partnerAssignedOrders: StateFlow<List<Order>> = combine(
+        combine(activeAccount, _sessionUid) { acc, uid -> acc to uid }.flatMapLatest { (acc, uid) ->
+            val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
+            if (acc?.role == "PARTNER" && acc.approved && effective.isNotBlank()) {
+                repository.observePartnerAssignedOrders(effective)
+            } else flowOf(emptyList())
+        },
+        activeAccount,
+        _sessionUid,
+        demoAdminStore.editedScopes,
+        demoAdminStore.orders
+    ) { liveOrders, acc, uid, edited, overlayOrders ->
+        if (DemoAdminStore.SCOPE_ORDERS !in edited) {
+            liveOrders
+        } else {
+            val effectiveUid = acc?.authUid?.ifBlank { uid }.orEmpty()
+            val overlayById = overlayOrders.associateBy { it.id }
+            val mergedLive = liveOrders.map { overlayById[it.id] ?: it }
+            val existingIds = mergedLive.map { it.id }.toSet()
+            val newlyAssigned = overlayOrders.filter { o ->
+                o.id !in existingIds && (
+                    (acc != null && o.partnerAccountId == acc.id) ||
+                        (effectiveUid.isNotBlank() && o.partnerAuthUid == effectiveUid)
+                    )
+            }
+            (newlyAssigned + mergedLive).sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
     }.safeStateIn(emptyList(), "partner_orders")
 
-    val availableOrdersForPartner: StateFlow<List<Order>> = combine(activeAccount, _sessionUid) { acc, uid ->
-        acc to uid
-    }.flatMapLatest { (acc, uid) ->
-        val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
-        if (acc?.role == "PARTNER" && acc.approved && effective.isNotBlank()) repository.observeAvailableOrdersForPartners() else flowOf(emptyList())
+    val availableOrdersForPartner: StateFlow<List<Order>> = combine(
+        combine(activeAccount, _sessionUid) { acc, uid -> acc to uid }.flatMapLatest { (acc, uid) ->
+            val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
+            if (acc?.role == "PARTNER" && acc.approved && effective.isNotBlank()) {
+                repository.observeAvailableOrdersForPartners()
+            } else flowOf(emptyList())
+        },
+        demoAdminStore.editedScopes,
+        demoAdminStore.orders
+    ) { liveOrders, edited, overlayOrders ->
+        if (DemoAdminStore.SCOPE_ORDERS !in edited) {
+            liveOrders
+        } else {
+            val overlayById = overlayOrders.associateBy { it.id }
+            liveOrders.map { overlayById[it.id] ?: it }
+                .filter { it.partnerAuthUid.isNullOrBlank() && it.status !in listOf("CANCELLED", "DELIVERED", "REFUNDED") }
+        }
     }.safeStateIn(emptyList(), "available_orders")
 
     val myRatings: StateFlow<List<Rating>> =
@@ -598,29 +678,73 @@ class EmoKartViewModel(
             if (uid.isBlank()) flowOf(emptyList()) else repository.observeMyRatings(uid)
         }.safeStateIn(emptyList(), "my_ratings")
 
-    val myTransactions: StateFlow<List<LedgerTransaction>> =
+    val myTransactions: StateFlow<List<LedgerTransaction>> = combine(
         _sessionUid.flatMapLatest { uid ->
             if (uid.isBlank()) flowOf(emptyList()) else repository.observeMyTransactions(uid)
-        }.safeStateIn(emptyList(), "my_transactions")
+        },
+        activeAccount,
+        _sessionUid,
+        demoAdminStore.editedScopes,
+        demoAdminStore.transactions
+    ) { liveTx, acc, uid, edited, overlayTx ->
+        if (DemoAdminStore.SCOPE_TRANSACTIONS !in edited) {
+            liveTx
+        } else {
+            val existingIds = liveTx.map { it.id }.toSet()
+            val matchingDemo = overlayTx.filter { tx ->
+                tx.id !in existingIds && (
+                    (acc != null && tx.accountId == acc.id) ||
+                        (uid.isNotBlank() && tx.userAuthUid == uid)
+                    )
+            }
+            (matchingDemo + liveTx).sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+    }.safeStateIn(emptyList(), "my_transactions")
 
-    val myWithdrawals: StateFlow<List<WithdrawalRequest>> = combine(activeAccount, _sessionUid) { acc, uid ->
-        acc to uid
-    }.flatMapLatest { (acc, uid) ->
-        val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
-        if (acc != null && (acc.role == "VENDOR" || acc.role == "PARTNER") && effective.isNotBlank()) {
-            repository.observeMyWithdrawals(effective)
-        } else flowOf(emptyList())
+    val myWithdrawals: StateFlow<List<WithdrawalRequest>> = combine(
+        combine(activeAccount, _sessionUid) { acc, uid -> acc to uid }.flatMapLatest { (acc, uid) ->
+            val effective = acc?.authUid?.ifBlank { uid }.orEmpty()
+            if (acc != null && (acc.role == "VENDOR" || acc.role == "PARTNER") && effective.isNotBlank()) {
+                repository.observeMyWithdrawals(effective)
+            } else flowOf(emptyList())
+        },
+        demoAdminStore.editedScopes,
+        demoAdminStore.withdrawals
+    ) { liveWithdrawals, edited, overlayWithdrawals ->
+        if (DemoAdminStore.SCOPE_WITHDRAWALS !in edited) {
+            liveWithdrawals
+        } else {
+            val overlayById = overlayWithdrawals.associateBy { it.id }
+            liveWithdrawals.map { overlayById[it.id] ?: it }
+        }
     }.safeStateIn(emptyList(), "my_withdrawals")
 
     // Read-only Notification Center / Inbox stream (completely decoupled from live popup triggers)
-    val myNotifications: StateFlow<List<AppNotification>> =
+    val myNotifications: StateFlow<List<AppNotification>> = combine(
         combine(_sessionUid, _isDemoAdminMode) { uid, demo -> uid to demo }.flatMapLatest { (uid, demo) ->
             when {
                 demo -> demoAdminStore.notifications
                 uid.isBlank() -> flowOf(emptyList())
                 else -> repository.observeMyNotifications(uid)
             }
-        }.safeStateIn(emptyList(), "my_notifications")
+        },
+        _isDemoAdminMode,
+        _sessionUid,
+        demoAdminStore.editedScopes,
+        demoAdminStore.notifications
+    ) { baseNotifs, demo, uid, edited, demoNotifs ->
+        if (demo || DemoAdminStore.SCOPE_NOTIFICATIONS !in edited) {
+            baseNotifs
+        } else {
+            val overlayById = demoNotifs.associateBy { it.id }
+            val updated = baseNotifs.map { overlayById[it.id] ?: it }
+            val existingIds = updated.map { it.id }.toSet()
+            val extra = demoNotifs.filter { n ->
+                n.id !in existingIds && (n.recipientAuthUid == uid || n.recipientAuthUid.isBlank())
+            }
+            (extra + updated).sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+    }.safeStateIn(emptyList(), "my_notifications")
 
     // Live OS / popup notification stream (replay = 0 so recomposition or resume NEVER replays alerts)
     private val _liveNotificationAlerts = MutableSharedFlow<NotificationPopupGuard.LiveNotificationAlert>(
@@ -641,10 +765,20 @@ class EmoKartViewModel(
     private var lastSessionTimestampMillis: Long = 0L
     private var lastSeenNotificationId: String = ""
 
-    val mySupportTickets: StateFlow<List<SupportTicket>> =
+    val mySupportTickets: StateFlow<List<SupportTicket>> = combine(
         _sessionUid.flatMapLatest { uid ->
             if (uid.isBlank()) flowOf(emptyList()) else repository.observeMySupportTickets(uid)
-        }.safeStateIn(emptyList(), "my_tickets")
+        },
+        demoAdminStore.editedScopes,
+        demoAdminStore.supportTickets
+    ) { liveTickets, edited, overlayTickets ->
+        if (DemoAdminStore.SCOPE_SUPPORT_TICKETS !in edited) {
+            liveTickets
+        } else {
+            val overlayById = overlayTickets.associateBy { it.id }
+            liveTickets.map { overlayById[it.id] ?: it }
+        }
+    }.safeStateIn(emptyList(), "my_tickets")
 
     val myReferrals: StateFlow<List<ReferralRecord>> =
         _sessionUid.flatMapLatest { uid ->
@@ -652,17 +786,31 @@ class EmoKartViewModel(
         }.safeStateIn(emptyList(), "my_referrals")
 
     // Active post-order free chat messages
-    val activeChatMessages: StateFlow<List<ChatMessage>> = combine(_activeChatOrderId, _isAdminSession, _isDemoAdminMode, _sessionUid) { id, admin, demo, uid ->
-        listOf(id, admin, demo, uid)
-    }.flatMapLatest { values ->
-        val id = values[0] as String?
-        val admin = values[1] as Boolean
-        val demo = values[2] as Boolean
-        val uid = values[3] as String
-        when {
-            id.isNullOrBlank() -> flowOf(emptyList())
-            demo -> demoAdminStore.chatMessagesByOrder.map { it[id].orEmpty() }
-            else -> repository.observeOrderMessages(id, uid.ifBlank { firebaseAuthUid }, admin)
+    val activeChatMessages: StateFlow<List<ChatMessage>> = combine(
+        combine(_activeChatOrderId, _isAdminSession, _isDemoAdminMode, _sessionUid) { id, admin, demo, uid ->
+            listOf(id, admin, demo, uid)
+        }.flatMapLatest { values ->
+            val id = values[0] as String?
+            val admin = values[1] as Boolean
+            val demo = values[2] as Boolean
+            val uid = values[3] as String
+            when {
+                id.isNullOrBlank() -> flowOf(emptyList())
+                demo -> demoAdminStore.chatMessagesByOrder.map { it[id].orEmpty() }
+                else -> repository.observeOrderMessages(id, uid.ifBlank { firebaseAuthUid }, admin)
+            }
+        },
+        _activeChatOrderId,
+        _isDemoAdminMode,
+        demoAdminStore.editedScopes,
+        demoAdminStore.chatMessagesByOrder
+    ) { baseMessages, orderId, demo, edited, demoChatMap ->
+        if (demo || orderId.isNullOrBlank() || DemoAdminStore.SCOPE_CHAT !in edited) {
+            baseMessages
+        } else {
+            val existingIds = baseMessages.map { it.id }.toSet()
+            val extra = demoChatMap[orderId].orEmpty().filter { it.id !in existingIds }
+            (baseMessages + extra).sortedBy { it.createdAt?.seconds ?: 0L }
         }
     }.safeStateIn(emptyList(), "chat_messages")
 
@@ -1233,12 +1381,20 @@ class EmoKartViewModel(
             return
         }
         val match = activeCoupons.value.firstOrNull { it.code.equals(clean, ignoreCase = true) }
-        if (match == null) {
+        if (match == null || !match.active) {
             showMessage("Coupon '$clean' is invalid or inactive", true)
             return
         }
-        if (!CouponCalculator.isApplicableToLocation(match, _selectedPinCode.value, _selectedLocality.value)) {
-            showMessage("Coupon '$clean' is not valid for PIN ${_selectedPinCode.value}", true)
+        if (match.isExpired()) {
+            showMessage("Coupon '$clean' has expired", true)
+            return
+        }
+        if (match.isUsageExhausted()) {
+            showMessage("Coupon '$clean' has reached its usage limit", true)
+            return
+        }
+        if (!CouponCalculator.isApplicableToLocation(match, _selectedPinCode.value, _selectedLocality.value, _selectedFullAddress.value)) {
+            showMessage("No Active Offers At Your Location for '$clean'.", true)
             return
         }
         _appliedCouponCode.value = match.code
@@ -1439,6 +1595,20 @@ class EmoKartViewModel(
             showMessage("Full address selected — please verify your 6-digit PIN code.", true)
         }
         persistCurrentLocation()
+        // Clear any previously selected coupon if it is no longer valid for the updated location
+        val activeCode = _appliedCouponCode.value
+        if (activeCode.isNotBlank()) {
+            val activeCoupon = activeCoupons.value.firstOrNull { it.code.equals(activeCode, ignoreCase = true) }
+            if (activeCoupon == null || !CouponCalculator.isApplicableToLocation(
+                    activeCoupon,
+                    _selectedPinCode.value,
+                    _selectedLocality.value,
+                    _selectedFullAddress.value
+                )
+            ) {
+                _appliedCouponCode.value = ""
+            }
+        }
 
         val effectiveLat = if (loc.latitude == 0.0 && loc.longitude == 0.0) _currentLat.value else loc.latitude
         val effectiveLng = if (loc.latitude == 0.0 && loc.longitude == 0.0) _currentLng.value else loc.longitude
@@ -1453,7 +1623,7 @@ class EmoKartViewModel(
                             repository.setPartnerOnline(acc, true, effectiveLat, effectiveLng)
                         }
                         partnerAssignedOrders.value
-                            .filter { it.status in listOf("DRIVER_ASSIGNED", "REACHED_SHOP", "PICKED_UP", "OUT_FOR_DELIVERY") }
+                            .filter { PartnerPickupMatcher.isActivePartnerDelivery(it) }
                             .forEach { repository.updatePartnerLiveCoordinates(it.id, effectiveLat, effectiveLng) }
                     }
                     if (!silent && FormatUtils.isValidIndianPin(effectivePin)) {
@@ -1518,6 +1688,41 @@ class EmoKartViewModel(
     fun setCustomerVegModeOn(enabled: Boolean) { _vegModeOn.value = enabled }
     fun setVegMode(enabled: Boolean) { _vegModeEnabled.value = enabled }
     fun setNonVegMode(enabled: Boolean) { _nonVegModeEnabled.value = enabled }
+    fun selectAllDietaryMode() {
+        _vegModeOn.value = false
+        _vegModeEnabled.value = true
+        _nonVegModeEnabled.value = true
+    }
+    fun selectVegOnlyMode() {
+        _vegModeOn.value = false
+        _vegModeEnabled.value = true
+        _nonVegModeEnabled.value = false
+        val nonVegChipIds = customerFilterConfig.value.customOptions
+            .filter { it.typeEnum() == CustomerFilterType.DIETARY && it.stringValue.equals("NON_VEG", ignoreCase = true) }
+            .map { it.id }
+            .toSet()
+        if (nonVegChipIds.isNotEmpty()) {
+            _customerActiveFilters.update { it.copy(activeOptionIds = it.activeOptionIds - nonVegChipIds) }
+        }
+    }
+    fun selectNonVegOnlyMode() {
+        _vegModeOn.value = false
+        _vegModeEnabled.value = false
+        _nonVegModeEnabled.value = true
+        val vegChipIds = customerFilterConfig.value.customOptions
+            .filter {
+                it.typeEnum() == CustomerFilterType.DIETARY &&
+                    (it.stringValue.equals("PURE_VEG", ignoreCase = true) || it.stringValue.equals("VEG", ignoreCase = true))
+            }
+            .map { it.id }
+            .toSet()
+        _customerActiveFilters.update {
+            it.copy(
+                pureVegStoresOnly = false,
+                activeOptionIds = it.activeOptionIds - vegChipIds
+            )
+        }
+    }
 
     fun toggleCustomerFilterOption(option: CustomerFilterOption) {
         if (option.typeEnum() == CustomerFilterType.SORT) {
@@ -1559,6 +1764,18 @@ class EmoKartViewModel(
         _vegModeOn.value = false
         if (account.role != "PARTNER") {
             _liveGpsTrackingEnabled.value = false
+        } else {
+            val accLat = account.latitude ?: 0.0
+            val accLng = account.longitude ?: 0.0
+            if (!PartnerPickupMatcher.hasValidCoordinates(_currentLat.value, _currentLng.value) &&
+                PartnerPickupMatcher.hasValidCoordinates(accLat, accLng)
+            ) {
+                _currentLat.value = accLat
+                _currentLng.value = accLng
+            }
+            if (account.approved) {
+                viewModelScope.launch { repository.syncPartnerPresence(account) }
+            }
         }
         if (account.preferredLanguage.isNotBlank()) {
             _preferredLanguage.value = account.preferredLanguage
@@ -1582,6 +1799,7 @@ class EmoKartViewModel(
         shopName: String? = null,
         shopCategories: List<String> = listOf("FOOD"),
         vendorDietaryType: String = "",
+        servicePinCodes: List<String> = emptyList(),
         vehicleType: String? = null,
         vehicleNumber: String? = null,
         preferredLanguage: String = _preferredLanguage.value
@@ -1605,6 +1823,7 @@ class EmoKartViewModel(
         val resolvedCats = shopCategories.map { it.trim().uppercase() }.filter { it.isNotBlank() }.distinct()
             .ifEmpty { listOf("FOOD") }
         val resolvedDietary = if (role == "VENDOR") vendorDietaryType else "BOTH"
+        val resolvedServicePins = com.example.model.VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, servicePinCodes)
 
         viewModelScope.launch {
             _authBusy.value = true
@@ -1625,13 +1844,14 @@ class EmoKartViewModel(
                     shopCategory = resolvedCats.first(),
                     shopCategories = resolvedCats,
                     vendorDietaryType = resolvedDietary,
+                    servicePinCodes = resolvedServicePins,
                     vehicleType = vehicleType,
                     vehicleNumber = vehicleNumber,
                     preferredLanguage = preferredLanguage
                 )
                 res.onSuccess { created ->
                     activateUserSession(created)
-                    val note = if (created.approved) "Welcome to EmoKart, ${created.fullName}!"
+                    val note = if (created.approved) "Welcome to Aaharee, ${created.fullName}!"
                     else "Registered! Pending Admin approval before going live."
                     showMessage(note)
                 }.onFailure { err ->
@@ -1920,6 +2140,29 @@ class EmoKartViewModel(
         showMessage("${product.name} added to cart")
     }
 
+    fun prepareBuyNow(product: Product) {
+        _activeGatewaySession.value = null
+        var switchedVendor = false
+        _cart.update { list ->
+            val currentVendor = list.firstOrNull()?.product?.vendorId
+            val base = if (currentVendor != null && currentVendor != product.vendorId) {
+                switchedVendor = true
+                emptyList()
+            } else {
+                list
+            }
+            val existing = base.firstOrNull { it.product.id == product.id }
+            if (existing != null) {
+                base
+            } else {
+                base + CartItem(product, 1)
+            }
+        }
+        if (switchedVendor) {
+            showMessage("Cart updated for ${product.vendorName}. Review and place your order.")
+        }
+    }
+
     fun updateCartQuantity(productId: String, delta: Int) {
         _activeGatewaySession.value = null
         _cart.update { list ->
@@ -2007,9 +2250,10 @@ class EmoKartViewModel(
                 coupon = c,
                 subtotal = subtotal,
                 deliveryFee = preliminaryDeliveryFee,
-                pinCode = _selectedPinCode.value,
+                pinCode = effectivePin,
                 locality = _selectedLocality.value,
-                primaryCategory = primaryCategory
+                primaryCategory = primaryCategory,
+                fullAddress = _selectedFullAddress.value
             )
         }
         if (resolvedCoupon != null && couponEval != null && !couponEval.applicable) {
@@ -2030,7 +2274,8 @@ class EmoKartViewModel(
             partnerPayoutConfig = payoutCfg,
             vendorCommissionConfig = vendorCommissionConfig.value,
             isPeakHour = isPeakNow,
-            pendingCancellationFeeDue = acc.pendingCancellationFee.coerceAtLeast(0.0)
+            pendingCancellationFeeDue = acc.pendingCancellationFee.coerceAtLeast(0.0),
+            deliveryPinCode = effectivePin
         )
 
         if (!breakdown.withinRadius) {
@@ -2166,9 +2411,10 @@ class EmoKartViewModel(
                 coupon = c,
                 subtotal = subtotal,
                 deliveryFee = preliminaryDeliveryFee,
-                pinCode = _selectedPinCode.value,
+                pinCode = effectivePin,
                 locality = _selectedLocality.value,
-                primaryCategory = primaryCategory
+                primaryCategory = primaryCategory,
+                fullAddress = _selectedFullAddress.value
             )
         }
         if (resolvedCoupon != null && couponEval != null && !couponEval.applicable) {
@@ -2187,7 +2433,8 @@ class EmoKartViewModel(
             partnerPayoutConfig = payoutCfg,
             vendorCommissionConfig = vendorCommissionConfig.value,
             isPeakHour = isPeakNow,
-            pendingCancellationFeeDue = acc.pendingCancellationFee.coerceAtLeast(0.0)
+            pendingCancellationFeeDue = acc.pendingCancellationFee.coerceAtLeast(0.0),
+            deliveryPinCode = effectivePin
         )
         if (!breakdown.withinRadius) {
             return showMessage("Store is ${breakdown.distanceKm} km away (outside ${delivery.deliveryRadiusKm} km delivery radius)", true)
@@ -2745,15 +2992,36 @@ class EmoKartViewModel(
     fun partnerAcceptOrder(order: Order) {
         val acc = activeAccount.value ?: return
         if (!acc.approved) return showMessage("Partner must be approved by Admin first", true)
+        val hasLive = PartnerPickupMatcher.hasValidCoordinates(_currentLat.value, _currentLng.value)
+        val effectiveLat = if (hasLive) _currentLat.value else (acc.latitude?.takeIf { PartnerPickupMatcher.hasValidCoordinates(it, acc.longitude ?: 0.0) } ?: order.vendorLat)
+        val effectiveLng = if (hasLive) _currentLng.value else (acc.longitude?.takeIf { PartnerPickupMatcher.hasValidCoordinates(acc.latitude ?: 0.0, it) } ?: order.vendorLng)
         viewModelScope.launch {
             repository.partnerAcceptAndTrackOrder(
                 order = order,
                 partnerAccount = acc,
-                partnerLat = _currentLat.value,
-                partnerLng = _currentLng.value,
+                partnerLat = effectiveLat,
+                partnerLng = effectiveLng,
                 engine = commissionEngineSettings.value
             )
-                .onSuccess { showMessage("Order accepted! Proceed to ${order.vendorName} for pickup.") }
+                .onSuccess {
+                    if (demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_ORDERS)) {
+                        demoAdminStore.orders.update { list ->
+                            list.map { o ->
+                                if (o.id == order.id) {
+                                    o.copy(
+                                        partnerAuthUid = acc.authUid,
+                                        partnerAccountId = acc.id,
+                                        partnerName = acc.fullName,
+                                        partnerLat = effectiveLat,
+                                        partnerLng = effectiveLng,
+                                        status = "DRIVER_ASSIGNED"
+                                    )
+                                } else o
+                            }
+                        }
+                    }
+                    showMessage("Order accepted! Proceed to ${order.vendorName} for pickup.")
+                }
                 .onFailure { showMessage(it.localizedMessage ?: "Could not accept order", true) }
         }
     }
@@ -2791,8 +3059,34 @@ class EmoKartViewModel(
                 partnerAccount = acc,
                 nextStatus = nextStatus,
                 enteredOtp = enteredOtp,
-                waitingMinutes = waitingMinutes
+                waitingMinutes = waitingMinutes,
+                fallbackEngine = commissionEngineSettings.value
             ).onSuccess { finalizedPayout ->
+                if (demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_ORDERS)) {
+                    demoAdminStore.orders.update { list ->
+                        list.map { o ->
+                            if (o.id == order.id) {
+                                o.copy(
+                                    status = nextStatus,
+                                    otpVerified = if (nextStatus == "DELIVERED") true else o.otpVerified,
+                                    codCollected = if (nextStatus == "DELIVERED" && o.paymentMethod == "COD") true else o.codCollected,
+                                    partnerPayoutAmount = if (nextStatus == "DELIVERED") finalizedPayout else o.partnerPayoutAmount
+                                )
+                            } else o
+                        }
+                    }
+                }
+                if (nextStatus == "DELIVERED") {
+                    val addedCod = if (order.paymentMethod == "COD") order.totalAmount else 0.0
+                    _cachedActiveAccount.update { cur ->
+                        if (cur != null && cur.id == acc.id) {
+                            cur.copy(
+                                totalDeliveries = cur.totalDeliveries + 1,
+                                codFloatBalance = cur.codFloatBalance + addedCod
+                            )
+                        } else cur
+                    }
+                }
                 val label = when (nextStatus) {
                     "REACHED_SHOP" -> "Marked Arrived at Shop"
                     "PICKED_UP" -> "Order Picked Up! Customer drop unlocked."
@@ -2804,16 +3098,6 @@ class EmoKartViewModel(
             }.onFailure {
                 showMessage(it.localizedMessage ?: "Step update failed", true)
             }
-        }
-    }
-
-    fun partnerStepTowardsCustomer(order: Order) {
-        val nextLat = order.partnerLat + (order.customerLat - order.partnerLat) * 0.35
-        val nextLng = order.partnerLng + (order.customerLng - order.partnerLng) * 0.35
-        viewModelScope.launch {
-            repository.updatePartnerLiveCoordinates(order.id, nextLat, nextLng)
-                .onSuccess { showMessage("Live GPS position updated") }
-                .onFailure { showMessage(it.localizedMessage ?: "Coordinate update failed", true) }
         }
     }
 
@@ -2831,7 +3115,7 @@ class EmoKartViewModel(
             demoAdminStore.addDemoChatMessage(order, text, channel)
             return
         }
-        val senderName = if (_isAdminSession.value) "EmoKart Admin" else (activeAccount.value?.fullName ?: "User")
+        val senderName = if (_isAdminSession.value) "Aaharee Admin" else (activeAccount.value?.fullName ?: "User")
         val senderRole = if (_isAdminSession.value) "ADMIN" else (activeAccount.value?.role ?: "CUSTOMER")
         viewModelScope.launch {
             repository.sendOrderMessage(order, channel, senderName, senderRole, text)
@@ -2911,9 +3195,26 @@ class EmoKartViewModel(
     fun togglePartnerOnline(online: Boolean) {
         val acc = activeAccount.value ?: return
         if (!acc.approved) return showMessage("Admin approval required before going online", true)
+        val hasLive = PartnerPickupMatcher.hasValidCoordinates(_currentLat.value, _currentLng.value)
+        val effectiveLat = if (hasLive) _currentLat.value else (acc.latitude ?: 0.0)
+        val effectiveLng = if (hasLive) _currentLng.value else (acc.longitude ?: 0.0)
         viewModelScope.launch {
-            repository.setPartnerOnline(acc, online, _currentLat.value, _currentLng.value)
-                .onSuccess { showMessage(if (online) "You are now Online & searching for orders" else "You are now Offline") }
+            repository.setPartnerOnline(acc, online, effectiveLat, effectiveLng)
+                .onSuccess {
+                    _cachedActiveAccount.update { cur ->
+                        if (cur != null && cur.id == acc.id) {
+                            cur.copy(online = online, latitude = effectiveLat, longitude = effectiveLng)
+                        } else cur
+                    }
+                    if (demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_ACCOUNTS)) {
+                        demoAdminStore.accounts.update { list ->
+                            list.map { a ->
+                                if (a.id == acc.id) a.copy(online = online, latitude = effectiveLat, longitude = effectiveLng) else a
+                            }
+                        }
+                    }
+                    showMessage(if (online) "You are now Online & searching for orders" else "You are now Offline")
+                }
                 .onFailure { showMessage(it.localizedMessage ?: "Could not update status", true) }
         }
     }
@@ -2968,6 +3269,7 @@ class EmoKartViewModel(
             demoAdminStore.notifications.update { list ->
                 list.map { if (it.id == id) it.copy(read = true) else it }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_NOTIFICATIONS)
             return
         }
         seenNotificationIds.add(id)
@@ -2985,6 +3287,7 @@ class EmoKartViewModel(
             demoAdminStore.notifications.update { list ->
                 list.filterNot { it.id == id }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_NOTIFICATIONS)
             return
         }
         seenNotificationIds.add(id)
@@ -3001,6 +3304,7 @@ class EmoKartViewModel(
         if (unread.isEmpty()) return
         if (_isDemoAdminMode.value) {
             demoAdminStore.notifications.update { list -> list.map { it.copy(read = true) } }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_NOTIFICATIONS)
             return
         }
         val unreadIds = unread.map { it.id }.filter { it.isNotBlank() }
@@ -3068,8 +3372,13 @@ class EmoKartViewModel(
         if (!FormatUtils.isValidIndianPin(pinCode)) return showMessage("Enter valid 6-digit PIN code", true)
         val cleanCats = categories.map { it.trim().uppercase() }.filter { it.isNotBlank() }.distinct()
             .ifEmpty { listOf("FOOD") }
-        val pins = extraPinsCsv.split(",").map { it.trim() }.filter { FormatUtils.isValidIndianPin(it) }
+        val pins = com.example.model.VendorDeliveryPinUtils.mergeDeliveryPins(
+            primaryPin = pinCode,
+            extraPins = com.example.model.VendorDeliveryPinUtils.extractValidPins(extraPinsCsv)
+        )
         val canChangeActive = !vendor.isAdminOverrideLocked()
+        val effectiveLat = if (_currentLat.value == 0.0 && _currentLng.value == 0.0) vendor.latitude else _currentLat.value
+        val effectiveLng = if (_currentLat.value == 0.0 && _currentLng.value == 0.0) vendor.longitude else _currentLng.value
         viewModelScope.launch {
             repository.updateVendorStore(
                 vendorId = vendor.id,
@@ -3090,16 +3399,39 @@ class EmoKartViewModel(
                 payoutUpiOrBank = payoutUpiOrBank,
                 ordersPaused = ordersPaused,
                 pauseReason = pauseReason,
-                lat = _currentLat.value,
-                lng = _currentLng.value,
+                lat = effectiveLat,
+                lng = effectiveLng,
                 active = if (canChangeActive) active else vendor.active,
                 includeActiveField = canChangeActive,
                 minOrderAmount = minOrderAmount,
                 packagingFee = packagingFee
             ).onSuccess {
+                if (demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_VENDORS)) {
+                    demoAdminStore.updateVendor(
+                        vendorId = vendor.id,
+                        transform = {
+                            it.copy(
+                                shopName = shopName.trim(),
+                                category = cleanCats.first(),
+                                categories = cleanCats,
+                                dietaryType = dietaryType,
+                                pinCode = pinCode.trim(),
+                                servicePinCodes = pins,
+                                locality = locality.trim(),
+                                active = if (canChangeActive) active else it.active,
+                                ordersPaused = ordersPaused,
+                                pauseReason = pauseReason?.trim()?.takeIf { r -> r.isNotBlank() },
+                                minOrderAmount = minOrderAmount,
+                                packagingFee = packagingFee
+                            )
+                        },
+                        logType = "VENDOR_UPDATED",
+                        logSummary = "Vendor updated store & ${pins.size} delivery PINs"
+                    )
+                }
                 showMessage(
-                    if (canChangeActive) "Storefront profile & settings saved!"
-                    else "Storefront saved! (Open/Closed remains locked by Admin Override)"
+                    if (canChangeActive) "Storefront & ${pins.size} delivery PIN location(s) saved!"
+                    else "Storefront & ${pins.size} delivery PIN location(s) saved! (Open/Closed locked by Admin)"
                 )
             }.onFailure { showMessage(it.localizedMessage ?: "Store update failed", true) }
         }
@@ -3284,6 +3616,7 @@ class EmoKartViewModel(
                     } else a
                 }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_ACCOUNTS)
             if (account.role == "VENDOR") {
                 demoAdminStore.vendors.value.firstOrNull { it.accountId == account.id }?.let { v ->
                     demoAdminStore.updateVendor(
@@ -3391,7 +3724,10 @@ class EmoKartViewModel(
     ) {
         val cleanCats = categories.map { it.trim().uppercase() }.filter { it.isNotBlank() }.distinct()
             .ifEmpty { listOf("FOOD") }
-        val pins = extraPinsCsv.split(",").map { it.trim() }.filter { FormatUtils.isValidIndianPin(it) }
+        val pins = com.example.model.VendorDeliveryPinUtils.mergeDeliveryPins(
+            primaryPin = pinCode,
+            extraPins = com.example.model.VendorDeliveryPinUtils.extractValidPins(extraPinsCsv)
+        )
         if (_isDemoAdminMode.value) {
             demoAdminStore.updateVendor(
                 vendorId = vendor.id,
@@ -3402,7 +3738,7 @@ class EmoKartViewModel(
                         categories = cleanCats,
                         dietaryType = dietaryType,
                         pinCode = pinCode.trim(),
-                        servicePinCodes = (listOf(pinCode.trim()) + pins).distinct(),
+                        servicePinCodes = pins,
                         locality = locality.trim(),
                         commissionRate = commissionRate,
                         approved = approved,
@@ -3463,6 +3799,7 @@ class EmoKartViewModel(
             demoAdminStore.accounts.update { list ->
                 list.map { if (it.id == partnerAccount.id) it.copy(partnerCommissionRate = commissionPercent) else it }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_ACCOUNTS)
             showMessage("${partnerAccount.fullName} partner commission set to $commissionPercent% (Live in App)")
             return
         }
@@ -4397,6 +4734,7 @@ class EmoKartViewModel(
                     } else a
                 }
             }
+            demoAdminStore.markScopeEdited(DemoAdminStore.SCOPE_ACCOUNTS)
             showMessage("Delivery Partner '${fullName.trim()}' updated! (Live in App)")
             return
         }
@@ -5090,6 +5428,36 @@ class EmoKartViewModel(
             if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_PAYMENT_GATEWAYS)) {
                 runCatching { repository.observePaymentGatewayPublicConfig().first() }.onSuccess { cfg ->
                     demoAdminStore.paymentGatewayPublicConfig.value = cfg
+                    syncedCount++
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_COMMISSION_ENGINE)) {
+                runCatching { repository.observeCommissionEngineSettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.commissionEngineSettings.value = cfg
+                    syncedCount++
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_PARTNER_PAYOUT)) {
+                runCatching { repository.observePartnerPayoutSettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.partnerPayoutSettings.value = cfg
+                    syncedCount++
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_VENDOR_COMMISSION)) {
+                runCatching { repository.observeVendorCommissionConfig().first() }.onSuccess { cfg ->
+                    demoAdminStore.vendorCommissionConfig.value = cfg
+                    syncedCount++
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_MAPS_CONFIG)) {
+                runCatching { repository.observeMapsConfigSettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.mapsConfigSettings.value = cfg
+                    syncedCount++
+                }
+            }
+            if (resetLocalOverrides || !demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_GOOGLE_PAY)) {
+                runCatching { repository.observeGooglePayConfigSettings().first() }.onSuccess { cfg ->
+                    demoAdminStore.googlePayConfigSettings.value = cfg
                     syncedCount++
                 }
             }

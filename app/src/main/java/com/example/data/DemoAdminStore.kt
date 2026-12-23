@@ -75,6 +75,12 @@ class DemoAdminStore {
         const val SCOPE_PARTNER_PAYOUT = "partner_payout_config"
         const val SCOPE_VENDOR_COMMISSION = "vendor_commission_config"
         const val SCOPE_CUSTOMER_FILTERS = "customer_filters"
+        const val SCOPE_ACCOUNTS = "accounts"
+        const val SCOPE_WITHDRAWALS = "withdrawals"
+        const val SCOPE_TRANSACTIONS = "transactions"
+        const val SCOPE_SUPPORT_TICKETS = "support_tickets"
+        const val SCOPE_NOTIFICATIONS = "notifications"
+        const val SCOPE_CHAT = "chat"
     }
 
     private val nowMs = System.currentTimeMillis()
@@ -241,7 +247,7 @@ class DemoAdminStore {
         val entry = AdminAuditLog(
             id = nextId("alog"),
             actorAuthUid = "demo_admin_play_review",
-            actorName = "Demo Admin",
+            actorName = "Aaharee Admin",
             actionType = actionType,
             targetVendorId = vendor?.id,
             targetVendorName = vendor?.shopName,
@@ -266,6 +272,7 @@ class DemoAdminStore {
                 } else acc
             }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
         logAdminAction("ACCOUNT_UPDATED", "Updated user account $accountId (approved=$approved, blocked=$blocked)", entityId = accountId)
     }
 
@@ -328,6 +335,7 @@ class DemoAdminStore {
             )
             vendors.update { listOf(v) + it }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
         if (normRole == "VENDOR") {
             markScopeEdited(SCOPE_VENDORS)
         }
@@ -343,6 +351,21 @@ class DemoAdminStore {
                     target = updated
                     updated
                 } else v
+            }
+        }
+        val syncedPins = target?.effectiveServicePinCodes().orEmpty()
+        if (syncedPins.isNotEmpty()) {
+            var changedAnyProduct = false
+            products.update { prodList ->
+                prodList.map { p ->
+                    if (p.vendorId == vendorId && p.pinCodes != syncedPins) {
+                        changedAnyProduct = true
+                        p.copy(pinCodes = syncedPins, updatedAt = Timestamp.now())
+                    } else p
+                }
+            }
+            if (changedAnyProduct) {
+                markScopeEdited(SCOPE_PRODUCTS)
             }
         }
         markScopeEdited(SCOPE_VENDORS)
@@ -608,6 +631,7 @@ class DemoAdminStore {
                 } else w
             }
         }
+        markScopeEdited(SCOPE_WITHDRAWALS)
     }
 
     fun saveVendorCommissionConfig(config: VendorCommissionConfig, note: String) {
@@ -731,6 +755,7 @@ class DemoAdminStore {
                 } else t
             }
         }
+        markScopeEdited(SCOPE_SUPPORT_TICKETS)
     }
 
     fun updatePartnerFull(
@@ -765,6 +790,7 @@ class DemoAdminStore {
                 } else a
             }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
     }
 
     fun assignPartnerToOrder(order: Order, partner: Account) {
@@ -781,6 +807,7 @@ class DemoAdminStore {
                 } else o
             }
         }
+        markScopeEdited(SCOPE_ORDERS)
     }
 
     fun settlePartnerCod(partner: Account, amountSettled: Double, note: String) {
@@ -806,6 +833,8 @@ class DemoAdminStore {
                 )
             ) + it
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
+        markScopeEdited(SCOPE_TRANSACTIONS)
     }
 
     fun recordAdjustment(account: Account, type: String, amount: Double, direction: String, description: String) {
@@ -830,6 +859,8 @@ class DemoAdminStore {
                 )
             ) + it
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
+        markScopeEdited(SCOPE_TRANSACTIONS)
     }
 
     fun refundOrder(order: Order, reason: String) {
@@ -901,6 +932,7 @@ class DemoAdminStore {
                 } else o
             }
         }
+        markScopeEdited(SCOPE_ORDERS)
         logAdminAction(
             actionType = "GATEWAY_REFUND",
             summary = "Demo refund ₹${"%.2f".format(refundAmount)} via ${log.gateway} ($refundId)",
@@ -915,7 +947,7 @@ class DemoAdminStore {
             channel = channel.code,
             participantAuthUids = listOf(order.customerAuthUid, order.vendorOwnerAuthUid, order.partnerAuthUid, "demo_admin_play_review").filter { it.isNotBlank() },
             senderAuthUid = "demo_admin_play_review",
-            senderName = "Demo Admin",
+            senderName = "Aaharee Admin",
             senderRole = "ADMIN",
             text = text.trim(),
             createdAt = Timestamp.now()
@@ -924,6 +956,7 @@ class DemoAdminStore {
             val existing = map[order.id].orEmpty()
             map + (order.id to (existing + msg))
         }
+        markScopeEdited(SCOPE_CHAT)
     }
 
     private fun seedAccounts(): List<Account> = listOf(
@@ -2067,6 +2100,7 @@ class DemoAdminStore {
                 } else it
             }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
         logAdminAction(
             actionType = "ABUSE_RESET_UNBLOCK",
             entityId = account.id,
@@ -2082,6 +2116,7 @@ class DemoAdminStore {
                 } else it
             }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
         logAdminAction(
             actionType = "ABUSE_WAIVE_CANCELLATION_FEE",
             entityId = account.id,
@@ -2097,6 +2132,7 @@ class DemoAdminStore {
                 } else it
             }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
         logAdminAction(
             actionType = "ABUSE_REENABLE_COD",
             entityId = account.id,
@@ -2112,6 +2148,7 @@ class DemoAdminStore {
                 } else it
             }
         }
+        markScopeEdited(SCOPE_ACCOUNTS)
         logAdminAction(
             actionType = "ABUSE_PERMANENT_SUSPEND",
             entityId = account.id,

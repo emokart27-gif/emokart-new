@@ -118,27 +118,22 @@ fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
         label = "order_progress"
     )
 
+    val ext = LocalEmoKartExtendedColors.current
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (currentStatus == OrderStatus.PAYMENT_PENDING) {
-            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(10.dp)) {
-                Text(
-                    "Payment Pending — Complete Payment to Confirm Order",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+            StatusBadge(
+                label = "Payment Pending — Complete Payment to Confirm Order",
+                icon = Icons.Rounded.ReceiptLong,
+                tone = StatusTone.WARNING
+            )
             return
         }
         if (currentStatus == OrderStatus.CANCELLED || currentStatus == OrderStatus.REFUNDED) {
-            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(10.dp)) {
-                Text(
-                    if (currentStatus == OrderStatus.REFUNDED) "Order Refunded" else "Order Cancelled",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+            StatusBadge(
+                label = if (currentStatus == OrderStatus.REFUNDED) "Order Refunded" else "Order Cancelled",
+                icon = Icons.Rounded.ReceiptLong,
+                tone = StatusTone.ERROR
+            )
             return
         }
 
@@ -147,8 +142,8 @@ fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp),
-            color = MaterialTheme.colorScheme.secondary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
             strokeCap = StrokeCap.Round
         )
 
@@ -159,17 +154,24 @@ fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
             steps.forEach { (step, icon) ->
                 val done = currentStatus.stepIndex >= step.stepIndex
                 val active = currentStatus == step
+                val nodeBg = when {
+                    active && step == OrderStatus.PREPARING -> ext.statusWarning
+                    active -> MaterialTheme.colorScheme.primary
+                    done -> ext.statusSuccess
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                val nodeLabelColor = when {
+                    active && step == OrderStatus.PREPARING -> ext.statusWarning
+                    active || done -> ext.statusSuccess
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = when {
-                            active -> MaterialTheme.colorScheme.primary
-                            done -> MaterialTheme.colorScheme.secondary
-                            else -> MaterialTheme.colorScheme.surfaceVariant
-                        },
+                        color = nodeBg,
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -185,8 +187,8 @@ fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
                     Text(
                         text = step.label,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = nodeLabelColor,
                         maxLines = 1
                     )
                 }

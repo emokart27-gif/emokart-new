@@ -482,7 +482,7 @@ private fun VendorLiveOrderCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().testTag("vendor_order_card_${order.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -495,27 +495,7 @@ private fun VendorLiveOrderCard(
                     Text("${order.customerName} (#${order.id.takeLast(6)})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text("${order.paymentMethod} • PIN ${order.pinCode}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Surface(
-                    color = when (order.status) {
-                        "DELIVERED" -> ZomatoEmerald.copy(alpha = 0.16f)
-                        "CANCELLED", "REFUNDED" -> MaterialTheme.colorScheme.errorContainer
-                        "READY_FOR_PICKUP" -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        statusEnum.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = when (order.status) {
-                            "DELIVERED" -> ZomatoEmerald
-                            "CANCELLED", "REFUNDED" -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
+                com.example.ui.components.OrderStatusBadge(statusRaw = order.status)
             }
 
             // Controlled Order State Pipeline Strip
@@ -762,10 +742,11 @@ fun VendorMenuAndInventoryTab(
 
         items(filteredProducts, key = { it.id }) { prod ->
             val addons = remember(prod.addons) { prod.parsedAddons() }
+            val menuExt = com.example.ui.theme.LocalEmoKartExtendedColors.current
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().testTag("vendor_dish_card_${prod.id}")
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -794,7 +775,8 @@ fun VendorMenuAndInventoryTab(
                                     append(" • ${prod.unit}")
                                     prod.stockQty?.let { append(" • Stock: $it") }
                                 },
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (discPct > 0 || !prod.offerTag.isNullOrBlank()) {
                                 FlowRow(
@@ -802,23 +784,23 @@ fun VendorMenuAndInventoryTab(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     if (discPct > 0) {
-                                        Surface(color = ZomatoEmerald.copy(alpha = 0.16f), shape = RoundedCornerShape(6.dp)) {
+                                        Surface(color = menuExt.amberAccent, shape = RoundedCornerShape(8.dp)) {
                                             Text(
                                                 "$discPct% OFF",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = ZomatoEmerald,
+                                                color = menuExt.onAmberAccent,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
                                     if (!prod.offerTag.isNullOrBlank()) {
-                                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp)) {
                                             Text(
                                                 prod.offerTag,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -832,7 +814,7 @@ fun VendorMenuAndInventoryTab(
                                     else -> "Live in Marketplace"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (prod.approved && !prod.pendingMenuReview) ZomatoEmerald else MaterialTheme.colorScheme.tertiary,
+                                color = if (prod.approved && !prod.pendingMenuReview) menuExt.statusSuccess else menuExt.statusWarning,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -859,11 +841,9 @@ fun VendorMenuAndInventoryTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                if (prod.available) "In Stock" else "Out of Stock",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (prod.available) ZomatoEmerald else MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
+                            com.example.ui.components.StockAvailabilityBadge(
+                                available = prod.available,
+                                stockQty = prod.stockQty
                             )
                             Switch(
                                 checked = prod.available,
@@ -874,6 +854,7 @@ fun VendorMenuAndInventoryTab(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = { editingProduct = prod },
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.testTag("vendor_edit_dish_${prod.id}")
                             ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))

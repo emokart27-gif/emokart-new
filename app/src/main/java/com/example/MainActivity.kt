@@ -147,6 +147,9 @@ private fun AppContent(
 
     val adminGoogleUid = authUser?.uid ?: ""
     val keyId = adminGoogleUid.ifBlank { "user_portal" }
+    // Hoisted above key(keyId) so completing Admin Google Sign-In immediately unlocks Live Cloud Admin
+    // even when Firebase auth state transitions from "" -> uid and recreates the keyed ViewModel.
+    var pendingGoogleAdminUnlock by remember { mutableStateOf(false) }
 
     key(keyId) {
         val factory = remember(keyId) {
@@ -166,6 +169,13 @@ private fun AppContent(
         val vm: EmoKartViewModel = viewModel(key = keyId, factory = factory)
         val activeSessionUid by vm.activeSessionUid.collectAsStateWithLifecycle()
         val vmThemeMode by vm.themeMode.collectAsStateWithLifecycle()
+
+        LaunchedEffect(adminGoogleUid, pendingGoogleAdminUnlock) {
+            if (pendingGoogleAdminUnlock && adminGoogleUid.isNotBlank()) {
+                pendingGoogleAdminUnlock = false
+                vm.loginAdminWithGoogle()
+            }
+        }
 
         LaunchedEffect(vmThemeMode) {
             onThemeModeSynced(vmThemeMode)
@@ -366,7 +376,7 @@ private fun AppContent(
                         MaintenanceBlockingScreen(
                             title = appReleaseConfig.maintenanceTitle.ifBlank { "Scheduled Maintenance" },
                             message = appReleaseConfig.maintenanceMessage.ifBlank {
-                                "EmoKart is undergoing scheduled maintenance. Please check back shortly."
+                                "Aaharee is undergoing scheduled maintenance. Please check back shortly."
                             },
                             onRetryCheck = {
                                 updateCoordinator.refreshFromPlayStore()
@@ -382,7 +392,7 @@ private fun AppContent(
                                 directive = AppUpdateDirective.MandatoryImmediateUpdate(
                                     title = appReleaseConfig.updateTitle.ifBlank { "Update Required" },
                                     message = appReleaseConfig.updateMessage.ifBlank {
-                                        "Please update EmoKart from Google Play to continue."
+                                        "Please update Aaharee from Google Play to continue."
                                     },
                                     minSupportedVersionCode = maxOf(appReleaseConfig.minSupportedVersionCode, updateUiState.currentVersionCode + 1),
                                     latestVersionCode = maxOf(appReleaseConfig.latestVersionCode, updateUiState.currentVersionCode + 1),
@@ -441,9 +451,16 @@ private fun AppContent(
                                 },
                                 onPreviewUpdateOverlay = { mode ->
                                     adminPreviewMode = mode
-                                }
+                                },
+                                onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
+                                onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
                             )
-                            activeAccount?.role == "CUSTOMER" -> CustomerPortalScreen(vm = vm, account = activeAccount)
+                            activeAccount?.role == "CUSTOMER" -> CustomerPortalScreen(
+                                vm = vm,
+                                account = activeAccount,
+                                onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
+                                onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
+                            )
                             activeAccount?.role == "VENDOR" -> VendorPortalScreen(vm = vm, account = activeAccount!!)
                             activeAccount?.role == "PARTNER" -> PartnerPortalScreen(vm = vm, account = activeAccount!!)
                             showAuthPortal -> {
@@ -459,7 +476,12 @@ private fun AppContent(
                                     legalSettings = legalSettings
                                 )
                             }
-                            else -> CustomerPortalScreen(vm = vm, account = null)
+                            else -> CustomerPortalScreen(
+                                vm = vm,
+                                account = null,
+                                onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
+                                onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
+                            )
                         }
 
                         val effectiveBannerState = if (isAdminSession && adminPreviewMode == "FLEXIBLE") {
@@ -468,7 +490,7 @@ private fun AppContent(
                                 directive = AppUpdateDirective.FlexibleUpdateAvailable(
                                     title = appReleaseConfig.updateTitle.ifBlank { "Update Available on Google Play" },
                                     message = appReleaseConfig.updateMessage.ifBlank {
-                                        "A newer version of EmoKart is ready on Google Play."
+                                        "A newer version of Aaharee is ready on Google Play."
                                     },
                                     latestVersionCode = maxOf(appReleaseConfig.latestVersionCode, updateUiState.currentVersionCode + 1),
                                     releaseNotes = appReleaseConfig.releaseNotes,

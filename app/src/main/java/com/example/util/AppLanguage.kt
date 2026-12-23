@@ -73,6 +73,7 @@ data class AppStrings(
     val searchHint: String get() = searchPlaceholder
     val whatsOnMind: String get() = whatsOnYourMind
     val offersForYou: String get() = offersNearYou
+    val noOffersAtLocation: String get() = "No Active Offers At Your Location"
     val cartCheckout: String get() = checkoutTitle
 
     companion object {

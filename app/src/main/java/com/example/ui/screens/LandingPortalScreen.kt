@@ -82,6 +82,7 @@ import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.LegalSettings
 import com.example.model.Vendor
+import com.example.model.VendorDeliveryPinUtils
 import com.example.model.VendorDietaryType
 import com.example.ui.components.DeliveryLocationBanner
 import com.example.ui.components.DeliveryLocationPageDialog
@@ -91,6 +92,7 @@ import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.components.ServiceableAreaCard
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.ThemeToggleIconButton
+import com.example.ui.components.VendorMultiPinDeliverySection
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
 import com.example.util.IndianLanguage
@@ -155,6 +157,7 @@ fun LandingPortalScreen(
     var regShopName by remember { mutableStateOf("") }
     var regShopCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
     var regVendorDietaryType by remember { mutableStateOf("") }
+    var regVendorDeliveryPins by remember { mutableStateOf<List<String>>(emptyList()) }
     var regVehicleType by remember { mutableStateOf("Two-Wheeler") }
     var regVehicleNumber by remember { mutableStateOf("") }
     var regPreferredLanguage by remember(preferredLanguage) { mutableStateOf(preferredLanguage) }
@@ -744,6 +747,12 @@ fun LandingPortalScreen(
                                             )
                                         }
                                     }
+                                    VendorMultiPinDeliverySection(
+                                        primaryPin = regPin,
+                                        deliveryPins = regVendorDeliveryPins,
+                                        onDeliveryPinsChange = { regVendorDeliveryPins = it },
+                                        testTagPrefix = "reg_vendor_multi_pin"
+                                    )
                                 }
 
                                 if (regRole == "PARTNER") {
@@ -841,6 +850,7 @@ fun LandingPortalScreen(
                                                 shopName = regShopName,
                                                 shopCategories = regShopCategories.toList(),
                                                 vendorDietaryType = regVendorDietaryType,
+                                                servicePinCodes = VendorDeliveryPinUtils.mergeDeliveryPins(regPin, regVendorDeliveryPins),
                                                 vehicleType = regVehicleType,
                                                 vehicleNumber = regVehicleNumber,
                                                 preferredLanguage = regPreferredLanguage

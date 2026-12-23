@@ -137,14 +137,15 @@ fun AdminCouponsAndOffersTab(
 
         // KPI Summary Strip
         item {
+            val ext = com.example.ui.theme.LocalEmoKartExtendedColors.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CouponKpiCard("Total", "${coupons.size}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                CouponKpiCard("Active", "$activeCount", ZomatoEmerald, Modifier.weight(1f))
-                CouponKpiCard("Location", "$locationTargetedCount", Color(0xFF7C3AED), Modifier.weight(1f))
-                CouponKpiCard("Uses", "$totalRedemptions", Color(0xFFD97706), Modifier.weight(1f))
+                CouponKpiCard("Total", "${coupons.size}", MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                CouponKpiCard("Active", "$activeCount", ext.statusSuccess, Modifier.weight(1f))
+                CouponKpiCard("Location", "$locationTargetedCount", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                CouponKpiCard("Uses", "$totalRedemptions", ext.statusWarning, Modifier.weight(1f))
             }
         }
 

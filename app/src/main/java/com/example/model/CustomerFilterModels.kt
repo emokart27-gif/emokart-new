@@ -245,9 +245,42 @@ object CustomerFilterEngine {
             val okPrep = effectiveMaxPrep == null || vendor.defaultPrepTimeMinutes <= effectiveMaxPrep
             val okPureVeg = !requirePureVeg || vendor.isVegetarianStore()
             val okCategory = requiredCategoryCodes.isEmpty() ||
-                vendor.effectiveCategories().any { vc -> requiredCategoryCodes.any { it.equals(vc, ignoreCase = true) } }
+                vendor.effectiveCategories().any { vc -> requiredCategoryCodes.any { categoriesMatch(vc, it) } }
             okRating && okPrep && okPureVeg && okCategory
         }
+    }
+
+    private fun canonicalCategoryKey(raw: String): String {
+        val norm = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
+        return when (norm) {
+            "VEGETABLE", "VEGETABLES", "VEGGIE", "VEGGIES", "SABZI", "PRODUCE" -> "VEGETABLES"
+            "GROCERY", "GROCERIES", "KIRANA", "ESSENTIALS", "DAILY_NEEDS" -> "GROCERY"
+            "BAKERY", "CAKE", "CAKES", "PASTRY", "PASTRIES", "SWEETS", "MITHAI", "DESSERT", "DESSERTS" -> "BAKERY"
+            "FOOD", "FOODS", "RESTAURANT", "RESTAURANTS", "MEAL", "MEALS", "FASTFOOD", "FAST_FOOD" -> "FOOD"
+            "DRINK", "DRINKS", "BEVERAGE", "BEVERAGES" -> "DRINKS"
+            "SNACK", "SNACKS" -> "SNACKS"
+            "FRUIT", "FRUITS" -> "FRUITS"
+            else -> norm
+        }
+    }
+
+    internal fun categoriesMatch(itemCategory: String, selectedCode: String): Boolean {
+        val a = itemCategory.trim().uppercase()
+        val b = selectedCode.trim().uppercase()
+        if (a.isBlank() || b.isBlank()) return false
+        if (a == b) return true
+        if (canonicalCategoryKey(a) == canonicalCategoryKey(b)) return true
+        if (a.removeSuffix("S") == b.removeSuffix("S") && a.length >= 3 && b.length >= 3) return true
+        return false
+    }
+
+    private fun productMatchesCategory(product: Product, selectedCode: String): Boolean {
+        if (categoriesMatch(product.category, selectedCode)) return true
+        val sub = product.subCategory?.trim().orEmpty()
+        if (sub.isNotBlank() && (categoriesMatch(sub, selectedCode) || sub.contains(selectedCode.trim(), ignoreCase = true))) {
+            return true
+        }
+        return false
     }
 
     fun filterAndSortProducts(
@@ -265,31 +298,58 @@ object CustomerFilterEngine {
         vegItemsEnabled: Boolean,
         nonVegItemsEnabled: Boolean
     ): List<Product> {
-        val vendorById = localVendors.associateBy { it.id }
-        var list = allProducts.filter { it.vendorId in vendorById && it.available }
+        val vendorById = localVendors.associateBy { it.id.trim() }
+        val vendorByName = localVendors.associateBy { it.shopName.trim().lowercase() }
+        fun resolveVendor(prod: Product): Vendor? {
+            val idKey = prod.vendorId.trim()
+            if (idKey.isNotEmpty()) {
+                vendorById[idKey]?.let { return it }
+            }
+            val nameKey = prod.vendorName.trim().lowercase()
+            return if (idKey.isEmpty() && nameKey.isNotEmpty()) vendorByName[nameKey] else null
+        }
+
+        var list = allProducts.filter { it.available && resolveVendor(it) != null }
 
         if (!selectedCategoryCode.isNullOrBlank()) {
-            list = list.filter { it.category.equals(selectedCategoryCode, ignoreCase = true) }
+            list = list.filter { productMatchesCategory(it, selectedCategoryCode) }
         }
         if (!selectedSubCategoryName.isNullOrBlank()) {
             list = list.filter { it.subCategory?.equals(selectedSubCategoryName, ignoreCase = true) == true }
         }
 
-        // Existing Veg Mode & Veg/Non-Veg dietary toggles
+        // Veg-only, Non-Veg-only, and All dietary modes (strictly aligned with store dietary type)
+        val vegOnly = (isLoggedIn && strictVegMode) || (vegItemsEnabled && !nonVegItemsEnabled)
+        val nonVegOnly = !vegOnly && !vegItemsEnabled && nonVegItemsEnabled
+        val allDietary = !vegOnly && vegItemsEnabled && nonVegItemsEnabled
+        val nonVegVendorIds = allProducts
+            .asSequence()
+            .filter { it.available && it.isNonVegItem() }
+            .map { it.vendorId.trim() }
+            .toSet()
         list = list.filter { prod ->
-            val ft = if (prod.foodType.equals("NON_VEG", ignoreCase = true)) "NON_VEG" else "VEG"
-            if (isLoggedIn && strictVegMode) {
-                ft == "VEG"
-            } else if (prod.category.equals("FOOD", ignoreCase = true) || prod.category.equals("BAKERY", ignoreCase = true)) {
-                (ft == "VEG" && vegItemsEnabled) || (ft == "NON_VEG" && nonVegItemsEnabled)
-            } else {
-                true
+            val vendor = resolveVendor(prod)
+            val isNonVeg = prod.isNonVegItem()
+            when {
+                allDietary -> true
+                vegOnly -> (vendor?.isVegetarianStore() == true) && !isNonVeg
+                nonVegOnly -> {
+                    val isExplicitNonVegStore = vendor?.isNonVegetarianStore() == true
+                    val vendorHasTaggedNonVeg = (vendor?.id?.trim() ?: "") in nonVegVendorIds
+                    val servesNonVeg = vendor?.servesNonVeg(hasNonVegProducts = vendorHasTaggedNonVeg) == true
+                    servesNonVeg && if (prod.category.equals("FOOD", ignoreCase = true) || prod.category.equals("BAKERY", ignoreCase = true)) {
+                        isNonVeg || (isExplicitNonVegStore && !vendorHasTaggedNonVeg)
+                    } else {
+                        isExplicitNonVegStore || isNonVeg
+                    }
+                }
+                else -> false
             }
         }
 
         if (highRatingsOnly) {
             list = list.filter { p ->
-                val vRating = vendorById[p.vendorId]?.rating ?: 0.0
+                val vRating = resolveVendor(p)?.rating ?: 0.0
                 p.rating >= 4.0 || vRating >= 4.0
             }
         }
@@ -306,7 +366,7 @@ object CustomerFilterEngine {
 
             if (minRatingThreshold != null && minRatingThreshold > 0.0) {
                 list = list.filter { p ->
-                    val vRating = vendorById[p.vendorId]?.rating ?: 0.0
+                    val vRating = resolveVendor(p)?.rating ?: 0.0
                     p.rating >= minRatingThreshold || vRating >= minRatingThreshold
                 }
             }
@@ -346,7 +406,7 @@ object CustomerFilterEngine {
             ).minOrNull()
             if (maxPrepMinutes != null) {
                 list = list.filter { p ->
-                    val prep = vendorById[p.vendorId]?.defaultPrepTimeMinutes ?: 20
+                    val prep = resolveVendor(p)?.defaultPrepTimeMinutes ?: 20
                     prep <= maxPrepMinutes
                 }
             }
@@ -359,16 +419,16 @@ object CustomerFilterEngine {
                 "PURE_VEG" in dietaryRules
             if (requirePureVeg) {
                 list = list.filter { p ->
-                    val v = vendorById[p.vendorId]
-                    val isVegItem = !p.foodType.equals("NON_VEG", ignoreCase = true)
+                    val v = resolveVendor(p)
+                    val isVegItem = !p.isNonVegItem()
                     (v?.isVegetarianStore() == true) && isVegItem
                 }
             }
             if ("VEG" in dietaryRules) {
-                list = list.filter { !it.foodType.equals("NON_VEG", ignoreCase = true) }
+                list = list.filter { !it.isNonVegItem() }
             }
             if ("NON_VEG" in dietaryRules) {
-                list = list.filter { it.foodType.equals("NON_VEG", ignoreCase = true) }
+                list = list.filter { it.isNonVegItem() }
             }
 
             // Category custom filter rules (OR among selected category chips)
@@ -376,7 +436,7 @@ object CustomerFilterEngine {
                 .filter { it.typeEnum() == CustomerFilterType.CATEGORY && it.stringValue.isNotBlank() }
                 .map { it.stringValue.trim().uppercase() }
             if (categoryRules.isNotEmpty()) {
-                list = list.filter { p -> categoryRules.any { it.equals(p.category, ignoreCase = true) } }
+                list = list.filter { p -> categoryRules.any { productMatchesCategory(p, it) } }
             }
 
             // Cuisine / keyword tag rules (OR among selected tags)
@@ -386,7 +446,7 @@ object CustomerFilterEngine {
                 .filter { it.isNotBlank() }
             if (cuisineTags.isNotEmpty()) {
                 list = list.filter { p ->
-                    val v = vendorById[p.vendorId]
+                    val v = resolveVendor(p)
                     val searchable = buildString {
                         append(p.name).append(' ')
                         append(p.category).append(' ')
@@ -403,7 +463,7 @@ object CustomerFilterEngine {
         if (searchQuery.isNotBlank()) {
             val q = searchQuery.trim().lowercase()
             list = list.filter { p ->
-                val v = vendorById[p.vendorId]
+                val v = resolveVendor(p)
                 p.name.lowercase().contains(q) ||
                     p.vendorName.lowercase().contains(q) ||
                     p.category.lowercase().contains(q) ||
@@ -417,7 +477,7 @@ object CustomerFilterEngine {
         return when (effectiveSort) {
             ProductSortOption.RECOMMENDED -> list
             ProductSortOption.RATING_HIGH_TO_LOW -> list.sortedByDescending { p ->
-                maxOf(p.rating, vendorById[p.vendorId]?.rating ?: 0.0)
+                maxOf(p.rating, resolveVendor(p)?.rating ?: 0.0)
             }
             ProductSortOption.PRICE_LOW_TO_HIGH -> list.sortedBy { it.price }
             ProductSortOption.PRICE_HIGH_TO_LOW -> list.sortedByDescending { it.price }
@@ -428,7 +488,7 @@ object CustomerFilterEngine {
                 }
             }
             ProductSortOption.FASTEST_PREP -> list.sortedBy { p ->
-                vendorById[p.vendorId]?.defaultPrepTimeMinutes ?: 20
+                resolveVendor(p)?.defaultPrepTimeMinutes ?: 20
             }
         }
     }

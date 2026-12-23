@@ -544,7 +544,6 @@ fun AdminDeliverySettingsTab(
     var deliveryRadiusKm by remember(settings) { mutableStateOf(settings.deliveryRadiusKm.toString()) }
     var partnerDispatchRadiusKm by remember(settings) { mutableStateOf(settings.partnerDispatchRadiusKm.toString()) }
     var offerTimeoutSec by remember(settings) { mutableStateOf(settings.offerTimeoutSeconds.toString()) }
-    var codEnabled by remember(settings) { mutableStateOf(settings.codEnabled) }
 
     val parsedBase = baseDeliveryCharge.toDoubleOrNull() ?: settings.baseDeliveryCharge
     val parsedPerKm = perKmCharge.toDoubleOrNull() ?: settings.perKmCharge
@@ -570,72 +569,6 @@ fun AdminDeliverySettingsTab(
 
         item {
             AdminOrderGstSetupCard(vm = vm, settings = settings)
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    width = 1.5.dp,
-                    color = if (codEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
-                )
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Payments,
-                                contentDescription = null,
-                                tint = if (codEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
-                            )
-                            Column {
-                                Text(
-                                    "Cash on Delivery (COD)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    if (codEnabled) "ON — Customers can place COD orders at checkout"
-                                    else "OFF — COD hidden & blocked at customer checkout",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = codEnabled,
-                            onCheckedChange = { enabled ->
-                                codEnabled = enabled
-                                vm.adminSetCodEnabled(enabled)
-                            },
-                            modifier = Modifier.testTag("admin_cod_enabled_switch")
-                        )
-                    }
-                    Surface(
-                        color = if (codEnabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (codEnabled) "COD Status: ENABLED (Instant live switch)"
-                            else "COD Status: DISABLED — Only Card/NetBanking/Wallet/ UPI online payments allowed",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (codEnabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
         }
 
         item {
@@ -751,7 +684,7 @@ fun AdminDeliverySettingsTab(
                                     orderGstPercent = settings.orderGstPercent,
                                     partnerDispatchRadiusKm = partnerDispatchRadiusKm.toDoubleOrNull() ?: settings.partnerDispatchRadiusKm,
                                     offerTimeoutSeconds = (offerTimeoutSec.toIntOrNull() ?: settings.offerTimeoutSeconds).coerceIn(10, 180),
-                                    codEnabled = codEnabled
+                                    codEnabled = settings.codEnabled
                                 )
                             )
                         },
@@ -787,12 +720,6 @@ fun AdminDeliverySettingsTab(
                     )
                     Text(
                         "• Order GST: ${if (parsedOrderGstPercent > 0.0) "${if (parsedOrderGstPercent % 1.0 == 0.0) parsedOrderGstPercent.toInt() else parsedOrderGstPercent}% (₹${"%.2f".format(300.0 * parsedOrderGstPercent / 100.0)} on ₹300 order)" else "0% (OFF)"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        "• Cash on Delivery (COD): ${if (codEnabled) "ON (Available)" else "OFF (Disabled)"}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer

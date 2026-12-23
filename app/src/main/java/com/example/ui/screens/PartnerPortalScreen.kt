@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -76,16 +79,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.R
 import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.CommissionEngineSettings
@@ -102,7 +111,7 @@ import com.example.ui.components.OrderStatusTimeline
 import com.example.ui.components.SosEmergencyPillButton
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
-import com.example.util.GeoUtils
+import com.example.util.PartnerPickupMatcher
 import com.example.viewmodel.EmoKartViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -194,20 +203,35 @@ fun PartnerPortalScreen(
 
     val unreadCount = remember(notifications) { notifications.count { !it.read } }
     val activeDeliveries = remember(assignedOrders) {
-        assignedOrders.filter { it.status !in listOf("DELIVERED", "CANCELLED") }
+        assignedOrders.filter { PartnerPickupMatcher.isActivePartnerDelivery(it) }
     }
     val completedDeliveries = remember(assignedOrders) {
         assignedOrders.filter { it.status == "DELIVERED" }
     }
 
-    // Nearby pickups within configured radius excluding declined orders
-    val nearbyPickups = remember(availableOrders, partnerLat, partnerLng, deliverySettings.partnerDispatchRadiusKm, sessionDeclinedIds, activeSessionUid) {
+    // Nearby pickups matching GPS radius OR rider PIN/zone code, excluding declined orders
+    val nearbyPickups = remember(
+        availableOrders,
+        partnerLat,
+        partnerLng,
+        account.pinCode,
+        account.preferredZonePin,
+        deliverySettings.partnerDispatchRadiusKm,
+        sessionDeclinedIds,
+        activeSessionUid
+    ) {
         val radius = deliverySettings.partnerDispatchRadiusKm
         availableOrders.filter { ord ->
-            val notDeclined = ord.id !in sessionDeclinedIds && activeSessionUid !in ord.declinedPartnerUids
-            val dist = GeoUtils.haversineKm(partnerLat, partnerLng, ord.vendorLat, ord.vendorLng)
-            val withinRadius = radius <= 0.0 || dist <= radius || ord.offeredPartnerAuthUid == activeSessionUid
-            notDeclined && withinRadius
+            PartnerPickupMatcher.isOrderEligibleForPartnerPickup(
+                order = ord,
+                partnerAuthUid = activeSessionUid,
+                partnerLat = partnerLat,
+                partnerLng = partnerLng,
+                partnerPinCode = account.pinCode,
+                preferredZonePin = account.preferredZonePin,
+                dispatchRadiusKm = radius,
+                sessionDeclinedIds = sessionDeclinedIds
+            )
         }
     }
 
@@ -275,17 +299,24 @@ fun PartnerPortalScreen(
         }
     }
 
+    var pendingGpsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val gpsPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perms ->
         refreshLocationStatus()
         if (perms[Manifest.permission.ACCESS_FINE_LOCATION] == true || perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
             if (tracker.isDeviceLocationEnabled()) {
                 pushLiveGps()
                 vm.setLiveGpsTracking(true)
+                val action = pendingGpsAction
+                pendingGpsAction = null
+                action?.invoke()
             } else {
+                pendingGpsAction = null
                 vm.showMessage("Permission granted! Now turn ON Device Location (GPS).", true)
                 runCatching { context.startActivity(tracker.buildLocationSettingsIntent()) }
             }
         } else {
+            pendingGpsAction = null
             vm.showMessage("Location permission is mandatory for Delivery Partners.", true)
         }
     }
@@ -296,6 +327,7 @@ fun PartnerPortalScreen(
         refreshLocationStatus()
         when {
             !tracker.hasLocationPermission() -> {
+                pendingGpsAction = onReady
                 showGpsRationale = true
             }
             !tracker.isDeviceLocationEnabled() -> {
@@ -311,7 +343,10 @@ fun PartnerPortalScreen(
 
     if (showGpsRationale) {
         AlertDialog(
-            onDismissRequest = { showGpsRationale = false },
+            onDismissRequest = {
+                showGpsRationale = false
+                pendingGpsAction = null
+            },
             icon = {
                 Icon(
                     Icons.Rounded.GpsFixed,
@@ -339,7 +374,10 @@ fun PartnerPortalScreen(
                 ) { Text("Continue") }
             },
             dismissButton = {
-                TextButton(onClick = { showGpsRationale = false }) { Text("Not Now") }
+                TextButton(onClick = {
+                    showGpsRationale = false
+                    pendingGpsAction = null
+                }) { Text("Not Now") }
             }
         )
     }
@@ -348,36 +386,44 @@ fun PartnerPortalScreen(
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 36.dp, start = 14.dp, end = 6.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_aaharee_logo),
+                        contentDescription = "Aaharee Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                    )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Partner • ${account.fullName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${account.vehicleType ?: "Rider"} • PIN ${account.pinCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            account.fullName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${account.vehicleType ?: "Rider"} • PIN ${account.pinCode}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     SosEmergencyPillButton(onClick = { showSosDialog = true })
                     LanguagePickerIconButton(onClick = { showLanguageDialog = true })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(
-                            checked = account.online == true,
-                            onCheckedChange = { goOnline ->
-                                if (goOnline) {
-                                    requireMandatoryLiveGps { vm.togglePartnerOnline(true) }
-                                } else {
-                                    vm.togglePartnerOnline(false)
-                                }
-                            },
-                            modifier = Modifier.testTag("partner_online_switch")
-                        )
-                    }
                     IconButton(onClick = { showNotifications = true }, modifier = Modifier.testTag("partner_notifications_button")) {
                         BadgedBox(badge = { if (unreadCount > 0) Badge { Text("$unreadCount") } }) {
                             Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", modifier = Modifier.size(22.dp))
                         }
                     }
-                    IconButton(onClick = { showSupport = true }) { Icon(Icons.Rounded.HelpOutline, contentDescription = "Support", modifier = Modifier.size(22.dp)) }
-                    IconButton(onClick = { vm.logoutRoleSession() }) { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout", modifier = Modifier.size(22.dp)) }
                 }
             }
         },
@@ -400,6 +446,78 @@ fun PartnerPortalScreen(
                                 onAcknowledge = { vm.markNotificationRead(it) },
                                 onOpenAll = { showNotifications = true }
                             )
+                        }
+                    }
+                    item {
+                        val isOnline = account.online == true
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isOnline) ZomatoEmerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
+                            ),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isOnline) ZomatoEmerald else MaterialTheme.colorScheme.outline
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("partner_duty_status_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            color = if (isOnline) ZomatoEmerald else MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                if (isOnline) "ONLINE" else "OFFLINE",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isOnline) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Text(
+                                            if (isOnline) "Accepting Deliveries" else "Duty Paused",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Text(
+                                        if (isOnline) "Receiving orders for PIN ${account.pinCode} & nearby shops"
+                                        else "Switch ON to receive live pickup requests",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = isOnline,
+                                        onCheckedChange = { goOnline ->
+                                            if (goOnline) {
+                                                requireMandatoryLiveGps { vm.togglePartnerOnline(true) }
+                                            } else {
+                                                vm.togglePartnerOnline(false)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("partner_online_switch")
+                                    )
+                                    IconButton(onClick = { showSupport = true }) {
+                                        Icon(Icons.Rounded.HelpOutline, contentDescription = "Support", modifier = Modifier.size(20.dp))
+                                    }
+                                    IconButton(onClick = { vm.logoutRoleSession() }) {
+                                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout", modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                     item {
@@ -646,26 +764,26 @@ fun PartnerPortalScreen(
                                         }
                                     }
 
-                                    when (order.status) {
-                                        "DRIVER_ASSIGNED", "PLACED", "PREPARING" -> {
+                                    when {
+                                        PartnerPickupMatcher.isPreShopArrivalStatus(order.status) -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { vm.partnerAdvanceStep(order, "REACHED_SHOP") } },
                                                 modifier = Modifier.weight(1.2f).testTag("partner_reached_${order.id}")
                                             ) { Text("Arrived at Shop") }
                                         }
-                                        "REACHED_SHOP" -> {
+                                        order.status == "REACHED_SHOP" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { vm.partnerAdvanceStep(order, "PICKED_UP") } },
                                                 modifier = Modifier.weight(1.2f).testTag("partner_pickup_${order.id}")
                                             ) { Text("Mark Picked Up") }
                                         }
-                                        "PICKED_UP" -> {
+                                        order.status == "PICKED_UP" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { vm.partnerAdvanceStep(order, "OUT_FOR_DELIVERY") } },
                                                 modifier = Modifier.weight(1.2f).testTag("partner_start_delivery_${order.id}")
                                             ) { Text("Start Delivery") }
                                         }
-                                        "OUT_FOR_DELIVERY" -> {
+                                        order.status == "OUT_FOR_DELIVERY" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { otpVerifyOrder = order } },
                                                 colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
@@ -681,9 +799,11 @@ fun PartnerPortalScreen(
 
                                 if (order.status == "OUT_FOR_DELIVERY") {
                                     OutlinedButton(
-                                        onClick = { requireMandatoryLiveGps { pushLiveGps(); vm.partnerStepTowardsCustomer(order) } },
-                                        modifier = Modifier.fillMaxWidth()
+                                        onClick = { requireMandatoryLiveGps { pushLiveGps() } },
+                                        modifier = Modifier.fillMaxWidth().testTag("partner_update_live_route_gps_${order.id}")
                                     ) {
+                                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
                                         Text("Update Live Route GPS")
                                     }
                                 }
@@ -724,11 +844,19 @@ fun PartnerPortalScreen(
                         val overCodLimit = commissionEngine.codLimitAmount > 0 && account.codFloatBalance >= commissionEngine.codLimitAmount
                         items(nearbyPickups, key = { "avail_${it.id}" }) { order ->
                             val codBlocked = order.paymentMethod == "COD" && overCodLimit
-                            val pickupDist = kotlin.math.round(GeoUtils.haversineKm(partnerLat, partnerLng, order.vendorLat, order.vendorLng) * 10.0) / 10.0
+                            val pickupDistLabel = PartnerPickupMatcher.formatPickupDistanceLabel(
+                                partnerLat = partnerLat,
+                                partnerLng = partnerLng,
+                                vendorLat = order.vendorLat,
+                                vendorLng = order.vendorLng,
+                                orderPinCode = order.pinCode,
+                                partnerPinCode = account.pinCode,
+                                preferredZonePin = account.preferredZonePin
+                            )
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("${order.vendorName} • $pickupDist km away", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text("${order.vendorName} • $pickupDistLabel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                         Text(order.paymentMethod, style = MaterialTheme.typography.labelLarge, color = if (order.paymentMethod == "COD") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                                     }
                                     Text("Drop Area: PIN ${order.pinCode} (${order.distanceKm} km drop • ${order.surgeMultiplier}x)", style = MaterialTheme.typography.bodySmall)
@@ -947,6 +1075,9 @@ private fun PartnerEarningsTab(
     }
     val available = (deliveredEarnings - committedWithdrawals).coerceAtLeast(0.0)
     val minWithdraw = 50.0
+    val personalLedger = remember(transactions) {
+        transactions.filter { it.type !in setOf("PLATFORM_FEE", "TAX_WITHHOLDING") }
+    }
 
     var withdrawAmount by remember { mutableStateOf("") }
     var upiOrBank by remember(account.payoutUpiOrBank) { mutableStateOf(account.payoutUpiOrBank ?: "") }
@@ -1097,8 +1228,8 @@ private fun PartnerEarningsTab(
                 }
             }
         }
-        item { Text("Transaction Ledger (${transactions.size})", style = MaterialTheme.typography.titleMedium) }
-        items(transactions, key = { it.id }) { tx ->
+        item { Text("Transaction Ledger (${personalLedger.size})", style = MaterialTheme.typography.titleMedium) }
+        items(personalLedger, key = { it.id }) { tx ->
             Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {

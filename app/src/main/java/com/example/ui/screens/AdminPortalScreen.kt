@@ -74,6 +74,7 @@ import com.example.model.Account
 import com.example.model.Order
 import com.example.model.StoreCategory
 import com.example.model.Vendor
+import com.example.model.VendorDeliveryPinUtils
 import com.example.model.VendorDietaryType
 import com.example.ui.components.AdminAppReleaseAndSyncTab
 import com.example.ui.components.DietaryTypeBadge
@@ -84,6 +85,7 @@ import com.example.ui.components.ProductOrVendorImage
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.ThemeToggleIconButton
 import com.example.ui.components.VendorDietaryBadge
+import com.example.ui.components.VendorMultiPinDeliverySection
 import com.example.ui.theme.ZomatoEmerald
 import com.example.update.PlayUpdateUiState
 import com.example.util.FormatUtils
@@ -97,7 +99,9 @@ fun AdminPortalScreen(
     onLaunchPlayUpdate: (Boolean) -> Unit = {},
     onCompleteFlexibleUpdate: () -> Unit = {},
     onOpenPlayStoreListing: (String) -> Unit = {},
-    onPreviewUpdateOverlay: (String) -> Unit = {}
+    onPreviewUpdateOverlay: (String) -> Unit = {},
+    onGoogleAdminSignInStarted: () -> Unit = {},
+    onGoogleAdminSignInCancelled: () -> Unit = {}
 ) {
     val accounts by vm.adminAllAccounts.collectAsStateWithLifecycle()
     val vendors by vm.adminAllVendors.collectAsStateWithLifecycle()
@@ -257,7 +261,8 @@ fun AdminPortalScreen(
                     publicConfig = paymentGatewayConfig,
                     secretVault = paymentGatewaySecrets,
                     vaultSecretMask = paymentVaultSecretMask,
-                    paymentLogs = paymentLogs
+                    paymentLogs = paymentLogs,
+                    codEnabled = deliverySettings.codEnabled
                 )
                 3 -> AdminCouponsAndOffersTab(
                     vm = vm,
@@ -353,6 +358,8 @@ fun AdminPortalScreen(
                     onAddAuthorizedReviewAdmin = { email, label -> vm.addAuthorizedReviewAdmin(email, label) },
                     onRemoveAuthorizedReviewAdmin = { emailKey -> vm.removeAuthorizedReviewAdmin(emailKey) },
                     onUpgradeToLiveGoogleAdmin = { vm.loginAdminWithGoogle() },
+                    onGoogleAdminSignInStarted = onGoogleAdminSignInStarted,
+                    onGoogleAdminSignInCancelled = onGoogleAdminSignInCancelled,
                     onSyncLiveCloudIntoReview = { vm.syncLiveCloudDataIntoPlayReview(silent = false, resetLocalOverrides = false) },
                     onResetPlayReviewOverrides = { vm.syncLiveCloudDataIntoPlayReview(silent = false, resetLocalOverrides = true) },
                     onSaveReleaseConfig = { vm.saveAppReleaseConfig(it) },
@@ -631,7 +638,7 @@ private fun AdminEditVendorDialog(
     var selectedCategories by remember(vendor) { mutableStateOf(vendor.effectiveCategories().toSet()) }
     var dietaryType by remember(vendor) { mutableStateOf(vendor.dietaryType) }
     var pinCode by remember(vendor) { mutableStateOf(vendor.pinCode) }
-    var extraPins by remember(vendor) { mutableStateOf(vendor.servicePinCodes.joinToString(", ")) }
+    var deliveryPinList by remember(vendor) { mutableStateOf(vendor.effectiveServicePinCodes()) }
     var locality by remember(vendor) { mutableStateOf(vendor.locality) }
     var commission by remember(vendor) { mutableStateOf(vendor.commissionRate.toString()) }
     var merchantTier by remember(vendor) { mutableStateOf(vendor.merchantTier) }
@@ -684,7 +691,12 @@ private fun AdminEditVendorDialog(
                     }
                 }
                 OutlinedTextField(value = pinCode, onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinCode = it }, label = { Text("Primary PIN") }, singleLine = true)
-                OutlinedTextField(value = extraPins, onValueChange = { extraPins = it }, label = { Text("Serviceable PINs (comma-separated)") })
+                VendorMultiPinDeliverySection(
+                    primaryPin = pinCode,
+                    deliveryPins = deliveryPinList,
+                    onDeliveryPinsChange = { deliveryPinList = it },
+                    testTagPrefix = "admin_vendor_multi_pin"
+                )
                 OutlinedTextField(value = locality, onValueChange = { locality = it }, label = { Text("Locality") }, singleLine = true)
                 OutlinedTextField(value = commission, onValueChange = { commission = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Commission %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -712,7 +724,7 @@ private fun AdminEditVendorDialog(
                     selectedCategories.toList(),
                     dietaryType,
                     pinCode,
-                    extraPins,
+                    VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, deliveryPinList).joinToString(", "),
                     locality,
                     commission.toDoubleOrNull() ?: vendor.commissionRate,
                     merchantTier,
@@ -931,7 +943,7 @@ private fun AdminProductsTab(
                             )
                         }
                     }
-                    val nonVegRed = Color(0xFFD32F2F)
+                    val nonVegRed = com.example.ui.theme.LocalEmoKartExtendedColors.current.nonVegRed
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,

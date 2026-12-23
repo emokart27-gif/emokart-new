@@ -46,9 +46,19 @@ enum class VendorDietaryType(val label: String) {
 
     fun isVegetarianStore(): Boolean = this == PURE_VEG || this == VEG
 
+    fun isNonVegetarianStore(): Boolean = this == NON_VEG
+
     companion object {
-        fun fromRaw(raw: String?): VendorDietaryType =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BOTH
+        fun fromRaw(raw: String?): VendorDietaryType {
+            val norm = raw?.trim()?.uppercase()?.replace('-', '_')?.replace(' ', '_') ?: return BOTH
+            return when (norm) {
+                "PURE_VEG", "PUREVEG" -> PURE_VEG
+                "VEG", "VEGETARIAN" -> VEG
+                "NON_VEG", "NONVEG", "NON_VEGETARIAN" -> NON_VEG
+                "BOTH", "VEG_AND_NON_VEG", "ALL" -> BOTH
+                else -> entries.firstOrNull { it.name.equals(norm, ignoreCase = true) } ?: BOTH
+            }
+        }
     }
 }
 
@@ -203,15 +213,52 @@ data class Vendor(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @Exclude
     fun effectiveCategories(): List<String> =
         (if (categories.isNotEmpty()) categories else listOf(category))
             .map { it.trim().uppercase() }
             .filter { it.isNotBlank() }
             .distinct()
 
+    @Exclude
+    fun effectiveServicePinCodes(): List<String> =
+        VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, servicePinCodes)
+
+    @Exclude
+    fun deliversToPin(customerPin: String): Boolean {
+        val clean = customerPin.trim()
+        if (clean.length != 6 || !clean.all(Char::isDigit)) return false
+        return clean in effectiveServicePinCodes()
+    }
+
+    @Exclude
     fun isVegetarianStore(): Boolean =
         VendorDietaryType.fromRaw(dietaryType).isVegetarianStore()
 
+    @Exclude
+    fun isNonVegetarianStore(): Boolean =
+        VendorDietaryType.fromRaw(dietaryType).isNonVegetarianStore()
+
+    @Exclude
+    fun servesNonVeg(hasNonVegProducts: Boolean = false): Boolean = when (VendorDietaryType.fromRaw(dietaryType)) {
+        VendorDietaryType.NON_VEG -> true
+        VendorDietaryType.PURE_VEG, VendorDietaryType.VEG -> false
+        VendorDietaryType.BOTH -> hasNonVegProducts
+    }
+
+    @Exclude
+    fun matchesDietaryMode(
+        vegEnabled: Boolean,
+        nonVegEnabled: Boolean,
+        hasNonVegProducts: Boolean = false
+    ): Boolean = when {
+        vegEnabled && nonVegEnabled -> true
+        vegEnabled && !nonVegEnabled -> isVegetarianStore()
+        !vegEnabled && nonVegEnabled -> servesNonVeg(hasNonVegProducts)
+        else -> false
+    }
+
+    @Exclude
     fun effectiveLifecycleStatus(): String = when (vendorStatus.trim().uppercase()) {
         "PENDING_APPROVAL", "ACTIVE", "SUSPENDED", "REJECTED" -> vendorStatus.trim().uppercase()
         else -> when {
@@ -221,10 +268,12 @@ data class Vendor(
         }
     }
 
+    @Exclude
     fun isAdminOverrideLocked(): Boolean =
         adminStatusOverride.equals("FORCE_OPEN", ignoreCase = true) ||
             adminStatusOverride.equals("FORCE_CLOSED", ignoreCase = true)
 
+    @Exclude
     fun isEffectivelyOpen(): Boolean {
         if (effectiveLifecycleStatus() != "ACTIVE" || blocked || !approved) return false
         return when (adminStatusOverride.trim().uppercase()) {
@@ -234,6 +283,7 @@ data class Vendor(
         }
     }
 
+    @Exclude
     fun storeAvailabilityLabel(): String = when {
         effectiveLifecycleStatus() == "SUSPENDED" || blocked -> "Suspended by Admin"
         effectiveLifecycleStatus() == "REJECTED" -> "Application Rejected"
@@ -290,6 +340,7 @@ data class Product(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @Exclude
     fun parsedAddons(): List<ProductAddon> = addons.mapNotNull { m ->
         val n = (m["name"] as? String)?.trim().orEmpty()
         if (n.isBlank()) null
@@ -299,6 +350,13 @@ data class Product(
         )
     }
 
+    @Exclude
+    fun isNonVegItem(): Boolean {
+        val norm = foodType.trim().uppercase().replace('-', '_').replace(' ', '_')
+        return norm == "NON_VEG" || norm == "NONVEG"
+    }
+
+    @Exclude
     fun effectiveDiscountPercent(): Int {
         val explicit = discountPercent?.takeIf { it in 1..95 }
         if (explicit != null) return explicit
@@ -742,11 +800,17 @@ data class LegalSettings(
 ) {
     companion object {
         const val DEFAULT_TERMS =
-            "Welcome to Aaharee India. By registering as a Customer, Vendor Partner, or Delivery Partner, you agree to provide accurate Indian mobile numbers, valid 6-digit PIN codes, and comply with all local food safety (FSSAI) and marketplace guidelines. Vendors must maintain accurate catalog pricing and hygiene standards. Delivery Partners must complete deliveries responsibly and safely."
+            "Welcome to Aaharee India. By registering or ordering as a Customer, Vendor Partner, or Delivery Partner, you agree to provide accurate Indian mobile numbers, valid 6-digit PIN codes, and comply with applicable FSSAI food safety and local marketplace regulations. Vendors must maintain accurate menu pricing, packaging charges, hygiene standards, and honest dietary labels (Veg / Non-Veg). Delivery Partners must deliver orders safely and verify delivery OTPs accurately. Fraudulent cancellations or abuse may lead to COD restrictions or account suspension."
         const val DEFAULT_PRIVACY =
-            "Aaharee respects your privacy. We collect your name, phone number, delivery address, 6-digit PIN code, and foreground GPS coordinates solely to validate serviceable areas, route orders, and power live delivery tracking. We do not sell personal information to third parties."
+            "Aaharee Privacy Policy & Data Safety Disclosure:\n\n" +
+                "1. Data We Collect: We collect only the information needed to fulfill orders—your name, mobile number, delivery address, 6-digit PIN code, order & billing history, and payment confirmation references.\n" +
+                "2. Foreground Location Only: Optional GPS access is requested strictly while the app is in use (foreground only, never in the background) to discover nearby serviceable stores and estimate delivery distance. You may decline GPS and enter your 6-digit PIN code manually at any time.\n" +
+                "3. Media & Notifications: Product and banner uploads use the zero-permission Android Photo Picker without requesting broad storage access. Order alert notifications are optional and controlled by system permissions.\n" +
+                "4. Security & Zero Data Sale: All data is encrypted in transit via HTTPS/TLS and protected with strict role-based cloud access controls. We never sell personal data to third parties and do not run third-party advertising trackers.\n" +
+                "5. Account Deletion & Retention: You can request permanent account deletion directly inside the app via Profile -> Delete Account. Upon deletion, personal profile details are removed, while statutory GST/tax invoices required under Indian law are retained only as legally mandated.\n" +
+                "6. Privacy & Grievance Contact: For privacy requests, data access, or account deletion assistance, contact Aaharee Privacy Support at emokart27@gmail.com."
         const val DEFAULT_REFUND =
-            "Orders cancelled before the Vendor marks status as Preparing qualify for a 100% instant wallet/source refund. Damaged, spoiled, or missing food, grocery, or vegetable items reported within 2 hours of delivery via Help & Support are eligible for full or partial refund after verification."
+            "Orders cancelled before the Vendor marks status as Preparing qualify for a 100% instant wallet or original payment source refund. Orders cancelled after preparation starts may incur a transparent cancellation fee shown prior to confirmation. Damaged, spoiled, or missing food, grocery, bakery, or vegetable items reported within 2 hours of delivery via Help & Support are eligible for a verified full or partial refund."
     }
 }
 
@@ -1373,7 +1437,8 @@ object OrderFinancialCalculator {
         vendorCommissionConfig: VendorCommissionConfig? = null,
         isPeakHour: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
-        pendingCancellationFeeDue: Double = 0.0
+        pendingCancellationFeeDue: Double = 0.0,
+        deliveryPinCode: String = ""
     ): OrderFinancialBreakdown {
         val distKm = kotlin.math.round(distanceKmRaw.coerceAtLeast(0.0) * 10.0) / 10.0
         val effectiveRadiusKm = when {
@@ -1382,7 +1447,11 @@ object OrderFinancialCalculator {
             vendor.deliveryRadiusKm > 0.0 -> vendor.deliveryRadiusKm
             else -> delivery.deliveryRadiusKm
         }
-        val withinRadius = effectiveRadiusKm <= 0.0 || distKm <= effectiveRadiusKm
+        val cleanDeliveryPin = deliveryPinCode.trim()
+        val pinExplicitlyServiced = cleanDeliveryPin.length == 6 &&
+            cleanDeliveryPin.all(Char::isDigit) &&
+            vendor.deliversToPin(cleanDeliveryPin)
+        val withinRadius = pinExplicitlyServiced || effectiveRadiusKm <= 0.0 || distKm <= effectiveRadiusKm
         val minOrder = effectiveMinOrder(vendor, delivery)
         val meetsMinOrder = subtotal + 0.001 >= minOrder
 
@@ -1698,30 +1767,92 @@ data class CouponEvaluation(
     val freeDeliveryApplied: Boolean get() = unlocksFreeDelivery
 }
 
+object VendorDeliveryPinUtils {
+    const val MAX_DELIVERY_PINS = 100
+
+    fun isValidPin(raw: String): Boolean {
+        val clean = raw.trim()
+        return clean.length == 6 && clean.all(Char::isDigit)
+    }
+
+    fun extractValidPins(raw: String): List<String> =
+        raw.split(",", ";", " ", "\n", "\t", "|", "/")
+            .map { it.trim() }
+            .filter { isValidPin(it) }
+            .distinct()
+            .take(MAX_DELIVERY_PINS)
+
+    fun mergeDeliveryPins(primaryPin: String, extraPins: Collection<String>): List<String> {
+        val ordered = LinkedHashSet<String>()
+        val cleanPrimary = primaryPin.trim()
+        if (isValidPin(cleanPrimary)) {
+            ordered.add(cleanPrimary)
+        }
+        extraPins.forEach { candidate ->
+            val clean = candidate.trim()
+            if (isValidPin(clean) && ordered.size < MAX_DELIVERY_PINS) {
+                ordered.add(clean)
+            }
+        }
+        return ordered.toList()
+    }
+
+    fun removeDeliveryPin(primaryPin: String, currentPins: Collection<String>, pinToRemove: String): List<String> {
+        val cleanPrimary = primaryPin.trim()
+        val cleanRemove = pinToRemove.trim()
+        val remaining = currentPins.filterNot { it.trim() == cleanRemove && it.trim() != cleanPrimary }
+        return mergeDeliveryPins(cleanPrimary, remaining)
+    }
+}
+
 object CouponCalculator {
     private fun round2(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
 
     fun isApplicableToLocation(
         coupon: CouponOffer,
         pinCode: String,
-        locality: String
+        locality: String,
+        fullAddress: String = ""
     ): Boolean {
         val cleanPin = pinCode.trim()
         val cleanLocality = locality.trim().lowercase()
+        val cleanAddress = fullAddress.trim().lowercase()
+        val combinedArea = listOf(cleanLocality, cleanAddress)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        val hasCustomerLocation = cleanPin.isNotBlank() || combinedArea.isNotBlank()
         return when (coupon.targetLocationType.trim().uppercase()) {
             "PIN_CODES" -> {
-                val pins = coupon.targetPinCodes.map { it.trim() }.filter { it.isNotBlank() }
-                pins.isEmpty() || (cleanPin.isNotBlank() && cleanPin in pins)
+                val pins = coupon.targetPinCodes.map { it.trim() }.filter { VendorDeliveryPinUtils.isValidPin(it) }
+                pins.isNotEmpty() && cleanPin.isNotBlank() && cleanPin in pins
             }
             "CITY_AREA" -> {
-                val areas = coupon.targetLocationNames.map { it.trim().lowercase() }.filter { it.isNotBlank() }
-                val pins = coupon.targetPinCodes.map { it.trim() }.filter { it.isNotBlank() }
-                (areas.isEmpty() && pins.isEmpty()) ||
-                    (cleanPin.isNotBlank() && cleanPin in pins) ||
-                    (cleanLocality.isNotBlank() && areas.any { area -> cleanLocality.contains(area) || area.contains(cleanLocality) })
+                val areas = coupon.targetLocationNames.map { it.trim().lowercase() }.filter { it.length >= 2 }
+                val pins = coupon.targetPinCodes.map { it.trim() }.filter { VendorDeliveryPinUtils.isValidPin(it) }
+                if (areas.isEmpty() && pins.isEmpty()) return false
+                val pinMatch = cleanPin.isNotBlank() && cleanPin in pins
+                val areaMatch = combinedArea.isNotBlank() && areas.any { area ->
+                    combinedArea.contains(area) ||
+                        (cleanLocality.length >= 3 && !cleanLocality.startsWith("pin ") && area.contains(cleanLocality))
+                }
+                pinMatch || areaMatch
             }
-            else -> true
+            "ALL" -> hasCustomerLocation
+            else -> false
         }
+    }
+
+    fun filterEligibleForLocation(
+        coupons: List<CouponOffer>,
+        pinCode: String,
+        locality: String,
+        fullAddress: String = "",
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<CouponOffer> = coupons.filter { c ->
+        c.active &&
+            !c.isExpired(nowMillis) &&
+            !c.isUsageExhausted() &&
+            isApplicableToLocation(c, pinCode, locality, fullAddress)
     }
 
     fun evaluate(
@@ -1731,7 +1862,8 @@ object CouponCalculator {
         pinCode: String,
         locality: String,
         primaryCategory: String? = null,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        fullAddress: String = ""
     ): CouponEvaluation {
         if (!coupon.active) {
             return CouponEvaluation(valid = false, coupon = coupon, message = "Coupon ${coupon.code} is currently inactive.")
@@ -1743,11 +1875,11 @@ object CouponCalculator {
         if (coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit) {
             return CouponEvaluation(valid = false, coupon = coupon, message = "Coupon ${coupon.code} has reached its usage limit.")
         }
-        if (!isApplicableToLocation(coupon, pinCode, locality)) {
+        if (!isApplicableToLocation(coupon, pinCode, locality, fullAddress)) {
             return CouponEvaluation(
                 valid = false,
                 coupon = coupon,
-                message = "Coupon ${coupon.code} is valid only for ${coupon.locationSummaryLabel()}."
+                message = "No Active Offers At Your Location for ${coupon.code} (valid for ${coupon.locationSummaryLabel()})."
             )
         }
         if (!coupon.categoryCode.isNullOrBlank() &&

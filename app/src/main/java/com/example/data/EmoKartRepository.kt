@@ -56,12 +56,15 @@ import com.example.payment.PaymentGatewaySecretVault
 import com.example.payment.PaymentTransactionLog
 import com.example.util.FormatUtils
 import com.example.util.GeoUtils
+import com.example.util.PartnerPickupMatcher
 import com.example.util.PasswordHasher
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import android.util.Log
 import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -104,7 +107,7 @@ class EmoKartRepository(
 
     private fun requireUserId(): String =
         activeSessionUid.ifBlank { auth.currentUser?.uid.orEmpty() }
-            .ifBlank { throw IllegalStateException("Please login to your EmoKart account to continue.") }
+            .ifBlank { throw IllegalStateException("Please login to your Aaharee account to continue.") }
 
     private fun requireAdminGoogleUid(): String =
         auth.currentUser?.uid
@@ -218,9 +221,9 @@ class EmoKartRepository(
                 else UpiConfigSettings(
                     upiEnabled = snap.getBoolean("upiEnabled") ?: true,
                     merchantUpiId = snap.getString("merchantUpiId") ?: "emokart@okaxis",
-                    merchantPayeeName = snap.getString("merchantPayeeName") ?: "EmoKart Marketplace",
+                    merchantPayeeName = snap.getString("merchantPayeeName") ?: "Aaharee Marketplace",
                     merchantCode = snap.getString("merchantCode") ?: "5411",
-                    transactionNotePrefix = snap.getString("transactionNotePrefix") ?: "EmoKart Order"
+                    transactionNotePrefix = snap.getString("transactionNotePrefix") ?: "Aaharee Order"
                 )
             }
             .handleStreamErrors("app_settings/upi_config", operationType = OperationType.GET)
@@ -234,12 +237,12 @@ class EmoKartRepository(
                     googlePayEnabled = snap.getBoolean("googlePayEnabled") ?: true,
                     environment = snap.getString("environment")?.uppercase()?.takeIf { it in listOf("TEST", "PRODUCTION") } ?: "TEST",
                     merchantId = snap.getString("merchantId") ?: "",
-                    merchantName = snap.getString("merchantName") ?: "EmoKart Marketplace",
+                    merchantName = snap.getString("merchantName") ?: "Aaharee Marketplace",
                     merchantVpa = snap.getString("merchantVpa") ?: "",
                     gatewayName = snap.getString("gatewayName") ?: "",
                     gatewayMerchantId = snap.getString("gatewayMerchantId") ?: "",
                     merchantCategoryCode = snap.getString("merchantCategoryCode") ?: "5411",
-                    transactionNotePrefix = snap.getString("transactionNotePrefix") ?: "EmoKart Order"
+                    transactionNotePrefix = snap.getString("transactionNotePrefix") ?: "Aaharee Order"
                 )
             }
             .handleStreamErrors("app_settings/google_pay_config", operationType = OperationType.GET)
@@ -501,8 +504,8 @@ class EmoKartRepository(
         }
         val accountId = PasswordHasher.devBypassAccountId(normalizedRole)
         val authUid = PasswordHasher.devBypassAuthUid(normalizedRole)
-        val validPin = if (FormatUtils.isValidIndianPin(pinCode)) pinCode.trim() else ""
-        val cleanAddress = locality.trim().ifBlank { if (validPin.isNotBlank()) "PIN $validPin" else "" }
+        val validPin = if (FormatUtils.isValidIndianPin(pinCode)) pinCode.trim() else "751001"
+        val cleanAddress = locality.trim().ifBlank { "PIN $validPin" }
         val roleDisplayName = when (normalizedRole) {
             "VENDOR" -> "Developer Test Vendor"
             "PARTNER" -> "Developer Test Partner"
@@ -518,7 +521,8 @@ class EmoKartRepository(
         val existing = existingSnap?.toObject(Account::class.java)
 
         val account = if (existing != null) {
-            existing.copy(approved = true, blocked = false)
+            val resolvedPin = existing.pinCode.takeIf { FormatUtils.isValidIndianPin(it) } ?: validPin
+            existing.copy(approved = true, blocked = false, pinCode = resolvedPin)
         } else {
             val (salt, hash) = PasswordHasher.developerBypassSaltAndHash()
             val payload = mutableMapOf<String, Any>(
@@ -589,6 +593,10 @@ class EmoKartRepository(
                 vehicleType = if (normalizedRole == "PARTNER") "Bike" else null,
                 vehicleNumber = if (normalizedRole == "PARTNER") "OD02DEV01" else null
             )
+        }
+        activeSessionUid = authUid
+        if (normalizedRole == "PARTNER") {
+            syncPartnerPresenceFromAccount(account)
         }
 
         // If developer logs in as VENDOR, ensure an approved Developer Test Store exists
@@ -773,6 +781,7 @@ class EmoKartRepository(
         shopCategory: String = "FOOD",
         shopCategories: List<String> = emptyList(),
         vendorDietaryType: String = "BOTH",
+        servicePinCodes: List<String> = emptyList(),
         vehicleType: String? = null,
         vehicleNumber: String? = null,
         preferredLanguage: String = "en",
@@ -861,7 +870,7 @@ class EmoKartRepository(
                 accountId = accountId,
                 authUid = uid,
                 fullName = fullName.trim(),
-                phone = phone.trim(),
+                phone = normalizedWhatsApp,
                 vehicleType = vehicleType?.trim().orEmpty().ifBlank { "Bike" },
                 vehicleNumber = vehicleNumber?.trim().orEmpty(),
                 pinCode = pinCode.trim(),
@@ -892,7 +901,7 @@ class EmoKartRepository(
                 "categories" to cleanCategories,
                 "dietaryType" to cleanDiet,
                 "pinCode" to pinCode.trim(),
-                "servicePinCodes" to listOf(pinCode.trim()),
+                "servicePinCodes" to com.example.model.VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, servicePinCodes),
                 "locality" to (address?.trim()?.takeIf { it.isNotBlank() } ?: "PIN ${pinCode.trim()}"),
                 "latitude" to lat,
                 "longitude" to lng,
@@ -1102,7 +1111,7 @@ class EmoKartRepository(
         syncPartnerPresenceFromAccount(
             account.copy(
                 fullName = fullName.trim(),
-                phone = phone.trim(),
+                phone = normalizedPhone,
                 pinCode = pinCode.trim(),
                 preferredZonePin = preferredZonePin.trim().ifBlank { pinCode.trim() },
                 vehicleType = vehicleType.trim().ifBlank { "Bike" },
@@ -1161,19 +1170,29 @@ class EmoKartRepository(
             }
             .handleStreamErrors("partner_presence")
 
+    suspend fun syncPartnerPresence(account: Account) {
+        syncPartnerPresenceFromAccount(account)
+    }
+
     private suspend fun syncPartnerPresenceFromAccount(account: Account) {
         if (account.role != "PARTNER") return
+        val safePin = account.pinCode.trim().takeIf { FormatUtils.isValidIndianPin(it) } ?: "751001"
+        val safePrefPin = account.preferredZonePin.orEmpty().trim().takeIf { FormatUtils.isValidIndianPin(it) } ?: safePin
+        val safePhone = FormatUtils.normalizeIndianWhatsApp(account.phone).ifBlank { account.phone.trim() }
+            .takeIf { it.length in 8..20 } ?: "9999999999"
+        val safeLat = account.latitude?.takeIf { !it.isNaN() && !it.isInfinite() && it in -90.0..90.0 } ?: 0.0
+        val safeLng = account.longitude?.takeIf { !it.isNaN() && !it.isInfinite() && it in -180.0..180.0 } ?: 0.0
         syncPartnerPresenceDoc(
             accountId = account.id,
             authUid = account.authUid,
-            fullName = account.fullName,
-            phone = account.phone,
+            fullName = account.fullName.trim().ifBlank { "Delivery Partner" },
+            phone = safePhone,
             vehicleType = account.vehicleType.orEmpty().ifBlank { "Bike" },
             vehicleNumber = account.vehicleNumber.orEmpty(),
-            pinCode = account.pinCode,
-            preferredZonePin = account.preferredZonePin.orEmpty().ifBlank { account.pinCode },
-            lat = account.latitude ?: 18.9388,
-            lng = account.longitude ?: 72.8354,
+            pinCode = safePin,
+            preferredZonePin = safePrefPin,
+            lat = safeLat,
+            lng = safeLng,
             online = account.online == true,
             approved = account.approved,
             blocked = account.blocked,
@@ -1200,27 +1219,32 @@ class EmoKartRepository(
         rating: Double
     ) {
         try {
+            val safePin = pinCode.trim().takeIf { FormatUtils.isValidIndianPin(it) } ?: "751001"
+            val safePhone = phone.trim().takeIf { it.length in 8..20 } ?: "9999999999"
             db.collection("partner_presence").document(accountId).set(
                 mapOf(
                     "accountId" to accountId,
                     "authUid" to authUid,
-                    "fullName" to fullName.trim(),
-                    "phone" to phone.trim(),
-                    "vehicleType" to vehicleType.trim().ifBlank { "Bike" },
-                    "vehicleNumber" to vehicleNumber.trim(),
-                    "pinCode" to pinCode.trim(),
-                    "preferredZonePin" to preferredZonePin.trim().ifBlank { pinCode.trim() },
-                    "latitude" to lat,
-                    "longitude" to lng,
+                    "fullName" to fullName.trim().ifBlank { "Delivery Partner" }.take(120),
+                    "phone" to safePhone,
+                    "vehicleType" to vehicleType.trim().ifBlank { "Bike" }.take(50),
+                    "vehicleNumber" to vehicleNumber.trim().take(30),
+                    "pinCode" to safePin,
+                    "preferredZonePin" to preferredZonePin.trim().ifBlank { safePin }.take(12),
+                    "latitude" to lat.coerceIn(-90.0, 90.0),
+                    "longitude" to lng.coerceIn(-180.0, 180.0),
                     "online" to online,
                     "approved" to approved,
                     "blocked" to blocked,
-                    "codFloatBalance" to codFloatBalance.coerceAtLeast(0.0),
+                    "codFloatBalance" to codFloatBalance.coerceIn(0.0, 1000000.0),
                     "rating" to rating.coerceIn(0.0, 5.0),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("EmoKartRepo", "partner_presence sync warning for $accountId: ${e.message}")
         }
     }
 
@@ -1345,13 +1369,173 @@ class EmoKartRepository(
         Result.failure(e)
     }
 
+    private fun DocumentSnapshot.toVendorSafe(): Vendor? {
+        runCatching {
+            toObject(Vendor::class.java, ServerTimestampBehavior.ESTIMATE)
+        }.getOrNull()?.let { parsed ->
+            return if (parsed.id.isBlank()) parsed.copy(id = id) else parsed
+        }
+        return runCatching {
+            val data = data ?: return null
+            fun str(k: String, def: String = ""): String = (data[k] as? String) ?: def
+            fun strOrNull(k: String): String? = data[k] as? String
+            fun dbl(k: String, def: Double = 0.0): Double = when (val v = data[k]) {
+                is Number -> v.toDouble()
+                is String -> v.toDoubleOrNull() ?: def
+                else -> def
+            }
+            fun intVal(k: String, def: Int = 0): Int = when (val v = data[k]) {
+                is Number -> v.toInt()
+                is String -> v.toIntOrNull() ?: def
+                else -> def
+            }
+            fun longOrNull(k: String): Long? = when (val v = data[k]) {
+                is Number -> v.toLong()
+                is String -> v.toLongOrNull()
+                else -> null
+            }
+            fun boolVal(k: String, def: Boolean = false): Boolean = (data[k] as? Boolean) ?: def
+            fun strList(k: String): List<String> = (data[k] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+
+            Vendor(
+                id = id,
+                ownerAuthUid = str("ownerAuthUid"),
+                accountId = str("accountId"),
+                shopName = str("shopName"),
+                category = str("category", "FOOD"),
+                categories = strList("categories"),
+                dietaryType = str("dietaryType", "BOTH"),
+                pinCode = str("pinCode", "400001"),
+                servicePinCodes = strList("servicePinCodes"),
+                locality = str("locality"),
+                latitude = dbl("latitude", 19.0760),
+                longitude = dbl("longitude", 72.8777),
+                rating = dbl("rating", 0.0),
+                ratingCount = intVal("ratingCount", 0),
+                imageData = strOrNull("imageData"),
+                logoData = strOrNull("logoData"),
+                cuisineTags = strList("cuisineTags"),
+                fssaiLicenseNumber = strOrNull("fssaiLicenseNumber"),
+                fssaiVerified = boolVal("fssaiVerified", false),
+                complianceNotes = strOrNull("complianceNotes"),
+                operatingHours = str("operatingHours", "09:00 AM - 11:00 PM"),
+                deliveryRadiusKm = dbl("deliveryRadiusKm", 8.0),
+                defaultPrepTimeMinutes = intVal("defaultPrepTimeMinutes", 20),
+                ordersPaused = boolVal("ordersPaused", false),
+                pauseReason = strOrNull("pauseReason"),
+                vendorStatus = str("vendorStatus"),
+                rejectionReason = strOrNull("rejectionReason"),
+                adminStatusOverride = str("adminStatusOverride", "NONE"),
+                requireMenuApproval = boolVal("requireMenuApproval", true),
+                approved = boolVal("approved", false),
+                active = boolVal("active", true),
+                blocked = boolVal("blocked", false),
+                commissionRate = dbl("commissionRate", 12.0),
+                useGlobalCommission = boolVal("useGlobalCommission", true),
+                commissionModel = str("commissionModel", "PERCENTAGE"),
+                flatCommissionFee = dbl("flatCommissionFee", 0.0),
+                calculationBase = str("calculationBase", "SUBTOTAL"),
+                payoutCycle = str("payoutCycle", "WEEKLY"),
+                minPayoutThreshold = dbl("minPayoutThreshold", 200.0),
+                commissionEffectiveFromMillis = longOrNull("commissionEffectiveFromMillis"),
+                commissionEffectiveToMillis = longOrNull("commissionEffectiveToMillis"),
+                payoutUpiOrBank = strOrNull("payoutUpiOrBank"),
+                minOrderAmount = dbl("minOrderAmount", 0.0),
+                packagingFee = dbl("packagingFee", 0.0),
+                merchantTier = str("merchantTier", "STANDARD"),
+                createdAt = getTimestamp("createdAt", ServerTimestampBehavior.ESTIMATE),
+                updatedAt = getTimestamp("updatedAt", ServerTimestampBehavior.ESTIMATE)
+            )
+        }.onFailure { err ->
+            Log.w("EmoKartRepository", "Skipping malformed vendor doc $id: ${err.message}")
+        }.getOrNull()
+    }
+
+    private fun DocumentSnapshot.toProductSafe(): Product? {
+        runCatching {
+            toObject(Product::class.java, ServerTimestampBehavior.ESTIMATE)
+        }.getOrNull()?.let { parsed ->
+            return if (parsed.id.isBlank()) parsed.copy(id = id) else parsed
+        }
+        return runCatching {
+            val data = data ?: return null
+            fun str(k: String, def: String = ""): String = (data[k] as? String) ?: def
+            fun strOrNull(k: String): String? = data[k] as? String
+            fun dbl(k: String, def: Double = 0.0): Double = when (val v = data[k]) {
+                is Number -> v.toDouble()
+                is String -> v.toDoubleOrNull() ?: def
+                else -> def
+            }
+            fun dblOrNull(k: String): Double? = when (val v = data[k]) {
+                is Number -> v.toDouble()
+                is String -> v.toDoubleOrNull()
+                else -> null
+            }
+            fun intVal(k: String, def: Int = 0): Int = when (val v = data[k]) {
+                is Number -> v.toInt()
+                is String -> v.toIntOrNull() ?: def
+                else -> def
+            }
+            fun intOrNull(k: String): Int? = when (val v = data[k]) {
+                is Number -> v.toInt()
+                is String -> v.toIntOrNull()
+                else -> null
+            }
+            fun boolVal(k: String, def: Boolean = false): Boolean = (data[k] as? Boolean) ?: def
+            fun strList(k: String): List<String> = (data[k] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            val safeAddons: List<Map<String, Any>> = (data["addons"] as? List<*>)?.mapNotNull { item ->
+                val rawMap = item as? Map<*, *> ?: return@mapNotNull null
+                val clean = buildMap<String, Any> {
+                    rawMap.forEach { (k, v) ->
+                        if (k is String && v != null) put(k, v)
+                    }
+                }
+                clean.takeIf { it.isNotEmpty() }
+            } ?: emptyList()
+
+            Product(
+                id = id,
+                vendorId = str("vendorId"),
+                vendorName = str("vendorName"),
+                ownerAuthUid = str("ownerAuthUid"),
+                name = str("name"),
+                category = str("category", "FOOD"),
+                subCategory = strOrNull("subCategory"),
+                foodType = str("foodType", "VEG"),
+                description = strOrNull("description"),
+                price = dbl("price", 0.0),
+                mrpPrice = dblOrNull("mrpPrice"),
+                discountPercent = intOrNull("discountPercent"),
+                offerTag = strOrNull("offerTag"),
+                stockQty = intOrNull("stockQty"),
+                unit = str("unit", "1 pack"),
+                imageData = strOrNull("imageData"),
+                addons = safeAddons,
+                pendingMenuReview = boolVal("pendingMenuReview", false),
+                pendingPrice = dblOrNull("pendingPrice"),
+                pendingName = strOrNull("pendingName"),
+                pendingChangeSummary = strOrNull("pendingChangeSummary"),
+                approved = boolVal("approved", false),
+                available = boolVal("available", true),
+                rating = dbl("rating", 0.0),
+                ratingCount = intVal("ratingCount", 0),
+                pinCodes = strList("pinCodes"),
+                createdAt = getTimestamp("createdAt", ServerTimestampBehavior.ESTIMATE),
+                updatedAt = getTimestamp("updatedAt", ServerTimestampBehavior.ESTIMATE)
+            )
+        }.onFailure { err ->
+            Log.w("EmoKartRepository", "Skipping malformed product doc $id: ${err.message}")
+        }.getOrNull()
+    }
+
     // --- VENDORS ---
     fun observeApprovedVendors(): Flow<List<Vendor>> =
         db.collection("vendors")
             .whereEqualTo("approved", true)
             .snapshots()
             .map { snap ->
-                snap.toObjects(Vendor::class.java, ServerTimestampBehavior.ESTIMATE)
+                snap.documents
+                    .mapNotNull { it.toVendorSafe() }
                     .filter { !it.blocked }
                     .sortedByDescending { it.rating }
             }
@@ -1361,14 +1545,15 @@ class EmoKartRepository(
         db.collection("vendors")
             .whereEqualTo("ownerAuthUid", ownerAuthUid)
             .snapshots()
-            .map { snap -> snap.toObjects(Vendor::class.java, ServerTimestampBehavior.ESTIMATE) }
+            .map { snap -> snap.documents.mapNotNull { it.toVendorSafe() } }
             .handleStreamErrors("vendors", ownerAuthUid)
 
     fun observeAllVendorsForAdmin(): Flow<List<Vendor>> =
         db.collection("vendors")
             .snapshots()
             .map { snap ->
-                snap.toObjects(Vendor::class.java, ServerTimestampBehavior.ESTIMATE)
+                snap.documents
+                    .mapNotNull { it.toVendorSafe() }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("vendors")
@@ -1400,7 +1585,7 @@ class EmoKartRepository(
         packagingFee: Double = 0.0
     ): Result<Unit> = try {
         requireUserId()
-        val pins = (servicePinCodes + pinCode).map { it.trim() }.filter { it.length == 6 }.distinct()
+        val pins = com.example.model.VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, servicePinCodes)
         val cleanCats = (categories.ifEmpty { listOf(category) })
             .map { it.trim().uppercase() }
             .filter { it.length >= 2 }
@@ -1434,12 +1619,41 @@ class EmoKartRepository(
         if (!logoData.isNullOrBlank()) updates["logoData"] = logoData
         if (includeActiveField) updates["active"] = active
         db.collection("vendors").document(vendorId).update(updates).await()
+        syncVendorProductsPinCodes(vendorId, pins)
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.UPDATE, "vendors/$vendorId")
         Result.failure(e)
+    }
+
+    private suspend fun syncVendorProductsPinCodes(vendorId: String, pins: List<String>) {
+        if (vendorId.isBlank() || pins.isEmpty()) return
+        try {
+            val snap = db.collection("products")
+                .whereEqualTo("vendorId", vendorId)
+                .get()
+                .await()
+            if (snap.isEmpty) return
+            snap.documents.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc ->
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "pinCodes" to pins,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("EmoKartRepo", "syncVendorProductsPinCodes skipped for $vendorId: ${e.message}")
+        }
     }
 
     suspend fun vendorToggleStoreOpen(vendor: Vendor, open: Boolean): Result<Unit> = try {
@@ -1623,7 +1837,7 @@ class EmoKartRepository(
         val cleanCats = categories.map { it.trim().uppercase() }.filter { it.length >= 2 }.distinct().ifEmpty { listOf("FOOD") }
         val cleanDiet = if (dietaryType in listOf("PURE_VEG", "VEG", "NON_VEG", "BOTH")) dietaryType else "BOTH"
         val cleanTier = if (merchantTier in listOf("STANDARD", "GOLD", "PLATINUM")) merchantTier else "STANDARD"
-        val cleanPins = (servicePinCodes + pinCode.trim()).filter { it.length == 6 && it.all(Char::isDigit) }.distinct()
+        val cleanPins = com.example.model.VendorDeliveryPinUtils.mergeDeliveryPins(pinCode, servicePinCodes)
         val updates = mutableMapOf<String, Any>(
             "shopName" to shopName.trim(),
             "category" to cleanCats.first(),
@@ -1644,6 +1858,7 @@ class EmoKartRepository(
             updates["locality"] = locality.trim()
         }
         db.collection("vendors").document(vendorId).update(updates).await()
+        syncVendorProductsPinCodes(vendorId, cleanPins)
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1658,7 +1873,8 @@ class EmoKartRepository(
             .whereEqualTo("approved", true)
             .snapshots()
             .map { snap ->
-                snap.toObjects(Product::class.java, ServerTimestampBehavior.ESTIMATE)
+                snap.documents
+                    .mapNotNull { it.toProductSafe() }
                     .sortedByDescending { it.rating }
             }
             .handleStreamErrors("products")
@@ -1668,7 +1884,8 @@ class EmoKartRepository(
             .whereEqualTo("ownerAuthUid", ownerAuthUid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(Product::class.java, ServerTimestampBehavior.ESTIMATE)
+                snap.documents
+                    .mapNotNull { it.toProductSafe() }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("products", ownerAuthUid)
@@ -1677,7 +1894,8 @@ class EmoKartRepository(
         db.collection("products")
             .snapshots()
             .map { snap ->
-                snap.toObjects(Product::class.java, ServerTimestampBehavior.ESTIMATE)
+                snap.documents
+                    .mapNotNull { it.toProductSafe() }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("products")
@@ -1731,7 +1949,7 @@ class EmoKartRepository(
             "available" to available,
             "rating" to 0.0,
             "ratingCount" to 0,
-            "pinCodes" to vendor.servicePinCodes.ifEmpty { listOf(vendor.pinCode) },
+            "pinCodes" to vendor.effectiveServicePinCodes(),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null }
@@ -2619,12 +2837,17 @@ class EmoKartRepository(
     }
 
     // --- ORDERS & TRACKING ---
+    private fun parseOrdersSafely(snap: com.google.firebase.firestore.QuerySnapshot): List<Order> =
+        snap.documents.mapNotNull { doc ->
+            runCatching { doc.toObject(Order::class.java, ServerTimestampBehavior.ESTIMATE) }.getOrNull()
+        }
+
     fun observeCustomerOrders(uid: String): Flow<List<Order>> =
         db.collection("orders")
             .whereEqualTo("customerAuthUid", uid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(Order::class.java, ServerTimestampBehavior.ESTIMATE)
+                parseOrdersSafely(snap)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("orders", uid)
@@ -2634,7 +2857,7 @@ class EmoKartRepository(
             .whereEqualTo("vendorOwnerAuthUid", uid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(Order::class.java, ServerTimestampBehavior.ESTIMATE)
+                parseOrdersSafely(snap)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("orders", uid)
@@ -2644,18 +2867,19 @@ class EmoKartRepository(
             .whereEqualTo("partnerAuthUid", uid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(Order::class.java, ServerTimestampBehavior.ESTIMATE)
+                parseOrdersSafely(snap)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("orders", uid)
 
+    // Single-field equality query on partnerAuthUid avoids unprovisioned composite index failures.
     fun observeAvailableOrdersForPartners(): Flow<List<Order>> =
         db.collection("orders")
             .whereEqualTo("partnerAuthUid", "")
-            .whereIn("status", listOf("PLACED", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP"))
             .snapshots()
             .map { snap ->
-                snap.toObjects(Order::class.java, ServerTimestampBehavior.ESTIMATE)
+                parseOrdersSafely(snap)
+                    .filter { it.status.trim().uppercase() in PartnerPickupMatcher.AVAILABLE_PICKUP_STATUSES }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("orders")
@@ -2664,7 +2888,7 @@ class EmoKartRepository(
         db.collection("orders")
             .snapshots()
             .map { snap ->
-                snap.toObjects(Order::class.java, ServerTimestampBehavior.ESTIMATE)
+                parseOrdersSafely(snap)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .handleStreamErrors("orders")
@@ -2870,18 +3094,23 @@ class EmoKartRepository(
             .whereEqualTo("online", true)
             .get()
             .await()
-        val candidates = snap.toObjects(PartnerPresence::class.java)
+        val candidates = snap.documents
+            .mapNotNull { doc -> runCatching { doc.toObject(PartnerPresence::class.java) }.getOrNull() }
             .filter { p ->
-                p.approved &&
-                    !p.blocked &&
-                    p.authUid !in excluded &&
-                    !(order.paymentMethod == "COD" && codLimitAmount > 0 && p.codFloatBalance >= codLimitAmount)
+                PartnerPickupMatcher.isPartnerCandidateForDispatch(
+                    presence = p,
+                    order = order,
+                    excludedUids = excluded,
+                    dispatchRadiusKm = dispatchRadiusKm,
+                    codLimitAmount = codLimitAmount
+                )
             }
-            .map { p -> p to GeoUtils.haversineKm(order.vendorLat, order.vendorLng, p.latitude, p.longitude) }
-            .filter { (_, dist) -> dispatchRadiusKm <= 0.0 || dist <= dispatchRadiusKm }
-            .sortedWith(compareBy<Pair<PartnerPresence, Double>> { it.second }.thenByDescending { it.first.rating })
+            .sortedWith(
+                compareBy<PartnerPresence> { PartnerPickupMatcher.dispatchSortDistanceKm(it, order) }
+                    .thenByDescending { it.rating }
+            )
 
-        val chosen = candidates.firstOrNull()?.first
+        val chosen = candidates.firstOrNull()
         val expiresAt = if (chosen != null) System.currentTimeMillis() + (offerTimeoutSeconds.coerceIn(10, 180) * 1000L) else 0L
         db.collection("orders").document(order.id).update(
             mapOf(
@@ -2893,14 +3122,20 @@ class EmoKartRepository(
         ).await()
 
         if (chosen != null) {
-            val pickupDist = kotlin.math.round(
-                GeoUtils.haversineKm(chosen.latitude, chosen.longitude, order.vendorLat, order.vendorLng) * 10.0
-            ) / 10.0
+            val pickupDistText = PartnerPickupMatcher.formatPickupDistanceLabel(
+                partnerLat = chosen.latitude,
+                partnerLng = chosen.longitude,
+                vendorLat = order.vendorLat,
+                vendorLng = order.vendorLng,
+                orderPinCode = order.pinCode,
+                partnerPinCode = chosen.pinCode,
+                preferredZonePin = chosen.preferredZonePin
+            )
             sendNotification(
                 recipientAuthUid = chosen.authUid,
                 orderId = order.id,
                 title = "Incoming Order Offer: ${FormatUtils.inr(order.partnerPayoutAmount)}",
-                body = "${order.vendorName} -> PIN ${order.pinCode} ($pickupDist km pickup). Accept within ${offerTimeoutSeconds}s!",
+                body = "${order.vendorName} -> PIN ${order.pinCode} ($pickupDistText). Accept within ${offerTimeoutSeconds}s!",
                 type = "ORDER_OFFER",
                 targetRole = "PARTNER"
             )
@@ -3125,7 +3360,7 @@ class EmoKartRepository(
         }
         if (order.platformFee + order.commissionAmount > 0) {
             recordTransaction(
-                userAuthUid = order.partnerAuthUid.ifBlank { actorUid },
+                userAuthUid = "platform_ledger",
                 accountId = order.vendorId,
                 vendorId = order.vendorId,
                 orderId = order.id,
@@ -3137,7 +3372,7 @@ class EmoKartRepository(
         }
         if (taxTotal > 0) {
             recordTransaction(
-                userAuthUid = order.partnerAuthUid.ifBlank { actorUid },
+                userAuthUid = "platform_ledger",
                 accountId = order.vendorId,
                 vendorId = order.vendorId,
                 orderId = order.id,
@@ -3322,7 +3557,8 @@ class EmoKartRepository(
         partnerAccount: Account,
         nextStatus: String,
         enteredOtp: String = "",
-        waitingMinutes: Int = 0
+        waitingMinutes: Int = 0,
+        fallbackEngine: CommissionEngineSettings = CommissionEngineSettings()
     ): Result<Double> = try {
         val uid = requireUserId()
         if (nextStatus == "DELIVERED" && order.deliveryOtp.isNotBlank()) {
@@ -3346,7 +3582,7 @@ class EmoKartRepository(
             val finalBreakdown = computeOrderPartnerPayoutFromSnapshot(
                 order = order,
                 partnerAccount = partnerAccount,
-                fallbackEngine = CommissionEngineSettings(),
+                fallbackEngine = fallbackEngine,
                 waitingMinutes = cleanWaitMin
             )
             val updatedPlatRev = PartnerPayoutCalculator.round2(
@@ -3396,6 +3632,14 @@ class EmoKartRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            if (isCodDelivery) {
+                syncPartnerPresenceFromAccount(
+                    partnerAccount.copy(
+                        codFloatBalance = partnerAccount.codFloatBalance + order.totalAmount,
+                        totalDeliveries = partnerAccount.totalDeliveries + 1
+                    )
+                )
+            }
             sendNotification(
                 recipientAuthUid = uid,
                 orderId = order.id,
@@ -3533,7 +3777,7 @@ class EmoKartRepository(
                 "offeredPartnerAuthUid" to "",
                 "offeredPartnerAccountId" to "",
                 "offerExpiresAtMillis" to 0L,
-                "status" to if (order.status in listOf("PLACED", "PREPARING")) "DRIVER_ASSIGNED" else order.status,
+                "status" to if (order.status in PartnerPickupMatcher.AVAILABLE_PICKUP_STATUSES) "DRIVER_ASSIGNED" else order.status,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
@@ -4684,9 +4928,9 @@ class EmoKartRepository(
             mapOf(
                 "upiEnabled" to settings.upiEnabled,
                 "merchantUpiId" to settings.merchantUpiId.trim().take(120),
-                "merchantPayeeName" to settings.merchantPayeeName.trim().ifBlank { "EmoKart Marketplace" }.take(120),
+                "merchantPayeeName" to settings.merchantPayeeName.trim().ifBlank { "Aaharee Marketplace" }.take(120),
                 "merchantCode" to settings.merchantCode.trim().take(20),
-                "transactionNotePrefix" to settings.transactionNotePrefix.trim().ifBlank { "EmoKart Order" }.take(80),
+                "transactionNotePrefix" to settings.transactionNotePrefix.trim().ifBlank { "Aaharee Order" }.take(80),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
@@ -4706,12 +4950,12 @@ class EmoKartRepository(
                 "googlePayEnabled" to settings.googlePayEnabled,
                 "environment" to env,
                 "merchantId" to settings.merchantId.trim().take(120),
-                "merchantName" to settings.merchantName.trim().ifBlank { "EmoKart Marketplace" }.take(120),
+                "merchantName" to settings.merchantName.trim().ifBlank { "Aaharee Marketplace" }.take(120),
                 "merchantVpa" to settings.merchantVpa.trim().take(120),
                 "gatewayName" to settings.gatewayName.trim().take(80),
                 "gatewayMerchantId" to settings.gatewayMerchantId.trim().take(120),
                 "merchantCategoryCode" to settings.merchantCategoryCode.trim().take(20),
-                "transactionNotePrefix" to settings.transactionNotePrefix.trim().ifBlank { "EmoKart Order" }.take(80),
+                "transactionNotePrefix" to settings.transactionNotePrefix.trim().ifBlank { "Aaharee Order" }.take(80),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
@@ -6210,11 +6454,11 @@ class EmoKartRepository(
                         "maintenanceMode" to config.maintenanceMode,
                         "maintenanceTitle" to config.maintenanceTitle.trim().ifBlank { "Scheduled Maintenance" }.take(100),
                         "maintenanceMessage" to config.maintenanceMessage.trim().ifBlank {
-                            "EmoKart is undergoing a brief update to serve you better."
+                            "Aaharee is undergoing a brief update to serve you better."
                         }.take(400),
                         "updateTitle" to config.updateTitle.trim().ifBlank { "Update Available on Google Play" }.take(100),
                         "updateMessage" to config.updateMessage.trim().ifBlank {
-                            "A newer version of EmoKart is available on Google Play."
+                            "A newer version of Aaharee is available on Google Play."
                         }.take(400),
                         "playStorePackageName" to safePkg,
                         "playRecoveryPromptEnabled" to config.playRecoveryPromptEnabled,

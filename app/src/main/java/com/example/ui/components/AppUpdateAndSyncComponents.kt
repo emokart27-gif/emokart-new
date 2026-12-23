@@ -391,7 +391,9 @@ fun AdminAppReleaseAndSyncTab(
     onLaunchPlayUpdate: (Boolean) -> Unit = {},
     onCompleteFlexibleUpdate: () -> Unit = {},
     onOpenPlayStoreListing: (String) -> Unit = {},
-    onPreviewUpdateOverlay: (String) -> Unit = {}
+    onPreviewUpdateOverlay: (String) -> Unit = {},
+    onGoogleAdminSignInStarted: () -> Unit = {},
+    onGoogleAdminSignInCancelled: () -> Unit = {}
 ) {
     var minVersionInput by remember(releaseConfig) { mutableStateOf(releaseConfig.minSupportedVersionCode.toString()) }
     var latestVersionInput by remember(releaseConfig) { mutableStateOf(releaseConfig.latestVersionCode.toString()) }
@@ -663,12 +665,20 @@ fun AdminAppReleaseAndSyncTab(
                             }
                         }
                         GoogleSignInButton(
+                            onClickStarted = {
+                                upgradeGoogleError = null
+                                onGoogleAdminSignInStarted()
+                            },
                             onAuthSuccess = {
                                 upgradeGoogleError = null
                                 onUpgradeToLiveGoogleAdmin()
                             },
                             onAuthError = { err ->
+                                onGoogleAdminSignInCancelled()
                                 upgradeGoogleError = err
+                            },
+                            onAuthCancelled = {
+                                onGoogleAdminSignInCancelled()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

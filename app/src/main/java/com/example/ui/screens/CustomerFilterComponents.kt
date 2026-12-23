@@ -340,7 +340,7 @@ fun CustomerFilterBottomSheet(
                         if (config.showOffersOnlyToggle) {
                             FilterToggleRow(
                                 icon = Icons.Rounded.LocalOffer,
-                                iconTint = ZomatoRed,
+                                iconTint = com.example.ui.theme.LocalEmoKartExtendedColors.current.amberText,
                                 title = "Great Offers & Discounts",
                                 subtitle = "Show items with active discounts off MRP",
                                 checked = draftFilters.offersOnly,

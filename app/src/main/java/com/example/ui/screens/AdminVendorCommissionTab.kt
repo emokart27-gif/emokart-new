@@ -731,11 +731,12 @@ private fun VendorPayoutsDashboardSection(
 
 @Composable
 fun PayoutStatusBadge(status: String) {
+    val ext = com.example.ui.theme.LocalEmoKartExtendedColors.current
     val (bg, fg) = when (status.uppercase()) {
-        "PAID" -> ZomatoEmerald.copy(alpha = 0.16f) to ZomatoEmerald
-        "PROCESSING", "APPROVED" -> Color(0xFF60A5FA).copy(alpha = 0.18f) to Color(0xFF60A5FA)
-        "FAILED", "REJECTED" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
-        else -> Color(0xFFFBBF24).copy(alpha = 0.18f) to Color(0xFFFBBF24)
+        "PAID" -> ext.statusSuccessBg to ext.onStatusSuccessBg
+        "PROCESSING", "APPROVED" -> ext.statusWarningBg to ext.onStatusWarningBg
+        "FAILED", "REJECTED" -> ext.statusErrorBg to ext.onStatusErrorBg
+        else -> ext.statusWarningBg to ext.onStatusWarningBg
     }
     Surface(color = bg, shape = RoundedCornerShape(8.dp)) {
         Text(

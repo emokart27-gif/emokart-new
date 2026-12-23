@@ -154,7 +154,9 @@ fun onGoogleSignInClicked(
 fun GoogleSignInButton(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClickStarted: () -> Unit = {},
+    onAuthCancelled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -164,6 +166,7 @@ fun GoogleSignInButton(
     Button(
         onClick = {
             isLoading = true
+            onClickStarted()
             onGoogleSignInClicked(
                 context = context,
                 credentialManager = credentialManager,
@@ -176,7 +179,10 @@ fun GoogleSignInButton(
                     onAuthError(msg)
                 },
                 scope = scope,
-                onAuthCancelled = { isLoading = false }
+                onAuthCancelled = {
+                    isLoading = false
+                    onAuthCancelled()
+                }
             )
         },
         enabled = !isLoading,
