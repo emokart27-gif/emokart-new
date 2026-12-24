@@ -7,7 +7,8 @@ import java.net.URI
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
@@ -79,6 +80,7 @@ object PaymentCredentialCipher {
         return encrypt(plaintext, newPassphrase)
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     fun encryptWithPassphrase(plaintext: String, passphrase: String): String {
         require(passphrase.isNotBlank()) { "Vault passphrase is required" }
         val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
@@ -87,19 +89,18 @@ object PaymentCredentialCipher {
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         val cipherBytes = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val enc = Base64.getEncoder()
-        return "v1:${enc.encodeToString(salt)}:${enc.encodeToString(iv)}:${enc.encodeToString(cipherBytes)}"
+        return "v1:${Base64.encode(salt)}:${Base64.encode(iv)}:${Base64.encode(cipherBytes)}"
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     fun decryptWithPassphrase(payload: String, passphrase: String): String {
         if (passphrase.isBlank()) return ""
         val parts = payload.split(":")
         if (parts.size != 4 || parts[0] != "v1") return ""
         return runCatching {
-            val dec = Base64.getDecoder()
-            val salt = dec.decode(parts[1])
-            val iv = dec.decode(parts[2])
-            val cipherBytes = dec.decode(parts[3])
+            val salt = Base64.decode(parts[1])
+            val iv = Base64.decode(parts[2])
+            val cipherBytes = Base64.decode(parts[3])
             val key = deriveAes256Key(passphrase, salt)
             val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
@@ -131,23 +132,23 @@ object PaymentCredentialCipher {
         return keyGenerator.generateKey()
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     private fun encryptWithAndroidKeystore(plaintext: String): String {
         val key = getOrCreateKeystoreKey()
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
         val cipherBytes = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val enc = Base64.getEncoder()
-        return "ks1:${enc.encodeToString(iv)}:${enc.encodeToString(cipherBytes)}"
+        return "ks1:${Base64.encode(iv)}:${Base64.encode(cipherBytes)}"
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     private fun decryptWithAndroidKeystore(payload: String): String {
         val parts = payload.split(":")
         if (parts.size != 3 || parts[0] != "ks1") return ""
         return runCatching {
-            val dec = Base64.getDecoder()
-            val iv = dec.decode(parts[1])
-            val cipherBytes = dec.decode(parts[2])
+            val iv = Base64.decode(parts[1])
+            val cipherBytes = Base64.decode(parts[2])
             val key = getOrCreateKeystoreKey()
             val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,15 +31,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GpsOff
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
@@ -46,7 +48,6 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -288,13 +289,13 @@ fun PartnerPortalScreen(
     fun openNavigation(lat: Double, lng: Double, label: String) {
         val navPref = account.preferredNavApp ?: "Google Maps"
         val uri = if (navPref == "Waze") {
-            Uri.parse("https://waze.com/ul?ll=$lat,$lng&navigate=yes")
+            "https://waze.com/ul?ll=$lat,$lng&navigate=yes".toUri()
         } else {
-            Uri.parse("google.navigation:q=$lat,$lng")
+            "google.navigation:q=$lat,$lng".toUri()
         }
         val intent = Intent(Intent.ACTION_VIEW, uri)
         runCatching { context.startActivity(intent) }.onFailure {
-            val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})"))
+            val fallback = Intent(Intent.ACTION_VIEW, "geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})".toUri())
             runCatching { context.startActivity(fallback) }
         }
     }
@@ -511,7 +512,7 @@ fun PartnerPortalScreen(
                                         modifier = Modifier.testTag("partner_online_switch")
                                     )
                                     IconButton(onClick = { showSupport = true }) {
-                                        Icon(Icons.Rounded.HelpOutline, contentDescription = "Support", modifier = Modifier.size(20.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Support", modifier = Modifier.size(20.dp))
                                     }
                                     IconButton(onClick = { vm.logoutRoleSession() }) {
                                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout", modifier = Modifier.size(20.dp))
@@ -816,7 +817,7 @@ fun PartnerPortalScreen(
                                         },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text("Free Chat")
                                     }
@@ -1185,7 +1186,7 @@ private fun PartnerEarningsTab(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Text("Order Earnings Breakdown (${deliveredOrders.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         }

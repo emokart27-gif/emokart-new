@@ -54,8 +54,8 @@ val StatusOnErrorBgDay = Color(0xFF7F1D1D)      // Deep crimson text (8.4:1 on #
 // ============================================================================
 // DAY MODE (LIGHT THEME) TOKENS — Fresh Emerald Green & Warm Appetite Amber
 // ============================================================================
-val DayPrimary = Color(0xFF16A34A)              // Fresh Emerald Green: primary actions, active tabs, trust badges
-val DayOnPrimary = Color(0xFFFFFFFF)            // Pure White text on #16A34A buttons
+val DayPrimary = Color(0xFF15803D)              // Fresh Emerald Green (5.02:1 WCAG AA on #FFFFFF): primary actions, active tabs, trust badges
+val DayOnPrimary = Color(0xFFFFFFFF)            // Pure White text on #15803D buttons (5.02:1 WCAG AA)
 val DayPrimaryContainer = Color(0xFFDCFCE7)     // Soft emerald pill & active nav indicator
 val DayOnPrimaryContainer = Color(0xFF14532D)   // Deep emerald ink: 9.3:1 on DayPrimaryContainer
 

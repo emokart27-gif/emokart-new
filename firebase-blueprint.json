@@ -330,7 +330,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["title", "active", "sortOrder", "createdAt", "updatedAt"]
+      "required": ["active", "sortOrder", "createdAt", "updatedAt"]
     },
     "Order": {
       "title": "Order",

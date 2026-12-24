@@ -86,4 +86,27 @@ class PlayReviewLiveSyncTest {
         assertFalse(store.isScopeEdited(DemoAdminStore.SCOPE_BANNERS))
         assertTrue(store.editedScopes.value.isEmpty())
     }
+
+    @Test
+    fun adminCanSaveBannerWithoutTitle() {
+        val store = DemoAdminStore()
+        val initialCount = store.banners.value.size
+
+        store.saveBanner(
+            existingId = null,
+            title = "   ",
+            subtitle = null,
+            badgeText = null,
+            targetCategoryCode = "GROCERY",
+            imageData = "data:image/png;base64,iVBORw0KGgo=",
+            active = true,
+            sortOrder = 3
+        )
+
+        assertEquals(initialCount + 1, store.banners.value.size)
+        val saved = store.banners.value.firstOrNull { it.sortOrder == 3 && it.targetCategoryCode == "GROCERY" }
+        assertTrue("Expected untitled banner to be saved", saved != null)
+        assertEquals("", saved?.title)
+        assertEquals("data:image/png;base64,iVBORw0KGgo=", saved?.imageData)
+    }
 }

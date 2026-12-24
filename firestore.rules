@@ -488,52 +488,7 @@ service cloud.firestore {
         inc.role == ex.role &&
         inc.approved == ex.approved &&
         inc.blocked == ex.blocked && (
-          (
-            changed.hasOnly([
-              'fullName', 'phone', 'whatsappNumber', 'email', 'pinCode', 'address', 'latitude', 'longitude',
-              'online', 'deletionRequested', 'vehicleType', 'vehicleNumber',
-              'codFloatBalance', 'photoData', 'payoutUpiOrBank', 'preferredZonePin',
-              'shiftPreference', 'preferredNavApp', 'notificationsEnabled', 'emergencyContact',
-              'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
-              'passwordHash', 'passwordSalt', 'updatedAt'
-            ]) &&
-            (!('codFloatBalance' in changed) ||
-              (!('codFloatBalance' in ex) && inc.codFloatBalance >= 0) ||
-              (inc.codFloatBalance >= ex.codFloatBalance)) &&
-            (!('totalDeliveries' in changed) ||
-              (!('totalDeliveries' in ex) && inc.totalDeliveries <= 1) ||
-              ('totalDeliveries' in ex && inc.totalDeliveries >= ex.totalDeliveries && inc.totalDeliveries <= ex.totalDeliveries + 1))
-          ) || (
-            // Tamper-proof monotonic cancellation anti-abuse escalation ONLY:
-            // Users can NEVER decrement cancellationCount24h, shorten/clear blockedUntil,
-            // re-enable COD (codDisabled: true -> false), un-flag themselves, or lower pendingCancellationFee.
-            changed.hasOnly([
-              'cancellationCount24h', 'lastCancellationAt', 'blockedUntil', 'codDisabled', 'isFlagged', 'pendingCancellationFee', 'updatedAt'
-            ]) &&
-            'lastCancellationAt' in inc &&
-            isValidTimestamp(inc.lastCancellationAt) &&
-            'cancellationCount24h' in inc &&
-            inc.cancellationCount24h is int &&
-            inc.cancellationCount24h >= 1 &&
-            (!('cancellationCount24h' in ex) ||
-              !('lastCancellationAt' in ex) ||
-              ex.lastCancellationAt == null ||
-              ex.lastCancellationAt < request.time - duration.value(24, 'h') ||
-              inc.cancellationCount24h >= ex.cancellationCount24h) &&
-            (!('isFlagged' in ex) || ex.isFlagged == false || inc.isFlagged == true) &&
-            (!('codDisabled' in ex) || ex.codDisabled == false || inc.codDisabled == true) &&
-            (!('pendingCancellationFee' in changed) ||
-              (!('pendingCancellationFee' in ex) && inc.pendingCancellationFee >= 0) ||
-              ('pendingCancellationFee' in ex && inc.pendingCancellationFee >= ex.pendingCancellationFee)) &&
-            (!('blockedUntil' in ex) ||
-              ex.blockedUntil == null ||
-              ex.blockedUntil <= request.time ||
-              ('blockedUntil' in inc && inc.blockedUntil != null && inc.blockedUntil >= ex.blockedUntil)) &&
-            (!('blockedUntil' in changed) ||
-              (inc.blockedUntil != null &&
-               inc.blockedUntil >= request.time + duration.value(23, 'h') &&
-               inc.blockedUntil <= request.time + duration.value(25, 'h')))
-          ) || (
+          'lastFeeSettledOrderId' in changed ? (
             // Tamper-proof pendingCancellationFee settlement ONLY against a freshly placed order that paid the full due:
             changed.hasOnly(['pendingCancellationFee', 'lastFeeSettledOrderId', 'updatedAt']) &&
             'pendingCancellationFee' in ex && ex.pendingCancellationFee > 0 &&
@@ -541,6 +496,53 @@ service cloud.firestore {
             'lastFeeSettledOrderId' in inc && inc.lastFeeSettledOrderId is string &&
             (!('lastFeeSettledOrderId' in ex) || ex.lastFeeSettledOrderId != inc.lastFeeSettledOrderId) &&
             isValidFeeSettlementOrder(accountId, inc.lastFeeSettledOrderId, ex.pendingCancellationFee)
+          ) : (
+            changed.hasAny(['cancellationCount24h', 'lastCancellationAt', 'blockedUntil', 'codDisabled', 'isFlagged', 'pendingCancellationFee']) ? (
+              // Tamper-proof monotonic cancellation anti-abuse escalation ONLY:
+              // Users can NEVER decrement cancellationCount24h, shorten/clear blockedUntil,
+              // re-enable COD (codDisabled: true -> false), un-flag themselves, or lower pendingCancellationFee.
+              changed.hasOnly([
+                'cancellationCount24h', 'lastCancellationAt', 'blockedUntil', 'codDisabled', 'isFlagged', 'pendingCancellationFee', 'updatedAt'
+              ]) &&
+              'lastCancellationAt' in inc &&
+              isValidTimestamp(inc.lastCancellationAt) &&
+              'cancellationCount24h' in inc &&
+              inc.cancellationCount24h is int &&
+              inc.cancellationCount24h >= 1 &&
+              (!('cancellationCount24h' in ex) ||
+                !('lastCancellationAt' in ex) ||
+                ex.lastCancellationAt == null ||
+                ex.lastCancellationAt < request.time - duration.value(24, 'h') ||
+                inc.cancellationCount24h >= ex.cancellationCount24h) &&
+              (!('isFlagged' in ex) || ex.isFlagged == false || inc.isFlagged == true) &&
+              (!('codDisabled' in ex) || ex.codDisabled == false || inc.codDisabled == true) &&
+              (!('pendingCancellationFee' in changed) ||
+                (!('pendingCancellationFee' in ex) && inc.pendingCancellationFee >= 0) ||
+                ('pendingCancellationFee' in ex && inc.pendingCancellationFee >= ex.pendingCancellationFee)) &&
+              (!('blockedUntil' in ex) ||
+                ex.blockedUntil == null ||
+                ex.blockedUntil <= request.time ||
+                ('blockedUntil' in inc && inc.blockedUntil != null && inc.blockedUntil >= ex.blockedUntil)) &&
+              (!('blockedUntil' in changed) ||
+                (inc.blockedUntil != null &&
+                 inc.blockedUntil >= request.time + duration.value(23, 'h') &&
+                 inc.blockedUntil <= request.time + duration.value(25, 'h')))
+            ) : (
+              changed.hasOnly([
+                'fullName', 'phone', 'whatsappNumber', 'email', 'pinCode', 'address', 'latitude', 'longitude',
+                'online', 'deletionRequested', 'vehicleType', 'vehicleNumber',
+                'codFloatBalance', 'photoData', 'payoutUpiOrBank', 'preferredZonePin',
+                'shiftPreference', 'preferredNavApp', 'notificationsEnabled', 'emergencyContact',
+                'totalDeliveries', 'acceptanceRate', 'onTimeRate', 'preferredLanguage',
+                'passwordHash', 'passwordSalt', 'updatedAt'
+              ]) &&
+              (!('codFloatBalance' in changed) ||
+                (!('codFloatBalance' in ex) && inc.codFloatBalance >= 0) ||
+                (inc.codFloatBalance >= ex.codFloatBalance)) &&
+              (!('totalDeliveries' in changed) ||
+                (!('totalDeliveries' in ex) && inc.totalDeliveries <= 1) ||
+                ('totalDeliveries' in ex && inc.totalDeliveries >= ex.totalDeliveries && inc.totalDeliveries <= ex.totalDeliveries + 1))
+            )
           )
         );
     }
@@ -691,9 +693,9 @@ service cloud.firestore {
     }
 
     function isValidAppBanner(data) {
-      return data.keys().hasAll(['title', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['active', 'sortOrder', 'createdAt', 'updatedAt']) &&
              data.keys().hasOnly(['title', 'subtitle', 'badgeText', 'targetCategoryCode', 'imageData', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
-             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             (!('title' in data) || data.title == null || (data.title is string && data.title.size() <= 120)) &&
              (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 240)) &&
              (!('badgeText' in data) || data.badgeText == null || (data.badgeText is string && data.badgeText.size() <= 40)) &&
              (!('targetCategoryCode' in data) || data.targetCategoryCode == null || (data.targetCategoryCode is string && data.targetCategoryCode.size() <= 40)) &&
@@ -738,6 +740,38 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidOrderFields(data) {
+      return data.customerAuthUid is string && data.customerAuthUid.size() >= 1 &&
+             data.vendorId is string && data.vendorId.size() >= 1 &&
+             data.vendorOwnerAuthUid is string && data.vendorOwnerAuthUid.size() >= 1 &&
+             data.partnerAuthUid is string &&
+             data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 400 &&
+             data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+             data.subtotal is number && data.subtotal >= 0 &&
+             data.deliveryFee is number && data.deliveryFee >= 0 &&
+             data.tipAmount is number && data.tipAmount >= 0 &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 60 &&
+             data.partnerPayoutAmount is number && data.partnerPayoutAmount >= 0 &&
+             (!('orderGstPercent' in data) || (data.orderGstPercent is number && data.orderGstPercent >= 0 && data.orderGstPercent <= 28)) &&
+             (!('orderGstAmount' in data) || (data.orderGstAmount is number && data.orderGstAmount >= 0 && data.orderGstAmount <= 1000000)) &&
+             (!('cancellationFeeAmount' in data) || (data.cancellationFeeAmount is number && data.cancellationFeeAmount >= 0 && data.cancellationFeeAmount <= 50000)) &&
+             (!('previousCancellationFeeDue' in data) || (data.previousCancellationFeeDue is number && data.previousCancellationFeeDue >= 0 && data.previousCancellationFeeDue <= 50000)) &&
+             (!('partnerPayoutSnapshot' in data) || data.partnerPayoutSnapshot == null || data.partnerPayoutSnapshot is map) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['ONLINE', 'UPI', 'GOOGLE_PAY', 'COD', 'RAZORPAY', 'PAYTM']) &&
+             (!('paymentGateway' in data) || data.paymentGateway == null || data.paymentGateway in ['RAZORPAY', 'PAYTM', 'GOOGLE_PAY', 'UPI_DIRECT', 'COD']) &&
+             (!('paymentSubMethod' in data) || data.paymentSubMethod == null || data.paymentSubMethod in ['UPI', 'GOOGLE_PAY', 'CARD', 'NETBANKING', 'WALLET', 'COD']) &&
+             (!('gatewayMode' in data) || data.gatewayMode == null || data.gatewayMode in ['SANDBOX', 'LIVE']) &&
+             (!('refundAmount' in data) || data.refundAmount == null || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= 1000000)) &&
+             (!('refundStatus' in data) || data.refundStatus == null || data.refundStatus in ['NONE', 'INITIATED', 'PROCESSED', 'FAILED']) &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PENDING_COD', 'PENDING_UPI', 'PENDING_PAYMENT', 'FAILED', 'REFUNDED', 'AUTO_BLOCKED']) &&
+             (!('otpVerified' in data) || data.otpVerified is bool) &&
+             data.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'REFUNDED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidOrder(data) {
       return data.keys().hasAll([
                'customerAuthUid', 'customerAccountId', 'customerName', 'customerPhone',
@@ -777,93 +811,72 @@ service cloud.firestore {
                'cancellationFeeAmount', 'previousCancellationFeeDue',
                'status', 'createdAt', 'updatedAt'
              ]) &&
-             data.customerAuthUid is string && data.customerAuthUid.size() >= 1 &&
-             data.vendorId is string && data.vendorId.size() >= 1 &&
-             data.vendorOwnerAuthUid is string && data.vendorOwnerAuthUid.size() >= 1 &&
-             data.partnerAuthUid is string &&
-             data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 400 &&
-             data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
-             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
-             data.subtotal is number && data.subtotal >= 0 &&
-             data.deliveryFee is number && data.deliveryFee >= 0 &&
-             data.tipAmount is number && data.tipAmount >= 0 &&
-             data.totalAmount is number && data.totalAmount >= 0 &&
-             data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 60 &&
-             data.partnerPayoutAmount is number && data.partnerPayoutAmount >= 0 &&
-             (!('orderGstPercent' in data) || (data.orderGstPercent is number && data.orderGstPercent >= 0 && data.orderGstPercent <= 28)) &&
-             (!('orderGstAmount' in data) || (data.orderGstAmount is number && data.orderGstAmount >= 0 && data.orderGstAmount <= 1000000)) &&
-             (!('cancellationFeeAmount' in data) || (data.cancellationFeeAmount is number && data.cancellationFeeAmount >= 0 && data.cancellationFeeAmount <= 50000)) &&
-             (!('previousCancellationFeeDue' in data) || (data.previousCancellationFeeDue is number && data.previousCancellationFeeDue >= 0 && data.previousCancellationFeeDue <= 50000)) &&
-             (!('partnerPayoutSnapshot' in data) || data.partnerPayoutSnapshot == null || data.partnerPayoutSnapshot is map) &&
-             (!('paymentMethod' in data) || data.paymentMethod in ['ONLINE', 'UPI', 'GOOGLE_PAY', 'COD', 'RAZORPAY', 'PAYTM']) &&
-             (!('paymentGateway' in data) || data.paymentGateway == null || data.paymentGateway in ['RAZORPAY', 'PAYTM', 'GOOGLE_PAY', 'UPI_DIRECT', 'COD']) &&
-             (!('paymentSubMethod' in data) || data.paymentSubMethod == null || data.paymentSubMethod in ['UPI', 'GOOGLE_PAY', 'CARD', 'NETBANKING', 'WALLET', 'COD']) &&
-             (!('gatewayMode' in data) || data.gatewayMode == null || data.gatewayMode in ['SANDBOX', 'LIVE']) &&
-             (!('refundAmount' in data) || data.refundAmount == null || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= 1000000)) &&
-             (!('refundStatus' in data) || data.refundStatus == null || data.refundStatus in ['NONE', 'INITIATED', 'PROCESSED', 'FAILED']) &&
-             (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PENDING_COD', 'PENDING_UPI', 'PENDING_PAYMENT', 'FAILED', 'REFUNDED', 'AUTO_BLOCKED']) &&
-             (!('otpVerified' in data) || data.otpVerified is bool) &&
-             data.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'REFUNDED'] &&
-             isValidTimestamp(data.createdAt) &&
-             isValidTimestamp(data.updatedAt);
+             isValidOrderFields(data);
     }
 
     function isValidOrderUpdateByParticipant(inc, ex) {
-      let changed = inc.diff(ex).affectedKeys();
       return (
         // 1. Vendor status progression & partner offer dispatch (never on PAYMENT_PENDING, never DELIVERED/REFUNDED)
-        matchesActorOrUnauth(ex.vendorOwnerAuthUid) &&
-        ex.status != 'PAYMENT_PENDING' &&
-        changed.hasOnly([
-          'status', 'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis',
-          'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis', 'updatedAt'
-        ]) &&
-        (!('status' in changed) || inc.status in ['ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED'])
+        (ex.status != 'PAYMENT_PENDING' &&
+         matchesActorOrUnauth(ex.vendorOwnerAuthUid) &&
+         (inc.status == ex.status || inc.status in ['ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED']))
+          ? inc.diff(ex).affectedKeys().hasOnly([
+              'status', 'prepTimeMinutes', 'acceptedAtMillis', 'readyAtMillis',
+              'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis', 'updatedAt'
+            ])
+          : false
       ) || (
         // 2. Customer cancellation
-        matchesActorOrUnauth(ex.customerAuthUid) &&
-        changed.hasOnly(['status', 'cancellationFeeAmount', 'updatedAt']) &&
-        inc.status == 'CANCELLED' &&
-        ex.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED']
+        (inc.status == 'CANCELLED' &&
+         matchesActorOrUnauth(ex.customerAuthUid) &&
+         ex.status in ['PAYMENT_PENDING', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DRIVER_ASSIGNED'])
+          ? inc.diff(ex).affectedKeys().hasOnly(['status', 'cancellationFeeAmount', 'updatedAt'])
+          : false
       ) || (
         // 3. Customer payment gateway retry / confirmation while PAYMENT_PENDING
-        matchesActorOrUnauth(ex.customerAuthUid) &&
-        ex.status == 'PAYMENT_PENDING' &&
-        changed.hasOnly([
-          'status', 'paymentStatus', 'paymentMethod', 'paymentGateway', 'paymentSubMethod',
-          'gatewayMode', 'gatewayOrderId', 'gatewayPaymentId', 'upiTransactionRef',
-          'paymentFailureReason', 'updatedAt'
-        ]) &&
-        inc.status in ['PAYMENT_PENDING', 'PLACED']
+        (ex.status == 'PAYMENT_PENDING' &&
+         inc.status in ['PAYMENT_PENDING', 'PLACED'] &&
+         matchesActorOrUnauth(ex.customerAuthUid))
+          ? inc.diff(ex).affectedKeys().hasOnly([
+              'status', 'paymentStatus', 'paymentMethod', 'paymentGateway', 'paymentSubMethod',
+              'gatewayMode', 'gatewayOrderId', 'gatewayPaymentId', 'upiTransactionRef',
+              'paymentFailureReason', 'updatedAt'
+            ])
+          : false
       ) || (
         // 4. Unassigned partner decline / timeout
-        ex.partnerAuthUid == '' &&
-        ex.status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'] &&
-        changed.hasOnly([
-          'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
-          'declinedPartnerUids', 'lastDeclineReason', 'updatedAt'
-        ])
+        (ex.partnerAuthUid == '' &&
+         inc.partnerAuthUid == '' &&
+         ex.status in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'] &&
+         inc.status == ex.status)
+          ? inc.diff(ex).affectedKeys().hasOnly([
+              'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
+              'declinedPartnerUids', 'lastDeclineReason', 'updatedAt'
+            ])
+          : false
       ) || (
         // 5. Delivery partner accept, live GPS, itemized payout completion, and OTP-gated delivery
-        ex.status != 'PAYMENT_PENDING' &&
-        ex.status != 'CANCELLED' &&
-        ex.status != 'REFUNDED' &&
-        (
-          (ex.partnerAuthUid == '' && inc.partnerAuthUid != '' && matchesActorOrUnauth(inc.partnerAuthUid)) ||
-          (ex.partnerAuthUid != '' && matchesActorOrUnauth(ex.partnerAuthUid) && inc.partnerAuthUid == ex.partnerAuthUid)
-        ) &&
-        changed.hasOnly([
-          'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
-          'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm', 'partnerIncentiveAmount',
-          'partnerSurgeBonusAmount', 'partnerExtrasAmount', 'partnerCommissionType',
-          'partnerGrossPay', 'partnerCommissionPercent', 'partnerCommissionAmount',
-          'riderTdsAmount', 'partnerPayoutAmount', 'platformNetRevenue',
-          'partnerWaitingMinutes', 'waitingPay',
-          'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
-          'status', 'codCollected', 'paymentStatus', 'otpVerified', 'updatedAt'
-        ]) &&
-        (!('status' in changed) || inc.status in ['DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED']) &&
-        (inc.status != 'DELIVERED' || !('deliveryOtp' in ex) || ex.deliveryOtp == null || ex.deliveryOtp == '' || ('otpVerified' in inc && inc.otpVerified == true))
+        (inc.partnerAuthUid != '' &&
+         ex.status != 'PAYMENT_PENDING' &&
+         ex.status != 'CANCELLED' &&
+         ex.status != 'REFUNDED' &&
+         (inc.status == ex.status || inc.status in ['DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED']) &&
+         (inc.status != 'DELIVERED' || !('deliveryOtp' in ex) || ex.deliveryOtp == null || ex.deliveryOtp == '' || ('otpVerified' in inc && inc.otpVerified == true)) &&
+         (
+           (ex.partnerAuthUid == '' && matchesActorOrUnauth(inc.partnerAuthUid)) ||
+           (ex.partnerAuthUid != '' && matchesActorOrUnauth(ex.partnerAuthUid) && inc.partnerAuthUid == ex.partnerAuthUid)
+         ))
+          ? inc.diff(ex).affectedKeys().hasOnly([
+              'partnerAuthUid', 'partnerAccountId', 'partnerName', 'partnerLat', 'partnerLng',
+              'partnerBasePay', 'partnerDistancePay', 'partnerBillableKm', 'partnerIncentiveAmount',
+              'partnerSurgeBonusAmount', 'partnerExtrasAmount', 'partnerCommissionType',
+              'partnerGrossPay', 'partnerCommissionPercent', 'partnerCommissionAmount',
+              'riderTdsAmount', 'partnerPayoutAmount', 'platformNetRevenue',
+              'partnerWaitingMinutes', 'waitingPay',
+              'offeredPartnerAuthUid', 'offeredPartnerAccountId', 'offerExpiresAtMillis',
+              'status', 'codCollected', 'paymentStatus', 'otpVerified', 'updatedAt'
+            ])
+          : false
       );
     }
 
@@ -1366,8 +1379,10 @@ service cloud.firestore {
         (isAdmin() || isCustomerNotAbuseBlocked(incoming().customerAccountId, incoming()));
       allow update: if isValidId(orderId) &&
         incoming().createdAt == existing().createdAt && (
-          isAdmin() || isValidOrderUpdateByParticipant(incoming(), existing())
-        ) && isValidOrder(incoming());
+          isAdmin()
+            ? isValidOrderFields(incoming())
+            : (isValidOrderUpdateByParticipant(incoming(), existing()) ? isValidOrderFields(incoming()) : false)
+        );
       allow delete: if isAdmin() && isValidId(orderId);
 
       match /messages/{messageId} {

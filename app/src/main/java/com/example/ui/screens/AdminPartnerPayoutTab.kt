@@ -23,7 +23,7 @@ import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DirectionsBike
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Percent
@@ -190,7 +190,7 @@ fun AdminPartnerPayoutTab(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.DirectionsBike, contentDescription = "Partner Payouts", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Rounded.DirectionsBike, contentDescription = "Partner Payouts", tint = MaterialTheme.colorScheme.primary)
                         Column {
                             Text("Delivery Partner Payout & Commission", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("Configure rider base pay, distance threshold, incentives, extras & deductions", style = MaterialTheme.typography.bodySmall)

@@ -26,7 +26,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
@@ -113,7 +113,7 @@ fun AdminPaymentGatewaysTab(
                 selected = subTab == 1,
                 onClick = { subTab = 1 },
                 label = { Text("Payment Logs (${paymentLogs.size})") },
-                leadingIcon = { Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.weight(1f).testTag("admin_gw_subtab_logs")
             )
         }
@@ -894,7 +894,7 @@ private fun AdminPaymentLogsPanel(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("No payment logs match these filters", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "Transactions, webhook updates, failures, and refunds appear here automatically.",

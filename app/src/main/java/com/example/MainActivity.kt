@@ -13,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -37,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +59,7 @@ import com.example.auth.authStateFlow
 import com.example.data.EmoKartRepository
 import com.example.data.UserSessionStore
 import com.example.notifications.EmoKartNotificationService
+import com.example.ui.components.AahareeSplashOverlay
 import com.example.ui.components.FlexibleUpdateBanner
 import com.example.ui.components.MaintenanceBlockingScreen
 import com.example.ui.components.MandatoryUpdateBlockingScreen
@@ -97,17 +102,19 @@ class MainActivity : ComponentActivity() {
         val initialThemeMode = initialSessionStore.loadThemeMode()
         setContent {
             var activeThemeMode by remember { mutableStateOf(initialThemeMode) }
+            var showSplash by rememberSaveable { mutableStateOf(true) }
             val useDarkTheme = resolveUseDarkTheme(activeThemeMode)
+            val useDarkSystemBars = useDarkTheme || showSplash
             val openedNotificationId by openedNotificationIdState
 
-            DisposableEffect(useDarkTheme) {
+            DisposableEffect(useDarkSystemBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (useDarkTheme) {
+                    statusBarStyle = if (useDarkSystemBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                     },
-                    navigationBarStyle = if (useDarkTheme) {
+                    navigationBarStyle = if (useDarkSystemBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -117,11 +124,23 @@ class MainActivity : ComponentActivity() {
             }
 
             EmoKartTheme(themeMode = activeThemeMode, darkTheme = useDarkTheme) {
-                AppContent(
-                    onThemeModeSynced = { activeThemeMode = it },
-                    openedNotificationId = openedNotificationId,
-                    onOpenedNotificationHandled = { openedNotificationIdState.value = null }
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppContent(
+                        onThemeModeSynced = { activeThemeMode = it },
+                        openedNotificationId = openedNotificationId,
+                        onOpenedNotificationHandled = { openedNotificationIdState.value = null },
+                        isSplashVisible = showSplash
+                    )
+
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        exit = fadeOut(animationSpec = tween(durationMillis = 280))
+                    ) {
+                        AahareeSplashOverlay(
+                            onFinish = { showSplash = false }
+                        )
+                    }
+                }
             }
         }
     }
@@ -137,7 +156,8 @@ class MainActivity : ComponentActivity() {
 private fun AppContent(
     onThemeModeSynced: (AppThemeMode) -> Unit,
     openedNotificationId: String?,
-    onOpenedNotificationHandled: () -> Unit
+    onOpenedNotificationHandled: () -> Unit,
+    isSplashVisible: Boolean
 ) {
     val context = LocalContext.current
 
@@ -203,7 +223,7 @@ private fun AppContent(
             }
         }
 
-        if (showNotifRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (showNotifRationale && !isSplashVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             AlertDialog(
                 onDismissRequest = { showNotifRationale = false },
                 icon = {

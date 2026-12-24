@@ -450,46 +450,56 @@ fun AdminCatalogAndBannersTab(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val bannerDesc = banner.title.ifBlank {
+                                banner.subtitle?.takeIf { it.isNotBlank() }
+                                    ?: banner.badgeText?.takeIf { it.isNotBlank() }
+                                    ?: "Promotional banner slot ${banner.sortOrder}"
+                            }
+                            val hasAdminOverlayText = !banner.badgeText.isNullOrBlank() || banner.title.isNotBlank() || !banner.subtitle.isNullOrBlank()
                             Box(
                                 modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp))
                             ) {
                                 if (decoded != null) {
                                     Image(
                                         bitmap = decoded,
-                                        contentDescription = banner.title,
+                                        contentDescription = bannerDesc,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
                                     Image(
                                         painter = painterResource(R.drawable.img_hero_delivery),
-                                        contentDescription = banner.title,
+                                        contentDescription = bannerDesc,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier.fillMaxSize().background(
-                                        Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))
+                                if (hasAdminOverlayText) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize().background(
+                                            Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))
+                                        )
                                     )
-                                )
-                                Column(
-                                    modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (!banner.badgeText.isNullOrBlank()) {
-                                        Surface(color = ZomatoRed, shape = RoundedCornerShape(6.dp)) {
-                                            Text(
-                                                banner.badgeText,
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
+                                    Column(
+                                        modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (!banner.badgeText.isNullOrBlank()) {
+                                            Surface(color = ZomatoRed, shape = RoundedCornerShape(6.dp)) {
+                                                Text(
+                                                    banner.badgeText,
+                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
-                                    }
-                                    Text(banner.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    if (!banner.subtitle.isNullOrBlank()) {
-                                        Text(banner.subtitle, color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                                        if (banner.title.isNotBlank()) {
+                                            Text(banner.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                        if (!banner.subtitle.isNullOrBlank()) {
+                                            Text(banner.subtitle, color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 }
                             }
@@ -500,6 +510,7 @@ fun AdminCatalogAndBannersTab(
                             ) {
                                 Text(
                                     "Slot #${banner.sortOrder} • ${if (banner.active) "Active" else "Hidden"}" +
+                                        (if (banner.title.isBlank()) " • Image Banner" else "") +
                                         (banner.targetCategoryCode?.let { " • Links to $it" } ?: ""),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (banner.active) ZomatoEmerald else MaterialTheme.colorScheme.tertiary
@@ -1009,7 +1020,13 @@ private fun AdminBannerDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Banner Title *") }, singleLine = true)
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Banner Title (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("admin_banner_title_input")
+                )
                 OutlinedTextField(value = subtitle, onValueChange = { subtitle = it }, label = { Text("Subtitle (optional)") }, singleLine = true)
                 OutlinedTextField(value = badgeText, onValueChange = { badgeText = it }, label = { Text("Badge Text (e.g. 40% OFF)") }, singleLine = true)
                 Text("Link Category (optional):", style = MaterialTheme.typography.labelLarge)
@@ -1046,18 +1063,21 @@ private fun AdminBannerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val slot = (sortOrder.toIntOrNull() ?: nextSlot).coerceIn(1, 10)
-                onSave(
-                    title,
-                    subtitle.takeIf { it.isNotBlank() },
-                    badgeText.takeIf { it.isNotBlank() },
-                    targetCat.takeIf { it.isNotBlank() },
-                    imageData,
-                    slot,
-                    active
-                )
-            }) { Text("Save Banner") }
+            Button(
+                onClick = {
+                    val slot = (sortOrder.toIntOrNull() ?: nextSlot).coerceIn(1, 10)
+                    onSave(
+                        title,
+                        subtitle.takeIf { it.isNotBlank() },
+                        badgeText.takeIf { it.isNotBlank() },
+                        targetCat.takeIf { it.isNotBlank() },
+                        imageData,
+                        slot,
+                        active
+                    )
+                },
+                modifier = Modifier.testTag("admin_save_banner_button")
+            ) { Text("Save Banner") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

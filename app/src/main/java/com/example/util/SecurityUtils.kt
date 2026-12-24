@@ -8,6 +8,7 @@ import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.scale
 import com.google.firebase.Timestamp
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -111,7 +112,7 @@ object ImageUtils {
             )
             val targetW = (original.width * scale).roundToInt().coerceAtLeast(1)
             val targetH = (original.height * scale).roundToInt().coerceAtLeast(1)
-            val resized = Bitmap.createScaledBitmap(original, targetW, targetH, true)
+            val resized = original.scale(targetW, targetH)
             val out = ByteArrayOutputStream()
             resized.compress(Bitmap.CompressFormat.JPEG, 72, out)
             val bytes = out.toByteArray()
@@ -159,8 +160,9 @@ object GeoUtils {
 }
 
 object FormatUtils {
-    private val inrFormat = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
-    private val dateFormat = SimpleDateFormat("dd MMM, hh:mm a", Locale("en", "IN"))
+    private val indianLocale = Locale.forLanguageTag("en-IN")
+    private val inrFormat = NumberFormat.getCurrencyInstance(indianLocale)
+    private val dateFormat = SimpleDateFormat("dd MMM, hh:mm a", indianLocale)
 
     fun inr(amount: Double): String = inrFormat.format(amount)
 

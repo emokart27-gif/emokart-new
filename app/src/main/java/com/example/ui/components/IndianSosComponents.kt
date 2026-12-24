@@ -2,7 +2,8 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
+import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,7 +75,7 @@ private val INDIAN_EMERGENCY_HELPLINES = listOf(
 )
 
 fun dialEmergencyNumber(context: Context, number: String) {
-    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+    val intent = Intent(Intent.ACTION_DIAL, "tel:$number".toUri()).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
@@ -328,7 +329,7 @@ fun IndianSosDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "Current Area: $locality • PIN $pinCode\nGPS: ${String.format("%.4f", currentLat)}, ${String.format("%.4f", currentLng)}",
+                        "Current Area: $locality • PIN $pinCode\nGPS: ${String.format(Locale.US, "%.4f", currentLat)}, ${String.format(Locale.US, "%.4f", currentLng)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(10.dp)

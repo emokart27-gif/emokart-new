@@ -27,15 +27,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GpsFixed
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
@@ -635,7 +635,7 @@ fun CustomerTrackOrdersTab(
                                 onClick = { onOpenChat(order) },
                                 modifier = Modifier.weight(1f).testTag("open_chat_${order.id}")
                             ) {
-                                Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Free Chat")
                             }
@@ -987,7 +987,7 @@ fun CustomerHistoryAndRatingsTab(
                                 onClick = { onOpenChat(order) },
                                 modifier = Modifier.weight(1f).testTag("history_chat_${order.id}")
                             ) {
-                                Icon(Icons.Rounded.Chat, contentDescription = "Free Order Chat", modifier = Modifier.size(15.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = "Free Order Chat", modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Free Chat")
                             }
@@ -1298,7 +1298,7 @@ fun CustomerProfileTab(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Help & Support FAQ / Chat")
                     }

@@ -335,6 +335,36 @@ test("Vendor product stays unapproved until Admin approves; Customer filtered qu
       updatedAt: now,
     })
   );
+  // Optional / empty banner title (e.g., image-only promotional banner) succeeds for Admin
+  await assertSucceeds(
+    adminDb.collection("app_banners").doc("ban_2").set({
+      title: "",
+      targetCategoryCode: "GROCERY",
+      imageData: "data:image/png;base64,iVBORw0KGgo=",
+      active: true,
+      sortOrder: 2,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("app_banners").doc("ban_3").set({
+      imageData: "data:image/png;base64,iVBORw0KGgo=",
+      active: true,
+      sortOrder: 3,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_banners").doc("ban_too_long").set({
+      title: "A".repeat(121),
+      active: true,
+      sortOrder: 4,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
   await assertFails(
     adminDb.collection("app_banners").doc("ban_11").set({
       title: "Overflow Banner",
@@ -346,7 +376,7 @@ test("Vendor product stays unapproved until Admin approves; Customer filtered qu
   );
   await assertFails(
     custDb.collection("app_banners").doc("ban_hack").set({
-      title: "Hacked Banner",
+      title: "",
       active: true,
       sortOrder: 1,
       createdAt: now,

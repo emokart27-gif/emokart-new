@@ -2316,8 +2316,8 @@ class EmoKartViewModel(
                     upiTransactionRef = upiTransactionRef,
                     surgeMultiplier = engine.defaultSurgeMultiplier,
                     breakdown = breakdown,
-                    appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
-                    appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon?.id else null,
+                    appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon.code else null,
+                    appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon.id else null,
                     couponDiscountAmount = couponDiscount,
                     walletDiscountAmount = walletDiscount
                 ).onSuccess {
@@ -2475,8 +2475,8 @@ class EmoKartViewModel(
                         subMethod = preferredMethod,
                         surgeMultiplier = engine.defaultSurgeMultiplier,
                         breakdown = breakdown,
-                        appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
-                        appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon?.id else null,
+                        appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon.code else null,
+                        appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon.id else null,
                         couponDiscountAmount = couponDiscount,
                         walletDiscountAmount = walletDiscount
                     ).getOrElse { err ->
@@ -2501,7 +2501,7 @@ class EmoKartViewModel(
                     vendorId = vendor.id,
                     items = orderItemsMap,
                     tipAmount = tip,
-                    couponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
+                    couponCode = if (couponEval?.applicable == true) resolvedCoupon.code else null,
                     applyWalletDiscount = applyWalletDiscount,
                     authBearerToken = idToken
                 ).getOrElse { err ->
@@ -2529,8 +2529,8 @@ class EmoKartViewModel(
                         deliveryAddress = deliveryAddress,
                         useWalletDiscount = applyWalletDiscount,
                         walletDiscountAmount = walletDiscount,
-                        appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
-                        appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon?.id else null,
+                        appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon.code else null,
+                        appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon.id else null,
                         isLaunchingCheckout = false,
                         lastFailureMessage = errMsg
                     )
@@ -2569,8 +2569,8 @@ class EmoKartViewModel(
                     deliveryAddress = deliveryAddress,
                     useWalletDiscount = applyWalletDiscount,
                     walletDiscountAmount = walletDiscount,
-                    appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon?.code else null,
-                    appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon?.id else null,
+                    appliedCouponCode = if (couponEval?.applicable == true) resolvedCoupon.code else null,
+                    appliedCouponId = if (couponEval?.applicable == true) resolvedCoupon.id else null,
                     isLaunchingCheckout = true,
                     isVerifying = false,
                     lastFailureMessage = null
@@ -4244,11 +4244,12 @@ class EmoKartViewModel(
         sortOrder: Int,
         active: Boolean
     ) {
-        if (title.trim().length < 2) return showMessage("Enter banner title", true)
+        val cleanTitle = title.trim().take(120)
+        val savedLabel = if (cleanTitle.isNotBlank()) "App banner '$cleanTitle'" else "App banner (Slot ${sortOrder.coerceIn(1, 10)})"
         if (_isDemoAdminMode.value) {
             demoAdminStore.saveBanner(
                 existingId = existingId,
-                title = title,
+                title = cleanTitle,
                 subtitle = subtitle,
                 badgeText = badgeText,
                 targetCategoryCode = targetCategoryCode,
@@ -4256,13 +4257,13 @@ class EmoKartViewModel(
                 active = active,
                 sortOrder = sortOrder
             )
-            showMessage("App banner '${title.trim()}' saved! (Live in App)")
+            showMessage("$savedLabel saved! (Live in App)")
             return
         }
         viewModelScope.launch {
             repository.saveAppBanner(
                 existingId = existingId,
-                title = title,
+                title = cleanTitle,
                 subtitle = subtitle,
                 badgeText = badgeText,
                 targetCategoryCode = targetCategoryCode,
@@ -4270,7 +4271,7 @@ class EmoKartViewModel(
                 active = active,
                 sortOrder = sortOrder
             )
-                .onSuccess { showMessage("App banner '${title.trim()}' saved!") }
+                .onSuccess { showMessage("$savedLabel saved!") }
                 .onFailure { showMessage(it.localizedMessage ?: "Banner save failed", true) }
         }
     }

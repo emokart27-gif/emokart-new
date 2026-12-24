@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
@@ -428,7 +428,7 @@ fun CustomerPortalScreen(
                                 IconButton(
                                     onClick = { showSupportDialog = true }
                                 ) {
-                                    Icon(Icons.Rounded.HelpOutline, contentDescription = "Help and support", modifier = Modifier.size(22.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Help and support", modifier = Modifier.size(22.dp))
                                 }
                                 IconButton(
                                     onClick = { showNotificationsDialog = true }
@@ -1401,6 +1401,11 @@ private fun CustomerMarketTab(
                         val banner = displayBanners[page]
                         val decodedBanner = remember(banner.imageData) { ImageUtils.decodeBase64ToImageBitmap(banner.imageData) }
                         val bannerExt = LocalEmoKartExtendedColors.current
+                        val bannerContentDesc = banner.title.ifBlank {
+                            banner.subtitle?.takeIf { it.isNotBlank() }
+                                ?: banner.badgeText?.takeIf { it.isNotBlank() }
+                                ?: "Promotional banner"
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1409,9 +1414,12 @@ private fun CustomerMarketTab(
                                 .border(1.dp, bannerExt.bannerBorder, RoundedCornerShape(12.dp))
                                 .clickable {
                                     if (!banner.targetCategoryCode.isNullOrBlank()) {
+                                        val matchedCategoryLabel = categoryDisplayItems.firstOrNull {
+                                            it.code.equals(banner.targetCategoryCode, ignoreCase = true)
+                                        }?.name
                                         onOpenCategoryPage(
                                             banner.targetCategoryCode,
-                                            banner.title.ifBlank { banner.targetCategoryCode }
+                                            banner.title.ifBlank { matchedCategoryLabel ?: banner.targetCategoryCode }
                                         )
                                     } else {
                                         onChangeLocation()
@@ -1422,14 +1430,14 @@ private fun CustomerMarketTab(
                             if (decodedBanner != null) {
                                 Image(
                                     bitmap = decodedBanner,
-                                    contentDescription = banner.title,
+                                    contentDescription = bannerContentDesc,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
                                 Image(
                                     painter = painterResource(R.drawable.img_hero_delivery),
-                                    contentDescription = banner.title,
+                                    contentDescription = bannerContentDesc,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop
                                 )

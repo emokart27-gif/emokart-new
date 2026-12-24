@@ -2,8 +2,9 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Share
@@ -167,7 +168,7 @@ fun AdminOrdersAndSupportTab(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onOpenChat(order) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Free Chat")
                         }
@@ -271,7 +272,7 @@ private const val KEY_WEB_ADMIN_URL = "web_admin_url"
 private fun isValidHttpsWebUrl(raw: String): Boolean {
     val trimmed = raw.trim()
     if (!trimmed.startsWith("https://", ignoreCase = true)) return false
-    val parsed = Uri.parse(trimmed)
+    val parsed = trimmed.toUri()
     return parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
 }
 
@@ -328,7 +329,7 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
                                     webUrlError = "Please enter a valid https:// URL"
                                     return@OutlinedButton
                                 }
-                                prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
+                                prefs.edit { putString(KEY_WEB_ADMIN_URL, cleaned) }
                                 clipboard.setText(AnnotatedString(cleaned))
                                 Toast.makeText(context, "Admin web link copied", Toast.LENGTH_SHORT).show()
                             },
@@ -345,7 +346,7 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
                                     webUrlError = "Please enter a valid https:// URL"
                                     return@OutlinedButton
                                 }
-                                prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
+                                prefs.edit { putString(KEY_WEB_ADMIN_URL, cleaned) }
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_SUBJECT, "Aaharee Admin Web Login")
@@ -366,9 +367,9 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
                                     webUrlError = "Please enter a valid https:// URL"
                                     return@Button
                                 }
-                                prefs.edit().putString(KEY_WEB_ADMIN_URL, cleaned).apply()
+                                prefs.edit { putString(KEY_WEB_ADMIN_URL, cleaned) }
                                 runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cleaned)))
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, cleaned.toUri()))
                                 }.onFailure {
                                     Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
                                 }

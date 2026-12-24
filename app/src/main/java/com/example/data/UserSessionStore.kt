@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.example.payment.PaymentCredentialCipher
 import com.example.ui.theme.AppThemeMode
 
@@ -30,11 +31,11 @@ class UserSessionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun save(accountId: String, sessionUid: String, pinCode: String = "") {
-        prefs.edit()
-            .putString(KEY_ACCOUNT_ID, accountId)
-            .putString(KEY_SESSION_UID, sessionUid)
-            .putString(KEY_PIN_CODE, pinCode)
-            .apply()
+        prefs.edit {
+            putString(KEY_ACCOUNT_ID, accountId)
+            putString(KEY_SESSION_UID, sessionUid)
+            putString(KEY_PIN_CODE, pinCode)
+        }
     }
 
     fun load(): StoredUserSession? {
@@ -51,13 +52,13 @@ class UserSessionStore(context: Context) {
             clearSelectedLocation()
             return
         }
-        prefs.edit()
-            .putString(KEY_SAVED_LOC_PIN, cleanPin)
-            .putString(KEY_SAVED_LOC_LOCALITY, location.locality.trim())
-            .putString(KEY_SAVED_LOC_ADDRESS, location.fullAddress.trim())
-            .putString(KEY_SAVED_LOC_LAT, location.latitude.toString())
-            .putString(KEY_SAVED_LOC_LNG, location.longitude.toString())
-            .apply()
+        prefs.edit {
+            putString(KEY_SAVED_LOC_PIN, cleanPin)
+            putString(KEY_SAVED_LOC_LOCALITY, location.locality.trim())
+            putString(KEY_SAVED_LOC_ADDRESS, location.fullAddress.trim())
+            putString(KEY_SAVED_LOC_LAT, location.latitude.toString())
+            putString(KEY_SAVED_LOC_LNG, location.longitude.toString())
+        }
     }
 
     fun loadSelectedLocation(): StoredLocation? {
@@ -77,17 +78,17 @@ class UserSessionStore(context: Context) {
     }
 
     fun clearSelectedLocation() {
-        prefs.edit()
-            .remove(KEY_SAVED_LOC_PIN)
-            .remove(KEY_SAVED_LOC_LOCALITY)
-            .remove(KEY_SAVED_LOC_ADDRESS)
-            .remove(KEY_SAVED_LOC_LAT)
-            .remove(KEY_SAVED_LOC_LNG)
-            .apply()
+        prefs.edit {
+            remove(KEY_SAVED_LOC_PIN)
+            remove(KEY_SAVED_LOC_LOCALITY)
+            remove(KEY_SAVED_LOC_ADDRESS)
+            remove(KEY_SAVED_LOC_LAT)
+            remove(KEY_SAVED_LOC_LNG)
+        }
     }
 
     fun saveLanguage(languageCode: String) {
-        prefs.edit().putString(KEY_LANGUAGE, languageCode.trim().lowercase().ifBlank { "en" }).apply()
+        prefs.edit { putString(KEY_LANGUAGE, languageCode.trim().lowercase().ifBlank { "en" }) }
     }
 
     fun loadLanguage(): String {
@@ -95,7 +96,7 @@ class UserSessionStore(context: Context) {
     }
 
     fun saveThemeMode(mode: AppThemeMode) {
-        prefs.edit().putString(KEY_THEME_MODE, mode.code).apply()
+        prefs.edit { putString(KEY_THEME_MODE, mode.code) }
     }
 
     fun loadThemeMode(): AppThemeMode {
@@ -110,18 +111,18 @@ class UserSessionStore(context: Context) {
     fun savePaymentVaultSecret(rawSecret: String) {
         val clean = rawSecret.trim()
         if (clean.isBlank()) {
-            prefs.edit()
-                .remove(KEY_PAYMENT_VAULT_SECRET_ENC)
-                .remove(KEY_PAYMENT_VAULT_SECRET_MASK)
-                .apply()
+            prefs.edit {
+                remove(KEY_PAYMENT_VAULT_SECRET_ENC)
+                remove(KEY_PAYMENT_VAULT_SECRET_MASK)
+            }
             return
         }
         val wrapped = PaymentCredentialCipher.encrypt(clean, vaultPassphrase = "")
         val mask = PaymentCredentialCipher.maskSecret(clean)
-        prefs.edit()
-            .putString(KEY_PAYMENT_VAULT_SECRET_ENC, wrapped)
-            .putString(KEY_PAYMENT_VAULT_SECRET_MASK, mask)
-            .apply()
+        prefs.edit {
+            putString(KEY_PAYMENT_VAULT_SECRET_ENC, wrapped)
+            putString(KEY_PAYMENT_VAULT_SECRET_MASK, mask)
+        }
     }
 
     fun loadPaymentVaultSecret(): String {
@@ -188,13 +189,13 @@ class UserSessionStore(context: Context) {
         val statusEncoded = boundedStatuses.joinToString(";") { (k, v) ->
             "${k.replace(";", "").replace("=", "")}=${v.replace(";", "").replace("=", "")}"
         }
-        prefs.edit()
-            .putString("${p}last_seen_id", cursor.lastSeenNotificationId.take(128))
-            .putLong("${p}last_read_at", cursor.lastReadAtMillis.coerceAtLeast(0L))
-            .putLong("${p}last_session_ts", cursor.lastSessionTimestampMillis.coerceAtLeast(0L))
-            .putString("${p}seen_ids", boundedSeen.joinToString(","))
-            .putString("${p}order_statuses", statusEncoded)
-            .apply()
+        prefs.edit {
+            putString("${p}last_seen_id", cursor.lastSeenNotificationId.take(128))
+            putLong("${p}last_read_at", cursor.lastReadAtMillis.coerceAtLeast(0L))
+            putLong("${p}last_session_ts", cursor.lastSessionTimestampMillis.coerceAtLeast(0L))
+            putString("${p}seen_ids", boundedSeen.joinToString(","))
+            putString("${p}order_statuses", statusEncoded)
+        }
     }
 
     fun recordLastSessionTimestamp(uid: String, timestampMillis: Long = System.currentTimeMillis()) {
@@ -203,7 +204,7 @@ class UserSessionStore(context: Context) {
         val p = notifKeyPrefix(cleanUid)
         val existing = prefs.getLong("${p}last_session_ts", 0L)
         if (timestampMillis > existing) {
-            prefs.edit().putLong("${p}last_session_ts", timestampMillis).apply()
+            prefs.edit { putLong("${p}last_session_ts", timestampMillis) }
         }
     }
 
@@ -215,24 +216,22 @@ class UserSessionStore(context: Context) {
         val savedLoc = loadSelectedLocation()
         val vaultEnc = prefs.getString(KEY_PAYMENT_VAULT_SECRET_ENC, null)
         val vaultMask = prefs.getString(KEY_PAYMENT_VAULT_SECRET_MASK, null)
-        prefs.edit()
-            .remove(KEY_ACCOUNT_ID)
-            .remove(KEY_SESSION_UID)
-            .remove(KEY_PIN_CODE)
-            .putString(KEY_LANGUAGE, lang)
-            .putString(KEY_THEME_MODE, theme.code)
-            .apply {
-                if (savedLoc != null) {
-                    putString(KEY_SAVED_LOC_PIN, savedLoc.pinCode)
-                    putString(KEY_SAVED_LOC_LOCALITY, savedLoc.locality)
-                    putString(KEY_SAVED_LOC_ADDRESS, savedLoc.fullAddress)
-                    putString(KEY_SAVED_LOC_LAT, savedLoc.latitude.toString())
-                    putString(KEY_SAVED_LOC_LNG, savedLoc.longitude.toString())
-                }
-                if (!vaultEnc.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_ENC, vaultEnc)
-                if (!vaultMask.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_MASK, vaultMask)
+        prefs.edit {
+            remove(KEY_ACCOUNT_ID)
+            remove(KEY_SESSION_UID)
+            remove(KEY_PIN_CODE)
+            putString(KEY_LANGUAGE, lang)
+            putString(KEY_THEME_MODE, theme.code)
+            if (savedLoc != null) {
+                putString(KEY_SAVED_LOC_PIN, savedLoc.pinCode)
+                putString(KEY_SAVED_LOC_LOCALITY, savedLoc.locality)
+                putString(KEY_SAVED_LOC_ADDRESS, savedLoc.fullAddress)
+                putString(KEY_SAVED_LOC_LAT, savedLoc.latitude.toString())
+                putString(KEY_SAVED_LOC_LNG, savedLoc.longitude.toString())
             }
-            .apply()
+            if (!vaultEnc.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_ENC, vaultEnc)
+            if (!vaultMask.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_MASK, vaultMask)
+        }
     }
 
     companion object {

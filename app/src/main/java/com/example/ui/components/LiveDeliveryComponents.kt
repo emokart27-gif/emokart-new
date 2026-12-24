@@ -2,9 +2,9 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.Uri
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.net.toUri
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,16 +35,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.AssistChip
@@ -93,7 +93,7 @@ import com.example.util.GeoUtils
 fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
     val currentStatus = OrderStatus.fromRaw(statusRaw)
     val steps = listOf(
-        OrderStatus.PLACED to Icons.Rounded.ReceiptLong,
+        OrderStatus.PLACED to Icons.AutoMirrored.Rounded.ReceiptLong,
         OrderStatus.PREPARING to Icons.Rounded.Restaurant,
         OrderStatus.DRIVER_ASSIGNED to Icons.Rounded.LocationOn,
         OrderStatus.OUT_FOR_DELIVERY to Icons.Rounded.DeliveryDining,
@@ -123,7 +123,7 @@ fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
         if (currentStatus == OrderStatus.PAYMENT_PENDING) {
             StatusBadge(
                 label = "Payment Pending — Complete Payment to Confirm Order",
-                icon = Icons.Rounded.ReceiptLong,
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                 tone = StatusTone.WARNING
             )
             return
@@ -131,7 +131,7 @@ fun OrderStatusTimeline(statusRaw: String, modifier: Modifier = Modifier) {
         if (currentStatus == OrderStatus.CANCELLED || currentStatus == OrderStatus.REFUNDED) {
             StatusBadge(
                 label = if (currentStatus == OrderStatus.REFUNDED) "Order Refunded" else "Order Cancelled",
-                icon = Icons.Rounded.ReceiptLong,
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                 tone = StatusTone.ERROR
             )
             return
@@ -360,7 +360,7 @@ fun LiveDeliveryTrackerCard(
                 )
                 OutlinedButton(
                     onClick = {
-                        val uri = Uri.parse("geo:${order.partnerLat},${order.partnerLng}?q=${order.partnerLat},${order.partnerLng}(Aaharee+Delivery)")
+                        val uri = "geo:${order.partnerLat},${order.partnerLng}?q=${order.partnerLat},${order.partnerLng}(Aaharee+Delivery)".toUri()
                         val intent = Intent(Intent.ACTION_VIEW, uri)
                         runCatching { context.startActivity(intent) }
                     }
@@ -460,7 +460,7 @@ fun OrderChatDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(

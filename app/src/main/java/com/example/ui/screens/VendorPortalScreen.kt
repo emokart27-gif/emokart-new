@@ -41,7 +41,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GpsFixed
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
@@ -213,9 +213,9 @@ fun VendorPortalScreen(
                 ) {
                     if (!vendor?.logoData.isNullOrBlank()) {
                         ProductOrVendorImage(
-                            vendor?.logoData,
-                            vendor?.category ?: "FOOD",
-                            vendor?.shopName ?: account.fullName,
+                            vendor.logoData,
+                            vendor.category,
+                            vendor.shopName,
                             Modifier.size(40.dp).clip(CircleShape)
                         )
                         Spacer(Modifier.width(10.dp))
@@ -253,7 +253,7 @@ fun VendorPortalScreen(
                         }
                     }
                     IconButton(onClick = { showSupport = true }) {
-                        Icon(Icons.Rounded.HelpOutline, contentDescription = "Help & support")
+                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Help & support")
                     }
                     IconButton(onClick = { vm.logoutRoleSession() }) {
                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout")
@@ -1152,7 +1152,7 @@ private fun VendorStoreProfileTab(
                             }
                             if (isAdminLocked) {
                                 Text(
-                                    "Locked by Admin (${vendor?.adminStatusOverride})",
+                                    "Locked by Admin (${vendor.adminStatusOverride})",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
@@ -1218,7 +1218,7 @@ private fun VendorStoreProfileTab(
 
                     HorizontalDivider()
                     OutlinedButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.HelpOutline, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("Help & Support")
                     }

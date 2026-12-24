@@ -3,7 +3,7 @@ package com.example.update
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import com.example.BuildConfig
@@ -234,14 +234,14 @@ class PlayAppUpdateCoordinator(
             val cleanPkg = packageName.trim().ifBlank { context.packageName }
             val marketIntent = Intent(
                 Intent.ACTION_VIEW,
-                Uri.parse("market://details?id=$cleanPkg")
+                "market://details?id=$cleanPkg".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 context.startActivity(marketIntent)
             } catch (_: ActivityNotFoundException) {
                 val webPlayIntent = Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse("https://play.google.com/store/apps/details?id=$cleanPkg")
+                    "https://play.google.com/store/apps/details?id=$cleanPkg".toUri()
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { context.startActivity(webPlayIntent) }
             }
