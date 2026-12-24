@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_emerald_top">#FF378E3F</color>
-    <color name="splash_emerald_mid">#FF2B7D35</color>
-    <color name="splash_emerald_bottom">#FF165327</color>
+    <color name="splash_emerald_top">#FF062B19</color>
+    <color name="splash_emerald_mid">#FF0A361F</color>
+    <color name="splash_emerald_bottom">#FF0A2B1A</color>
 </resources>

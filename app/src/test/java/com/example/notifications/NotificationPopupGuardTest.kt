@@ -364,4 +364,56 @@ class NotificationPopupGuardTest {
             (decision as NotificationPopupGuard.PopupDecision.Skip).reason
         )
     }
+
+    @Test
+    fun vendorNewOrderAndPartnerOrderOfferRouteToUrgentRingChannel() {
+        val vendorDecision = NotificationPopupGuard.evaluatePopupCandidate(
+            notif = sampleNotification(
+                id = "notif_vendor_new_order",
+                orderId = "ord_901",
+                type = "NEW_ORDER",
+                orderStatus = "PLACED",
+                targetRole = "VENDOR"
+            ).copy(recipientAuthUid = "vendor_uid_1"),
+            activeUid = "vendor_uid_1",
+            activeRole = "VENDOR",
+            isInitialSnapshot = false,
+            cutoffMillis = baseCutoff,
+            seenNotificationIds = emptySet(),
+            seenCollapseKeys = emptySet(),
+            cachedOrderStatuses = emptyMap(),
+            nowMillis = baseNow
+        )
+        assertTrue(vendorDecision is NotificationPopupGuard.PopupDecision.Show)
+        val vendorAlert = (vendorDecision as NotificationPopupGuard.PopupDecision.Show).alert
+        assertEquals("VENDOR", vendorAlert.targetRole)
+        assertTrue(NotificationPopupGuard.isUrgentAcceptanceAlert(vendorAlert.type, vendorAlert.targetRole))
+
+        val partnerDecision = NotificationPopupGuard.evaluatePopupCandidate(
+            notif = sampleNotification(
+                id = "notif_partner_offer",
+                orderId = "ord_901",
+                type = "ORDER_OFFER",
+                orderStatus = "READY",
+                targetRole = "PARTNER"
+            ).copy(recipientAuthUid = "partner_uid_1"),
+            activeUid = "partner_uid_1",
+            activeRole = "PARTNER",
+            isInitialSnapshot = false,
+            cutoffMillis = baseCutoff,
+            seenNotificationIds = emptySet(),
+            seenCollapseKeys = emptySet(),
+            cachedOrderStatuses = emptyMap(),
+            nowMillis = baseNow
+        )
+        assertTrue(partnerDecision is NotificationPopupGuard.PopupDecision.Show)
+        val partnerAlert = (partnerDecision as NotificationPopupGuard.PopupDecision.Show).alert
+        assertEquals("PARTNER", partnerAlert.targetRole)
+        assertTrue(NotificationPopupGuard.isUrgentAcceptanceAlert(partnerAlert.type, partnerAlert.targetRole))
+
+        // Customer status notifications and non-acceptance updates must not trigger urgent ring
+        assertTrue(!NotificationPopupGuard.isUrgentAcceptanceAlert("NEW_ORDER", "CUSTOMER"))
+        assertTrue(!NotificationPopupGuard.isUrgentAcceptanceAlert("PREPARING", "VENDOR"))
+        assertTrue(!NotificationPopupGuard.isUrgentAcceptanceAlert("DELIVERED", "PARTNER"))
+    }
 }

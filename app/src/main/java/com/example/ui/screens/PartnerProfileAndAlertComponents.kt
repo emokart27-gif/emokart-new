@@ -3,13 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Build
 import androidx.core.net.toUri
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Badge
@@ -87,6 +83,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -102,6 +99,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,10 +107,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.LegalSettings
 import com.example.model.Order
+import com.example.notifications.OrderAlertRinger
 import com.example.ui.components.GoogleAddressAutocompleteField
 import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.components.ThemeSelectorCard
@@ -151,29 +151,18 @@ fun IncomingOrderAlertModal(
     var remainingSec by remember(order.id) { mutableIntStateOf(initialRemaining) }
     var selectedReason by remember(order.id) { mutableStateOf("Too far") }
     var showDeclineReasons by remember(order.id) { mutableStateOf(false) }
+    var ringMuted by remember(order.id) { mutableStateOf(false) }
+    val ringKey = remember(order.id) { "partner_${order.id}" }
 
-    // Trigger ring/vibration alert cue once per incoming order
-    LaunchedEffect(order.id) {
-        if (soundEnabled) {
-            runCatching {
-                val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
-                tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 350)
-            }
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                    vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(450L, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        v?.vibrate(VibrationEffect.createOneShot(450L, VibrationEffect.DEFAULT_AMPLITUDE))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        v?.vibrate(450L)
-                    }
-                }
-            }
+    // Continuous loud order ring + vibration until accepted, declined, timed out, or muted
+    DisposableEffect(ringKey, soundEnabled, ringMuted) {
+        if (soundEnabled && !ringMuted) {
+            OrderAlertRinger.startRinging(context, ringKey)
+        } else {
+            OrderAlertRinger.stopIfKeyMatches(ringKey)
+        }
+        onDispose {
+            OrderAlertRinger.stopIfKeyMatches(ringKey)
         }
     }
 
@@ -183,6 +172,7 @@ fun IncomingOrderAlertModal(
             delay(1000L)
             remainingSec -= 1
         }
+        OrderAlertRinger.stopRinging()
         onTimeout()
     }
 
@@ -260,6 +250,56 @@ fun IncomingOrderAlertModal(
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     strokeCap = StrokeCap.Round
                 )
+
+                // Loud ring indicator + accessible Mute Ring toggle
+                if (soundEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = if (ringMuted) MaterialTheme.colorScheme.surfaceVariant else ZomatoRed.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (ringMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = null,
+                                    tint = if (ringMuted) MaterialTheme.colorScheme.onSurfaceVariant else ZomatoRed,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (ringMuted) stringResource(R.string.order_ring_muted) else stringResource(R.string.order_ring_active_badge),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (ringMuted) MaterialTheme.colorScheme.onSurfaceVariant else ZomatoRed
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { ringMuted = !ringMuted },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("partner_incoming_mute_ring")
+                        ) {
+                            Icon(
+                                imageVector = if (ringMuted) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                contentDescription = stringResource(if (ringMuted) R.string.order_ring_muted else R.string.order_ring_mute),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (ringMuted) "Unmute" else stringResource(R.string.order_ring_mute),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
 
                 // Earning Highlight Card
                 Card(colors = CardDefaults.cardColors(containerColor = ZomatoEmerald.copy(alpha = 0.12f)), shape = RoundedCornerShape(16.dp)) {
@@ -343,9 +383,12 @@ fun IncomingOrderAlertModal(
                             }
                         }
                         Button(
-                            onClick = { onDecline(selectedReason) },
+                            onClick = {
+                                OrderAlertRinger.stopRinging()
+                                onDecline(selectedReason)
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth().testTag("confirm_decline_order_button")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("confirm_decline_order_button")
                         ) {
                             Text("Confirm Decline ($selectedReason)")
                         }
@@ -355,8 +398,13 @@ fun IncomingOrderAlertModal(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
-                            if (!showDeclineReasons) showDeclineReasons = true
-                            else onDecline(selectedReason)
+                            if (!showDeclineReasons) {
+                                ringMuted = true
+                                showDeclineReasons = true
+                            } else {
+                                OrderAlertRinger.stopRinging()
+                                onDecline(selectedReason)
+                            }
                         },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
@@ -367,7 +415,10 @@ fun IncomingOrderAlertModal(
                         Text(if (showDeclineReasons) "Decline" else "Reject")
                     }
                     Button(
-                        onClick = onAccept,
+                        onClick = {
+                            OrderAlertRinger.stopRinging()
+                            onAccept()
+                        },
                         enabled = !codBlocked,
                         colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                         modifier = Modifier.weight(1.4f).height(50.dp).testTag("incoming_accept_button")

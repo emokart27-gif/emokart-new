@@ -24,10 +24,9 @@ import kotlinx.coroutines.delay
 /**
  * Branded cold-launch splash overlay for Aaharee.
  *
- * Renders the full-bleed splash artwork on a seamlessly color-matched emerald gradient backdrop
- * across all Android aspect ratios (tall phones, standard phones, foldables, and tablets),
- * auto-dismisses briefly after launch without blocking the app underneath, and allows instant
- * dismissal on tap for responsive user control.
+ * Fits cleanly on all Android form factors (compact phones, tall 20:9/21:9 phones,
+ * foldables, tablets, and landscape displays) by matching the edge forest-green gradient
+ * seamlessly and ensuring the centered ornate gold Aaharee wordmark is never cropped or distorted.
  */
 @Composable
 fun AahareeSplashOverlay(
@@ -35,9 +34,9 @@ fun AahareeSplashOverlay(
     durationMillis: Long = 1500L,
     modifier: Modifier = Modifier
 ) {
-    val emeraldTop = colorResource(id = R.color.splash_emerald_top)
-    val emeraldMid = colorResource(id = R.color.splash_emerald_mid)
-    val emeraldBottom = colorResource(id = R.color.splash_emerald_bottom)
+    val forestTop = colorResource(id = R.color.splash_emerald_top)
+    val forestMid = colorResource(id = R.color.splash_emerald_mid)
+    val forestBottom = colorResource(id = R.color.splash_emerald_bottom)
     val splashDescription = stringResource(id = R.string.splash_content_description)
     val skipActionLabel = stringResource(id = R.string.splash_skip_action)
 
@@ -46,13 +45,13 @@ fun AahareeSplashOverlay(
         onFinish()
     }
 
-    val backdropBrush = remember(emeraldTop, emeraldMid, emeraldBottom) {
+    val backdropBrush = remember(forestTop, forestMid, forestBottom) {
         Brush.verticalGradient(
-            0.0f to emeraldTop,
-            0.18f to emeraldTop,
-            0.52f to emeraldMid,
-            0.84f to emeraldBottom,
-            1.0f to emeraldBottom
+            0.0f to forestTop,
+            0.22f to forestTop,
+            0.50f to forestMid,
+            0.78f to forestBottom,
+            1.0f to forestBottom
         )
     }
 
@@ -69,11 +68,12 @@ fun AahareeSplashOverlay(
             .testTag("aaharee_splash_screen"),
         contentAlignment = Alignment.Center
     ) {
-        // Artwork is 9:16 (0.5625). On standard 9:16 portrait phones ContentScale.Crop fills
-        // edge-to-edge; on taller 20:9 phones and wider tablets/landscape ContentScale.Fit preserves
-        // the full artwork cleanly while blending seamlessly into the matched emerald backdrop.
+        // Artwork is 9:16 (0.5625) with centered gold wordmark on deep forest green.
+        // - Standard 9:16 portrait phones (0.54..0.59): ContentScale.Crop fills edge-to-edge.
+        // - Taller 20:9/21:9 phones, foldables, tablets, and landscape: ContentScale.Fit keeps the
+        //   entire ornate wordmark unclipped and crisp while blending seamlessly into the matched backdrop.
         val screenRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 0.5625f
-        val contentScale = if (screenRatio in 0.53f..0.60f) {
+        val contentScale = if (screenRatio in 0.54f..0.59f) {
             ContentScale.Crop
         } else {
             ContentScale.Fit

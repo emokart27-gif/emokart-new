@@ -42,7 +42,13 @@ object NotificationPopupGuard {
         "ORDER_CANCELLED",
         "REFUNDED",
         "REJECTED",
-        "NEW_ORDER"
+        "NEW_ORDER",
+        "ORDER_OFFER"
+    )
+
+    val URGENT_ACCEPTANCE_TYPES: Set<String> = setOf(
+        "NEW_ORDER",
+        "ORDER_OFFER"
     )
 
     val TERMINAL_ORDER_STATUSES: Set<String> = setOf(
@@ -101,7 +107,8 @@ object NotificationPopupGuard {
         val body: String,
         val type: String,
         val expiresAtMillis: Long,
-        val timeoutAfterMillis: Long
+        val timeoutAfterMillis: Long,
+        val targetRole: String = ""
     )
 
     sealed interface PopupDecision {
@@ -112,6 +119,16 @@ object NotificationPopupGuard {
     fun isOrderStatusNotification(type: String, orderStatus: String = ""): Boolean {
         val candidate = orderStatus.ifBlank { type }.trim().uppercase()
         return candidate in ORDER_STATUS_TYPES
+    }
+
+    fun isUrgentAcceptanceAlert(type: String, targetRole: String = ""): Boolean {
+        val normalizedType = type.trim().uppercase()
+        val normalizedRole = targetRole.trim().uppercase()
+        if (normalizedRole.isNotEmpty() && normalizedRole !in setOf("VENDOR", "PARTNER")) {
+            return false
+        }
+        if (normalizedType in URGENT_ACCEPTANCE_TYPES) return true
+        return normalizedRole in setOf("VENDOR", "PARTNER") && normalizedType == "PLACED"
     }
 
     fun extractOrderStatus(notif: AppNotification): String {
@@ -260,7 +277,8 @@ object NotificationPopupGuard {
             body = notif.body,
             type = notif.type,
             expiresAtMillis = effectiveExpiresAt,
-            timeoutAfterMillis = remainingTtl
+            timeoutAfterMillis = remainingTtl,
+            targetRole = effectiveTargetRole
         )
         logDecision(true, notif.id, collapseKey, "live_new_event")
         return PopupDecision.Show(alert)

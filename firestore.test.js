@@ -3141,6 +3141,189 @@ test("Google Play Console Review Admin dynamic authorization, live cloud sync, s
   );
 });
 
+test("Google-signed-in Admin switching to Customer/Vendor/Partner account can place COD orders, chat, rate, and submit tickets while non-admin spoofing is denied", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const spoofDb = testEnv.authenticatedContext("random_google_user_999", {
+    email: "random@example.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastDate();
+
+  const custUid = "usr_acc_cust_cod_38";
+  const custAccId = "acc_cust_cod_38";
+  const vendorUid = "usr_acc_ven_cod_38";
+
+  // Seed customer account without optional anti-abuse fields
+  await assertSucceeds(
+    unauthDb.collection("accounts").doc(custAccId).set({
+      authUid: custUid,
+      username: "gujarat_cust",
+      fullName: "Mahesh Patel",
+      phone: "9876543210",
+      passwordHash: "a".repeat(64),
+      passwordSalt: "salt12345",
+      role: "CUSTOMER",
+      pinCode: "380001",
+      approved: true,
+      blocked: false,
+      acceptedLegal: true,
+      walletBalance: 0,
+      referralCode: "EMOGUJ38",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  const fullCodOrder = {
+    customerAuthUid: custUid,
+    customerAccountId: custAccId,
+    customerName: "Mahesh Patel",
+    customerPhone: "9876543210",
+    deliveryAddress: "12 Market Road, Ahmedabad",
+    pinCode: "380001",
+    customerLat: 23.0225,
+    customerLng: 72.5714,
+    vendorId: "ven_guj_1",
+    vendorOwnerAuthUid: vendorUid,
+    vendorName: "Fresh Mart",
+    vendorLat: 23.028,
+    vendorLng: 72.572,
+    partnerAuthUid: "",
+    partnerAccountId: "",
+    partnerName: "",
+    partnerLat: 23.028,
+    partnerLng: 72.572,
+    items: [{ productId: "p_1", name: "Thali", qty: 1, price: 200.0 }],
+    subtotal: 200.0,
+    deliveryFee: 20.0,
+    tipAmount: 20.0,
+    discountAmount: 0.0,
+    couponDiscountAmount: 0.0,
+    walletDiscountAmount: 0.0,
+    totalAmount: 255.0,
+    commissionPercent: 15.0,
+    commissionAmount: 30.0,
+    vendorNetAmount: 170.0,
+    vendorCommissionModel: "PERCENTAGE",
+    vendorFlatCommissionFee: 0.0,
+    vendorCalculationBase: "SUBTOTAL",
+    vendorUsedCustomOverride: false,
+    vendorRefundAmount: 0.0,
+    partnerCommissionPercent: 0.0,
+    partnerCommissionAmount: 0.0,
+    partnerPayoutAmount: 35.0,
+    paymentMethod: "COD",
+    distanceKm: 0.7,
+    platformFee: 5.0,
+    packagingFee: 0.0,
+    orderGstPercent: 5.0,
+    orderGstAmount: 10.0,
+    cancellationFeeAmount: 0.0,
+    previousCancellationFeeDue: 0.0,
+    surgeMultiplier: 1.0,
+    waitingPay: 0.0,
+    gstAmount: 10.0,
+    tcsAmount: 0.0,
+    vendorTdsAmount: 0.0,
+    riderTdsAmount: 0.0,
+    promoPlatformShare: 0.0,
+    promoVendorShare: 0.0,
+    platformNetRevenue: 25.0,
+    partnerBasePay: 20.0,
+    partnerDistancePay: 0.0,
+    partnerBillableKm: 0.7,
+    partnerIncentiveAmount: 0.0,
+    partnerSurgeBonusAmount: 0.0,
+    partnerExtrasAmount: 0.0,
+    partnerCommissionType: "PERCENTAGE",
+    partnerGrossPay: 35.0,
+    partnerWaitingMinutes: 0,
+    partnerPayoutSnapshot: { baseDeliveryAmount: 20.0, perKmRate: 9.0 },
+    codCollected: false,
+    deliveryOtp: "4821",
+    otpVerified: false,
+    offeredPartnerAuthUid: "",
+    offeredPartnerAccountId: "",
+    offerExpiresAtMillis: 0,
+    declinedPartnerUids: [],
+    paymentStatus: "PENDING_COD",
+    status: "PLACED",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Non-admin Google user CANNOT spoof another customer's usr_acc_... order
+  await assertFails(
+    spoofDb.collection("orders").doc("ord_spoof_cod_38").set(fullCodOrder)
+  );
+
+  // Regular non-Google customer CAN place full COD order
+  await assertSucceeds(
+    unauthDb.collection("orders").doc("ord_unauth_cod_38").set(fullCodOrder)
+  );
+
+  // Admin whose Google session is active on device switching into Customer account CAN place full COD order
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_admin_switch_cod_38").set(fullCodOrder)
+  );
+
+  // Admin switching into Customer/Vendor account CAN also send chat, rate, open support ticket, and request withdrawal
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_admin_switch_cod_38").collection("messages").doc("msg_1").set({
+      orderId: "ord_admin_switch_cod_38",
+      channel: "CUSTOMER_VENDOR",
+      participantAuthUids: [custUid, vendorUid],
+      senderAuthUid: custUid,
+      senderName: "Mahesh Patel",
+      senderRole: "CUSTOMER",
+      text: "Please pack extra chutney",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("ratings").doc("rat_admin_switch_38").set({
+      orderId: "ord_admin_switch_cod_38",
+      vendorId: "ven_guj_1",
+      productId: "p_1",
+      customerAuthUid: custUid,
+      customerName: "Mahesh Patel",
+      stars: 5,
+      comment: "Great food",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("support_tickets").doc("tkt_admin_switch_38").set({
+      userAuthUid: custUid,
+      userName: "Mahesh Patel",
+      userRole: "CUSTOMER",
+      subject: "Delivery question",
+      message: "Need update on delivery",
+      status: "OPEN",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("withdrawals").doc("wd_admin_switch_38").set({
+      requesterAuthUid: vendorUid,
+      accountId: "acc_ven_38",
+      requesterName: "Fresh Mart",
+      role: "VENDOR",
+      amount: 170.0,
+      upiOrBank: "freshmart@upi",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
 
 
 

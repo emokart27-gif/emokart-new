@@ -17,4 +17,13 @@
     <string name="catalog_all_sections">All Products</string>
     <string name="splash_content_description">Aaharee Food and Grocery Delivery splash screen</string>
     <string name="splash_skip_action">Continue to Aaharee</string>
+    <string name="urgent_order_channel_name">Urgent Order Alerts (Vendor &amp; Partner)</string>
+    <string name="urgent_order_channel_desc">Loud ringing alerts when a new order arrives for Vendor or Delivery Partner acceptance</string>
+    <string name="order_ring_mute">Mute Ring</string>
+    <string name="order_ring_muted">Muted</string>
+    <string name="order_ring_active_badge">Ringing</string>
+    <string name="vendor_incoming_order_title">New Order Waiting!</string>
+    <string name="vendor_incoming_order_accept">Accept Order</string>
+    <string name="vendor_incoming_order_decline">Reject Order</string>
+    <string name="vendor_incoming_order_review_later">Review in Queue</string>
 </resources>

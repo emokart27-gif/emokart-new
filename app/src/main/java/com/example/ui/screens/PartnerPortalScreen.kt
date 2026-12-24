@@ -100,6 +100,7 @@ import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.CommissionEngineSettings
 import com.example.model.Order
+import com.example.notifications.OrderAlertRinger
 import com.example.ui.components.FlagDisputeDialog
 import com.example.ui.components.HelpSupportDialog
 import com.example.ui.components.IndianLanguagePickerDialog
@@ -192,7 +193,10 @@ fun PartnerPortalScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            OrderAlertRinger.stopRinging()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -944,15 +948,18 @@ fun PartnerPortalScreen(
             codBlocked = codBlocked,
             soundEnabled = account.notificationsEnabled,
             onAccept = {
+                OrderAlertRinger.stopRinging()
                 requireMandatoryLiveGps {
                     vm.partnerAcceptOrder(incomingOfferOrder)
                 }
             },
             onDecline = { reason ->
+                OrderAlertRinger.stopRinging()
                 sessionDeclinedIds = sessionDeclinedIds + incomingOfferOrder.id
                 vm.partnerRejectOrTimeout(incomingOfferOrder, reason)
             },
             onTimeout = {
+                OrderAlertRinger.stopRinging()
                 sessionDeclinedIds = sessionDeclinedIds + incomingOfferOrder.id
                 vm.partnerRejectOrTimeout(incomingOfferOrder, "Timed out")
             }

@@ -70,6 +70,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,6 +99,7 @@ import com.example.model.VendorCommissionConfig
 import com.example.model.VendorDashboardMetricsCalculator
 import com.example.model.VendorDeliveryPinUtils
 import com.example.model.VendorDietaryType
+import com.example.notifications.OrderAlertRinger
 import com.example.ui.components.DietaryTypeBadge
 import com.example.ui.components.VendorMultiPinDeliverySection
 import com.example.ui.components.FlagDisputeDialog
@@ -113,6 +115,7 @@ import com.example.ui.components.ProductOrVendorImage
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.ThemeToggleIconButton
 import com.example.ui.components.VendorDietaryBadge
+import com.example.ui.components.VendorIncomingOrderAlertModal
 import com.example.ui.theme.ZomatoAmber
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
@@ -152,7 +155,15 @@ fun VendorPortalScreen(
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var disputeTarget by remember { mutableStateOf<Pair<String?, String?>?>(null) }
+    var dismissedIncomingOrderIds by remember { mutableStateOf(setOf<String>()) }
     val unreadCount = remember(notifications) { notifications.count { !it.read } }
+    val incomingPlacedOrder = remember(orders, dismissedIncomingOrderIds) {
+        orders.firstOrNull { it.status == "PLACED" && it.id !in dismissedIncomingOrderIds }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { OrderAlertRinger.stopRinging() }
+    }
 
     if (selectedTab != 0) BackHandler { selectedTab = 0 }
 
@@ -388,6 +399,27 @@ fun VendorPortalScreen(
             onDismiss = {
                 chatOrder = null
                 vm.openOrderChat(null)
+            }
+        )
+    }
+
+    if (incomingPlacedOrder != null && chatOrder == null) {
+        VendorIncomingOrderAlertModal(
+            order = incomingPlacedOrder,
+            soundEnabled = account.notificationsEnabled,
+            onAccept = {
+                OrderAlertRinger.stopRinging()
+                dismissedIncomingOrderIds = dismissedIncomingOrderIds + incomingPlacedOrder.id
+                vm.vendorAdvanceOrder(incomingPlacedOrder, "ACCEPTED")
+            },
+            onReject = {
+                OrderAlertRinger.stopRinging()
+                dismissedIncomingOrderIds = dismissedIncomingOrderIds + incomingPlacedOrder.id
+                vm.vendorAdvanceOrder(incomingPlacedOrder, "CANCELLED")
+            },
+            onDismissToQueue = {
+                OrderAlertRinger.stopRinging()
+                dismissedIncomingOrderIds = dismissedIncomingOrderIds + incomingPlacedOrder.id
             }
         )
     }

@@ -458,8 +458,10 @@ service cloud.firestore {
         (!('paymentMethod' in orderData) ||
           orderData.paymentMethod != 'COD' ||
           !('codDisabled' in acc) ||
+          acc.codDisabled == null ||
           acc.codDisabled == false) &&
         (!('pendingCancellationFee' in acc) ||
+          acc.pendingCancellationFee == null ||
           acc.pendingCancellationFee <= 0 ||
           ('previousCancellationFeeDue' in orderData &&
            orderData.previousCancellationFeeDue is number &&
@@ -1374,7 +1376,7 @@ service cloud.firestore {
         existing().partnerAuthUid == ''
       );
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
-        matchesActorOrUnauth(incoming().customerAuthUid) &&
+        (isAdmin() || matchesActorOrUnauth(incoming().customerAuthUid)) &&
         incoming().status in ['PLACED', 'PAYMENT_PENDING'] &&
         (isAdmin() || isCustomerNotAbuseBlocked(incoming().customerAccountId, incoming()));
       allow update: if isValidId(orderId) &&
@@ -1396,7 +1398,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/orders/$(orderId)) &&
           isValidChatMessage(incoming()) &&
           incoming().orderId == orderId &&
-          matchesActorOrUnauth(incoming().senderAuthUid) &&
+          (isAdmin() || matchesActorOrUnauth(incoming().senderAuthUid)) &&
           (incoming().senderRole != 'ADMIN' || isAdmin()) &&
           (!('channel' in incoming()) || isValidChatChannelForRole(incoming().channel, incoming().senderRole)) &&
           (incoming().senderAuthUid in incoming().participantAuthUids || isAdmin());
@@ -1420,7 +1422,7 @@ service cloud.firestore {
         isAdmin() || !isSignedIn() || existing().customerAuthUid == request.auth.uid || existing().vendorId != ''
       );
       allow create: if isValidId(ratingId) && isValidRating(incoming()) &&
-        matchesActorOrUnauth(incoming().customerAuthUid);
+        (isAdmin() || matchesActorOrUnauth(incoming().customerAuthUid));
       allow update: if isValidId(ratingId) && isValidRating(incoming()) &&
         incoming().createdAt == existing().createdAt && (
           isAdmin() || (
@@ -1451,7 +1453,7 @@ service cloud.firestore {
       allow get: if isValidId(withdrawalId) && (isAdmin() || matchesActorOrUnauth(existing().requesterAuthUid));
       allow list: if isAdmin() || !isSignedIn() || existing().requesterAuthUid == request.auth.uid;
       allow create: if isValidId(withdrawalId) && isValidWithdrawal(incoming()) &&
-        matchesActorOrUnauth(incoming().requesterAuthUid) &&
+        (isAdmin() || matchesActorOrUnauth(incoming().requesterAuthUid)) &&
         incoming().status == 'PENDING';
       allow update: if isAdmin() && isValidId(withdrawalId) && isValidWithdrawal(incoming()) &&
         incoming().createdAt == existing().createdAt;
@@ -1491,7 +1493,7 @@ service cloud.firestore {
         (incoming().scope == 'GLOBAL' && incoming().actorRole == 'ADMIN' && isAdmin()) ||
         (incoming().scope == 'USER_TO_ADMIN' &&
           incoming().actorRole in ['CUSTOMER', 'VENDOR', 'PARTNER'] &&
-          matchesActorOrUnauth(incoming().actorAuthUid))
+          (isAdmin() || matchesActorOrUnauth(incoming().actorAuthUid)))
       );
       allow update: if false;
       allow delete: if isAdmin() && isValidId(eventId);
@@ -1501,7 +1503,7 @@ service cloud.firestore {
       allow get: if isValidId(ticketId) && (isAdmin() || matchesActorOrUnauth(existing().userAuthUid));
       allow list: if isAdmin() || !isSignedIn() || existing().userAuthUid == request.auth.uid;
       allow create: if isValidId(ticketId) && isValidSupportTicket(incoming()) &&
-        matchesActorOrUnauth(incoming().userAuthUid) &&
+        (isAdmin() || matchesActorOrUnauth(incoming().userAuthUid)) &&
         incoming().status == 'OPEN';
       allow update: if isAdmin() && isValidId(ticketId) && isValidSupportTicket(incoming()) &&
         incoming().createdAt == existing().createdAt;

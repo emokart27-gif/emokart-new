@@ -2910,7 +2910,7 @@ class EmoKartRepository(
         couponDiscountAmount: Double = 0.0,
         walletDiscountAmount: Double = 0.0
     ): Result<String> = try {
-        val uid = requireUserId()
+        val uid = customerAccount.authUid.trim().ifBlank { requireUserId() }
         val orderId = newId("ord")
         val cleanPaymentMethod = when (paymentMethod.uppercase()) {
             "COD" -> "COD"
@@ -2920,6 +2920,7 @@ class EmoKartRepository(
         val paymentGatewayTag = if (cleanPaymentMethod == "GOOGLE_PAY") "GOOGLE_PAY" else null
         val paymentStatus = if (cleanPaymentMethod == "COD") "PENDING_COD" else "PAID"
         val deliveryOtp = (1000..9999).random().toString()
+        val safeVendorOwnerUid = vendor.ownerAuthUid.trim().ifBlank { vendor.accountId.ifBlank { vendor.id } }
 
         val pBreakdown = breakdown.partnerBreakdown
         val pSnap = breakdown.partnerPayoutSnapshot
@@ -2928,12 +2929,12 @@ class EmoKartRepository(
             "customerAccountId" to customerAccount.id,
             "customerName" to customerAccount.fullName,
             "customerPhone" to customerAccount.phone,
-            "deliveryAddress" to deliveryAddress.trim(),
+            "deliveryAddress" to deliveryAddress.trim().take(400),
             "pinCode" to pinCode.trim(),
             "customerLat" to customerLat,
             "customerLng" to customerLng,
             "vendorId" to vendor.id,
-            "vendorOwnerAuthUid" to vendor.ownerAuthUid,
+            "vendorOwnerAuthUid" to safeVendorOwnerUid,
             "vendorName" to vendor.shopName,
             "vendorLat" to vendor.latitude,
             "vendorLng" to vendor.longitude,
@@ -2943,16 +2944,16 @@ class EmoKartRepository(
             "partnerLat" to vendor.latitude,
             "partnerLng" to vendor.longitude,
             "items" to items,
-            "subtotal" to breakdown.subtotal,
-            "deliveryFee" to breakdown.deliveryFee,
-            "tipAmount" to breakdown.tipAmount,
-            "discountAmount" to breakdown.discountAmount,
+            "subtotal" to breakdown.subtotal.coerceAtLeast(0.0),
+            "deliveryFee" to breakdown.deliveryFee.coerceAtLeast(0.0),
+            "tipAmount" to breakdown.tipAmount.coerceAtLeast(0.0),
+            "discountAmount" to breakdown.discountAmount.coerceAtLeast(0.0),
             "appliedCouponCode" to appliedCouponCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
             "appliedCouponId" to appliedCouponId?.trim()?.takeIf { it.isNotBlank() },
             "couponDiscountAmount" to couponDiscountAmount.coerceAtLeast(0.0),
             "walletDiscountAmount" to walletDiscountAmount.coerceAtLeast(0.0),
-            "totalAmount" to breakdown.totalAmount,
-            "commissionPercent" to breakdown.commissionPercent,
+            "totalAmount" to breakdown.totalAmount.coerceAtLeast(0.0),
+            "commissionPercent" to breakdown.commissionPercent.coerceIn(0.0, 60.0),
             "commissionAmount" to breakdown.commissionAmount,
             "vendorNetAmount" to breakdown.vendorNetAmount,
             "vendorCommissionModel" to breakdown.vendorCommissionModel,
@@ -2962,14 +2963,14 @@ class EmoKartRepository(
             "vendorRefundAmount" to 0.0,
             "partnerCommissionPercent" to if (pBreakdown.commissionType == "PERCENTAGE") pBreakdown.commissionValueApplied else 0.0,
             "partnerCommissionAmount" to pBreakdown.commissionDeduction,
-            "partnerPayoutAmount" to pBreakdown.netPayout,
+            "partnerPayoutAmount" to pBreakdown.netPayout.coerceAtLeast(0.0),
             "paymentMethod" to cleanPaymentMethod,
             "paymentGateway" to paymentGatewayTag,
             "distanceKm" to breakdown.distanceKm,
             "platformFee" to breakdown.platformFee,
             "packagingFee" to breakdown.packagingFee,
-            "orderGstPercent" to breakdown.orderGstPercent,
-            "orderGstAmount" to breakdown.orderGstAmount,
+            "orderGstPercent" to breakdown.orderGstPercent.coerceIn(0.0, 28.0),
+            "orderGstAmount" to breakdown.orderGstAmount.coerceAtLeast(0.0),
             "cancellationFeeAmount" to 0.0,
             "previousCancellationFeeDue" to breakdown.pendingCancellationFeeDue.coerceAtLeast(0.0),
             "surgeMultiplier" to if (pSnap.surgeEnabled) pSnap.surgeMultiplier.coerceIn(1.0, 5.0) else surgeMultiplier.coerceIn(1.0, 5.0),
@@ -4649,6 +4650,8 @@ class EmoKartRepository(
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.LIST, "admin_audit_logs")
         val email = auth.currentUser?.email ?: "not signed in"
+        // Sign out unauthorized Google accounts so a rejected Admin sign-in never blocks Customer/Vendor/Partner writes.
+        runCatching { auth.signOut() }
         Result.failure(
             IllegalStateException(
                 "Google account ($email) is not authorized for live Admin Firestore access. Ask a Primary Admin to add this email under Play Review Live Cloud Sync Access."
@@ -5526,10 +5529,11 @@ class EmoKartRepository(
         couponDiscountAmount: Double = 0.0,
         walletDiscountAmount: Double = 0.0
     ): Result<Pair<String, String>> = try {
-        val uid = requireUserId()
+        val uid = customerAccount.authUid.trim().ifBlank { requireUserId() }
         val orderId = newId("ord")
         val logId = newId("plog")
         val deliveryOtp = (1000..9999).random().toString()
+        val safeVendorOwnerUid = vendor.ownerAuthUid.trim().ifBlank { vendor.accountId.ifBlank { vendor.id } }
         val pBreakdown = breakdown.partnerBreakdown
         val pSnap = breakdown.partnerPayoutSnapshot
 
@@ -5538,12 +5542,12 @@ class EmoKartRepository(
             "customerAccountId" to customerAccount.id,
             "customerName" to customerAccount.fullName,
             "customerPhone" to customerAccount.phone,
-            "deliveryAddress" to deliveryAddress.trim(),
+            "deliveryAddress" to deliveryAddress.trim().take(400),
             "pinCode" to pinCode.trim(),
             "customerLat" to customerLat,
             "customerLng" to customerLng,
             "vendorId" to vendor.id,
-            "vendorOwnerAuthUid" to vendor.ownerAuthUid,
+            "vendorOwnerAuthUid" to safeVendorOwnerUid,
             "vendorName" to vendor.shopName,
             "vendorLat" to vendor.latitude,
             "vendorLng" to vendor.longitude,
@@ -5553,16 +5557,16 @@ class EmoKartRepository(
             "partnerLat" to vendor.latitude,
             "partnerLng" to vendor.longitude,
             "items" to items,
-            "subtotal" to breakdown.subtotal,
-            "deliveryFee" to breakdown.deliveryFee,
-            "tipAmount" to breakdown.tipAmount,
-            "discountAmount" to breakdown.discountAmount,
+            "subtotal" to breakdown.subtotal.coerceAtLeast(0.0),
+            "deliveryFee" to breakdown.deliveryFee.coerceAtLeast(0.0),
+            "tipAmount" to breakdown.tipAmount.coerceAtLeast(0.0),
+            "discountAmount" to breakdown.discountAmount.coerceAtLeast(0.0),
             "appliedCouponCode" to appliedCouponCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
             "appliedCouponId" to appliedCouponId?.trim()?.takeIf { it.isNotBlank() },
             "couponDiscountAmount" to couponDiscountAmount.coerceAtLeast(0.0),
             "walletDiscountAmount" to walletDiscountAmount.coerceAtLeast(0.0),
-            "totalAmount" to breakdown.totalAmount,
-            "commissionPercent" to breakdown.commissionPercent,
+            "totalAmount" to breakdown.totalAmount.coerceAtLeast(0.0),
+            "commissionPercent" to breakdown.commissionPercent.coerceIn(0.0, 60.0),
             "commissionAmount" to breakdown.commissionAmount,
             "vendorNetAmount" to breakdown.vendorNetAmount,
             "vendorCommissionModel" to breakdown.vendorCommissionModel,
@@ -5572,7 +5576,7 @@ class EmoKartRepository(
             "vendorRefundAmount" to 0.0,
             "partnerCommissionPercent" to if (pBreakdown.commissionType == "PERCENTAGE") pBreakdown.commissionValueApplied else 0.0,
             "partnerCommissionAmount" to pBreakdown.commissionDeduction,
-            "partnerPayoutAmount" to pBreakdown.netPayout,
+            "partnerPayoutAmount" to pBreakdown.netPayout.coerceAtLeast(0.0),
             "paymentMethod" to gateway.code,
             "paymentGateway" to gateway.code,
             "paymentSubMethod" to subMethod.code,
@@ -5582,8 +5586,8 @@ class EmoKartRepository(
             "distanceKm" to breakdown.distanceKm,
             "platformFee" to breakdown.platformFee,
             "packagingFee" to breakdown.packagingFee,
-            "orderGstPercent" to breakdown.orderGstPercent,
-            "orderGstAmount" to breakdown.orderGstAmount,
+            "orderGstPercent" to breakdown.orderGstPercent.coerceIn(0.0, 28.0),
+            "orderGstAmount" to breakdown.orderGstAmount.coerceAtLeast(0.0),
             "cancellationFeeAmount" to 0.0,
             "previousCancellationFeeDue" to breakdown.pendingCancellationFeeDue.coerceAtLeast(0.0),
             "surgeMultiplier" to if (pSnap.surgeEnabled) pSnap.surgeMultiplier.coerceIn(1.0, 5.0) else surgeMultiplier.coerceIn(1.0, 5.0),

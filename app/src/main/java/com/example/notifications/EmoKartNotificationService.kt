@@ -1,12 +1,14 @@
 package com.example.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -21,6 +23,7 @@ object EmoKartNotificationService {
 
     private const val CHANNEL_ID = "emokart_orders_channel"
     private const val CHANNEL_NAME = "Aaharee Order Updates"
+    const val URGENT_ORDER_RING_CHANNEL_ID = "emokart_urgent_order_ring_v1"
     private const val GROUP_KEY_ORDERS = "com.example.emokart.ORDERS"
 
     const val EXTRA_OPEN_NOTIFICATION_ID = "emokart_open_notification_id"
@@ -32,8 +35,7 @@ object EmoKartNotificationService {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val existing = manager.getNotificationChannel(CHANNEL_ID)
-            if (existing == null) {
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     CHANNEL_NAME,
@@ -43,13 +45,31 @@ object EmoKartNotificationService {
                 }
                 manager.createNotificationChannel(channel)
             }
+            if (manager.getNotificationChannel(URGENT_ORDER_RING_CHANNEL_ID) == null) {
+                val ringAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val urgentChannel = NotificationChannel(
+                    URGENT_ORDER_RING_CHANNEL_ID,
+                    context.getString(R.string.urgent_order_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = context.getString(R.string.urgent_order_channel_desc)
+                    setSound(OrderAlertRinger.soundUri(context), ringAttrs)
+                    enableVibration(true)
+                    vibrationPattern = OrderAlertRinger.URGENT_VIBRATION_PATTERN
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                }
+                manager.createNotificationChannel(urgentChannel)
+            }
         }
     }
 
     /**
      * Posts a deterministic OS notification using [alert.osNotificationTag] and [alert.osNotificationId]
-     * so newer status updates for the same order replace stale alerts instead of stacking,
-     * and attaches an OS-level timeout so transient alerts auto-clear when expired.
+     * so newer status updates for the same order replace stale alerts instead of stacking.
+     * Urgent Vendor (NEW_ORDER) and Partner (ORDER_OFFER) alerts use the dedicated loud ring channel.
      */
     fun showLiveOrderAlert(
         context: Context,
@@ -63,6 +83,9 @@ object EmoKartNotificationService {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) return
         }
+
+        val isUrgentRing = NotificationPopupGuard.isUrgentAcceptanceAlert(alert.type, alert.targetRole)
+        val channelId = if (isUrgentRing) URGENT_ORDER_RING_CHANNEL_ID else CHANNEL_ID
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -85,20 +108,30 @@ object EmoKartNotificationService {
             putLong(EXTRA_EXPIRES_AT_MILLIS, alert.expiresAtMillis)
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher_round)
             .setContentTitle(alert.title)
             .setContentText(alert.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setCategory(if (isUrgentRing) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(GROUP_KEY_ORDERS)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .setTimeoutAfter(alert.timeoutAfterMillis)
             .addExtras(extras)
-            .build()
+
+        if (isUrgentRing) {
+            builder.setSound(OrderAlertRinger.soundUri(context))
+            builder.setVibrate(OrderAlertRinger.URGENT_VIBRATION_PATTERN)
+        }
+
+        val notification = builder.build()
+        if (isUrgentRing) {
+            notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        }
 
         NotificationManagerCompat.from(context).notify(
             alert.osNotificationTag,
@@ -116,6 +149,9 @@ object EmoKartNotificationService {
         orderId: String = "",
         collapseKey: String = ""
     ) {
+        if (orderId.isNotBlank()) {
+            OrderAlertRinger.stopIfKeyMatches(orderId)
+        }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val resolvedKey = collapseKey.ifBlank { "notif_$notificationId" }
         val tag = NotificationPopupGuard.osNotificationTagFor(orderId, resolvedKey)
@@ -178,10 +214,10 @@ object EmoKartNotificationService {
     }
 
     /**
-     * Clears all EmoKart OS tray alerts on logout or account switch so a previous user's alerts
-     * can never appear or linger for another user.
+     * Clears all Aaharee OS tray alerts and stops any active order ring on logout or account switch.
      */
     fun clearAllForSessionReset(context: Context) {
+        OrderAlertRinger.stopRinging()
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching { manager.cancelAll() }
     }
