@@ -243,7 +243,14 @@ fun AdminCategoriesManagementTab(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(cat.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        cat.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
                                     Surface(
                                         color = if (cat.active) ZomatoEmerald.copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer,
                                         shape = RoundedCornerShape(6.dp)
@@ -253,6 +260,8 @@ fun AdminCategoriesManagementTab(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (cat.active) ZomatoEmerald else MaterialTheme.colorScheme.error,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
@@ -291,10 +300,10 @@ fun AdminCategoriesManagementTab(
                         }
 
                         // Action Row: Reorder, View Subcategories, Edit, Delete
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
@@ -310,7 +319,7 @@ fun AdminCategoriesManagementTab(
                                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move Down")
                                 }
                                 TextButton(onClick = { expandedCategoryId = if (isExpanded) null else cat.id }) {
-                                    Text("Subcategories (${childSubs.size})")
+                                    Text("Subs (${childSubs.size})", maxLines = 1, softWrap = false)
                                     Icon(
                                         if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                         contentDescription = null,
@@ -318,7 +327,7 @@ fun AdminCategoriesManagementTab(
                                     )
                                 }
                             }
-                            Row {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = {
                                         categoryModalTarget = cat
@@ -342,18 +351,26 @@ fun AdminCategoriesManagementTab(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Subcategories under ${cat.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Subcategories under ${cat.name}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
                                     OutlinedButton(
                                         onClick = {
                                             subModalTarget = null
                                             subModalDefaultParent = cat
                                             showSubCategoryModal = true
                                         },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Add Sub")
+                                        Text("Add Sub", maxLines = 1, softWrap = false)
                                     }
                                 }
                                 if (childSubs.isEmpty()) {
@@ -369,52 +386,71 @@ fun AdminCategoriesManagementTab(
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                CategoryVisualAvatar(
-                                                    imageData = sub.imageData,
-                                                    iconName = sub.iconName,
-                                                    categoryCode = sub.categoryCode,
-                                                    contentDescription = sub.name,
-                                                    imageUrl = sub.imageUrl,
-                                                    modifier = Modifier.size(38.dp).clip(CircleShape)
-                                                )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(sub.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                                    Text(
-                                                        "/${sub.slug.ifBlank { CatalogValidationUtils.toSlug(sub.name) }} • $subProdCount items • ${if (sub.active) "Active" else "Inactive"}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    CategoryVisualAvatar(
+                                                        imageData = sub.imageData,
+                                                        iconName = sub.iconName,
+                                                        categoryCode = sub.categoryCode,
+                                                        contentDescription = sub.name,
+                                                        imageUrl = sub.imageUrl,
+                                                        modifier = Modifier.size(38.dp).clip(CircleShape)
                                                     )
-                                                }
-                                                IconButton(
-                                                    onClick = { vm.adminReorderSubCategory(sub, childSubs, moveUp = true) },
-                                                    enabled = subIdx > 0
-                                                ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move Up", modifier = Modifier.size(20.dp))
-                                                }
-                                                IconButton(
-                                                    onClick = { vm.adminReorderSubCategory(sub, childSubs, moveUp = false) },
-                                                    enabled = subIdx < childSubs.lastIndex
-                                                ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move Down", modifier = Modifier.size(20.dp))
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        subModalTarget = sub
-                                                        subModalDefaultParent = cat
-                                                        showSubCategoryModal = true
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            sub.name,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            "/${sub.slug.ifBlank { CatalogValidationUtils.toSlug(sub.name) }} • $subProdCount items • ${if (sub.active) "Active" else "Inactive"}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
                                                     }
-                                                ) {
-                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit subcategory", modifier = Modifier.size(20.dp))
                                                 }
-                                                IconButton(
-                                                    onClick = { vm.adminDeleteSubCategory(sub.id) }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete subcategory", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                                    IconButton(
+                                                        onClick = { vm.adminReorderSubCategory(sub, childSubs, moveUp = true) },
+                                                        enabled = subIdx > 0
+                                                    ) {
+                                                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move Up", modifier = Modifier.size(20.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = { vm.adminReorderSubCategory(sub, childSubs, moveUp = false) },
+                                                        enabled = subIdx < childSubs.lastIndex
+                                                    ) {
+                                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move Down", modifier = Modifier.size(20.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            subModalTarget = sub
+                                                            subModalDefaultParent = cat
+                                                            showSubCategoryModal = true
+                                                        }
+                                                    ) {
+                                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit subcategory", modifier = Modifier.size(20.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = { vm.adminDeleteSubCategory(sub.id) }
+                                                    ) {
+                                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete subcategory", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                                    }
                                                 }
                                             }
                                         }
@@ -647,7 +683,8 @@ private fun CategoryFormDialog(
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Active (visible to Customers & Vendors)")
+                    Text("Active (visible to Customers & Vendors)", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
             }
@@ -807,7 +844,8 @@ private fun SubCategoryFormDialog(
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Active (visible under ${selectedParent.name})")
+                    Text("Active (visible under ${selectedParent.name})", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
             }

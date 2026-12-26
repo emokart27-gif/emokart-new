@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -52,8 +54,10 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
@@ -62,6 +66,7 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -74,6 +79,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -326,6 +333,7 @@ fun CustomerPortalScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
+            var showHeaderMoreMenu by remember { mutableStateOf(false) }
             Surface(
                 color = MaterialTheme.colorScheme.background,
                 shadowElevation = if (ext.isDark) 0.dp else 2.dp
@@ -333,12 +341,13 @@ fun CustomerPortalScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 36.dp, start = 14.dp, end = 14.dp, bottom = 12.dp),
+                        .statusBarsPadding()
+                        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
@@ -404,39 +413,10 @@ fun CustomerPortalScreen(
                                 onClick = { showSosDialog = true },
                                 modifier = Modifier.testTag("header_sos_button")
                             )
-                            ThemeToggleIconButton(
-                                currentMode = themeMode,
-                                onClick = { showThemeDialog = true }
-                            )
-                            LanguagePickerIconButton(
-                                onClick = { showLanguageDialog = true },
-                                modifier = Modifier.testTag("header_language_button")
-                            )
-                            if (account == null) {
-                                OutlinedButton(
-                                    onClick = { showAdminLoginDialog = true },
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.testTag("header_admin_button")
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.AdminPanelSettings,
-                                        contentDescription = "Admin Login",
-                                        modifier = Modifier.size(16.dp),
-                                        tint = ext.statusSuccess
-                                    )
-                                    Spacer(Modifier.width(3.dp))
-                                    Text("Admin", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ext.statusSuccess)
-                                }
-                            } else {
+                            if (account != null) {
                                 IconButton(
-                                    onClick = { showSupportDialog = true }
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Help and support", modifier = Modifier.size(22.dp))
-                                }
-                                IconButton(
-                                    onClick = { showNotificationsDialog = true }
+                                    onClick = { showNotificationsDialog = true },
+                                    modifier = Modifier.testTag("header_notifications_button")
                                 ) {
                                     BadgedBox(
                                         badge = {
@@ -447,6 +427,63 @@ fun CustomerPortalScreen(
                                         }
                                     ) {
                                         Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { showHeaderMoreMenu = true },
+                                    modifier = Modifier.testTag("header_more_menu_button")
+                                ) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                                }
+                                DropdownMenu(
+                                    expanded = showHeaderMoreMenu,
+                                    onDismissRequest = { showHeaderMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Theme (${themeMode.label})") },
+                                        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                                        onClick = {
+                                            showHeaderMoreMenu = false
+                                            showThemeDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("App Language") },
+                                        leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null) },
+                                        onClick = {
+                                            showHeaderMoreMenu = false
+                                            showLanguageDialog = true
+                                        },
+                                        modifier = Modifier.testTag("header_language_button")
+                                    )
+                                    if (account != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Help & Support") },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
+                                            onClick = {
+                                                showHeaderMoreMenu = false
+                                                showSupportDialog = true
+                                            }
+                                        )
+                                    } else {
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = { Text("Admin Console Login") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Rounded.AdminPanelSettings,
+                                                    contentDescription = null,
+                                                    tint = ext.statusSuccess
+                                                )
+                                            },
+                                            onClick = {
+                                                showHeaderMoreMenu = false
+                                                showAdminLoginDialog = true
+                                            },
+                                            modifier = Modifier.testTag("header_admin_button")
+                                        )
                                     }
                                 }
                             }
@@ -1626,10 +1663,10 @@ private fun CustomerMarketTab(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -1672,10 +1709,10 @@ private fun CustomerMarketTab(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -1713,10 +1750,10 @@ private fun CustomerMarketTab(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -1889,7 +1926,7 @@ private fun CustomerMarketTab(
                                             Surface(
                                                 color = MaterialTheme.colorScheme.primary,
                                                 shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.height(34.dp)
+                                                modifier = Modifier.heightIn(min = 34.dp)
                                             ) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     IconButton(

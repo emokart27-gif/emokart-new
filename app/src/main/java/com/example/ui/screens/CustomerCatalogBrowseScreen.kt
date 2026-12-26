@@ -475,12 +475,12 @@ fun CustomerCatalogBrowseScreen(
                                 border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(38.dp)
+                                    .heightIn(min = 38.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
                                 ) {
                                     when (code) {
                                         "ALL" -> Icon(
@@ -498,7 +498,9 @@ fun CustomerCatalogBrowseScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = textColor,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

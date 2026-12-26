@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,7 +32,9 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -39,7 +42,10 @@ import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +77,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -186,64 +193,109 @@ fun AdminPortalScreen(
 
     Scaffold(
         topBar = {
+            var showAdminMenu by remember { mutableStateOf(false) }
             Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 36.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_aaharee_logo),
+                            contentDescription = "Aaharee Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Aaharee Admin Console",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_aaharee_logo),
-                                    contentDescription = "Aaharee Logo",
-                                    contentScale = ContentScale.Crop,
+                                Surface(
+                                    color = if (isPlayReviewAdmin) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        ZomatoEmerald.copy(alpha = 0.14f)
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                )
-                                Text("Aaharee Admin Console", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                            }
-                            Surface(
-                                color = if (isPlayReviewAdmin) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    ZomatoEmerald.copy(alpha = 0.14f)
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .padding(top = 4.dp, bottom = 2.dp)
-                                    .testTag(if (isPlayReviewAdmin) "play_review_admin_mode_badge" else "live_admin_mode_badge")
-                            ) {
+                                        .testTag(if (isPlayReviewAdmin) "play_review_admin_mode_badge" else "live_admin_mode_badge")
+                                ) {
+                                    Text(
+                                        if (isPlayReviewAdmin) "PLAY REVIEW" else "LIVE SYNC",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPlayReviewAdmin) MaterialTheme.colorScheme.onSecondaryContainer else ZomatoEmerald,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
-                                    if (isPlayReviewAdmin) "PLAY REVIEW • LIVE APP SYNC" else "LIVE CLOUD SYNC",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isPlayReviewAdmin) MaterialTheme.colorScheme.onSecondaryContainer else ZomatoEmerald,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    "${accounts.size} Users • ${vendors.size} Stores • ${orders.size} Orders",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Text(
-                                "${accounts.size} Users • ${vendors.size} Stores • ${orders.size} Orders",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                        ThemeToggleIconButton(
-                            currentMode = themeMode,
-                            onClick = { showThemePicker = true }
-                        )
                         IconButton(onClick = { showNotifications = true }, modifier = Modifier.testTag("admin_notifications_button")) {
                             BadgedBox(badge = { if (unreadCount > 0) Badge { Text("$unreadCount") } }) {
                                 Icon(Icons.Rounded.Notifications, contentDescription = "Admin Notifications")
                             }
                         }
-                        IconButton(onClick = { vm.logoutRoleSession() }, modifier = Modifier.testTag("admin_logout_button")) {
-                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout Admin")
+                        Box {
+                            IconButton(
+                                onClick = { showAdminMenu = true },
+                                modifier = Modifier.testTag("admin_more_menu_button")
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "More admin options")
+                            }
+                            DropdownMenu(
+                                expanded = showAdminMenu,
+                                onDismissRequest = { showAdminMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Theme (${themeMode.label})") },
+                                    leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                                    onClick = {
+                                        showAdminMenu = false
+                                        showThemePicker = true
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Logout Admin", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Logout,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showAdminMenu = false
+                                        vm.logoutRoleSession()
+                                    },
+                                    modifier = Modifier.testTag("admin_logout_button")
+                                )
+                            }
                         }
                     }
                     ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
@@ -251,7 +303,7 @@ fun AdminPortalScreen(
                             Tab(
                                 selected = selectedTab == index,
                                 onClick = { selectedTab = index },
-                                text = { Text(title) }
+                                text = { Text(title, maxLines = 1, softWrap = false) }
                             )
                         }
                     }
@@ -427,6 +479,7 @@ fun AdminPortalScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminUsersAndApprovalsTab(
     vm: EmoKartViewModel,
@@ -455,12 +508,19 @@ private fun AdminUsersAndApprovalsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Users, Vendors & Partners", style = MaterialTheme.typography.titleMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Users, Vendors & Partners",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Button(onClick = { showAddDialog = true }, modifier = Modifier.testTag("admin_add_user_button")) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Add User")
+                    Text("Add User", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -501,31 +561,35 @@ private fun AdminUsersAndApprovalsTab(
                         Text("User requested profile deletion!", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (!acc.approved) {
                             Button(
                                 onClick = {
                                     vm.adminUpdateAccount(acc, acc.fullName, acc.phone, acc.pinCode, approved = true, blocked = acc.blocked, walletBalance = acc.walletBalance)
                                 },
-                                modifier = Modifier.weight(1f).testTag("admin_approve_${acc.id}")
+                                modifier = Modifier.testTag("admin_approve_${acc.id}")
                             ) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Approve")
+                                Text("Approve", maxLines = 1, softWrap = false)
                             }
                         }
                         OutlinedButton(
                             onClick = {
                                 vm.adminUpdateAccount(acc, acc.fullName, acc.phone, acc.pinCode, approved = acc.approved, blocked = !acc.blocked, walletBalance = acc.walletBalance)
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         ) {
                             Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (acc.blocked) "Unblock" else "Block")
+                            Text(if (acc.blocked) "Unblock" else "Block", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(onClick = { editingAccount = acc }) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Edit user", modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -533,22 +597,52 @@ private fun AdminUsersAndApprovalsTab(
         }
 
         if (vendors.isNotEmpty()) {
-            item { Text("Multi-Type Vendor Storefronts (${vendors.size})", style = MaterialTheme.typography.titleMedium) }
+            item { Text("Multi-Type Vendor Storefronts (${vendors.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             items(vendors, key = { "vnd_${it.id}" }) { v ->
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(v.shopName, style = MaterialTheme.typography.titleSmall)
-                                VendorDietaryBadge(dietaryType = v.dietaryType)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = v.shopName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            VendorDietaryBadge(dietaryType = v.dietaryType)
+                        }
+                        Text(
+                            "${v.effectiveCategories().joinToString(" • ")} • PINs: ${v.servicePinCodes.joinToString()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { editingVendor = v },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit vendor", modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Edit Store", maxLines = 1, softWrap = false)
                             }
-                            Text("${v.effectiveCategories().joinToString(" • ")} • PINs: ${v.servicePinCodes.joinToString()}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        IconButton(onClick = { editingVendor = v }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit vendor")
-                        }
-                        Button(onClick = { vm.adminApproveVendor(v, !v.approved, v.blocked) }) {
-                            Text(if (v.approved) "Live ✓" else "Approve")
+                            Button(
+                                onClick = { vm.adminApproveVendor(v, !v.approved, v.blocked) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (v.approved) "Live ✓" else "Approve", maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -904,9 +998,13 @@ private fun AdminProductsTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Starter Catalog Setup", style = MaterialTheme.typography.titleSmall)
                     Text("Seed 4 verified Indian stores (Food, Bakery, Grocery, Sabzi) for PINs 400001, 110001, and 560001.", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.adminSeedStarterCatalog() }, modifier = Modifier.weight(1f).testTag("admin_seed_catalog_button")) {
-                            Text("Initialize Starter Stores")
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(onClick = { vm.adminSeedStarterCatalog() }, modifier = Modifier.testTag("admin_seed_catalog_button")) {
+                            Text("Initialize Starter Stores", maxLines = 1, softWrap = false)
                         }
                         if (vendors.isNotEmpty()) {
                             OutlinedButton(
@@ -915,7 +1013,7 @@ private fun AdminProductsTab(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Add Item")
+                                Text("Add Item", maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -996,30 +1094,55 @@ private fun AdminProductsTab(
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         ProductOrVendorImage(prod.imageData, prod.category, prod.name, Modifier.size(60.dp).clip(RoundedCornerShape(10.dp)))
                         Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (prod.category == "FOOD" || prod.category == "BAKERY") {
                                     DietaryTypeBadge(prod.foodType, showLabel = true)
                                 }
-                                Text(prod.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    prod.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            Text("${prod.vendorName} • ${prod.category} • ${FormatUtils.inr(prod.price)}", style = MaterialTheme.typography.bodySmall)
-                            Text(if (prod.approved) "Live" else "Pending Approval", style = MaterialTheme.typography.labelSmall, color = if (prod.approved) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary)
-                        }
-                        Button(onClick = { vm.adminApproveProduct(prod.id, !prod.approved) }) {
-                            Text(if (prod.approved) "Hide" else "Approve")
-                        }
-                        IconButton(onClick = { vm.adminDeleteProduct(prod.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete product", tint = MaterialTheme.colorScheme.error)
+                            Text(
+                                "${prod.vendorName} • ${prod.category} • ${FormatUtils.inr(prod.price)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (prod.approved) "Live" else "Pending Approval",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (prod.approved) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary
+                            )
                         }
                     }
-                    if (prod.category == "FOOD" || prod.category == "BAKERY") {
-                        val nextFoodType = if (prod.foodType.equals("NON_VEG", ignoreCase = true)) "VEG" else "NON_VEG"
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(onClick = { vm.adminApproveProduct(prod.id, !prod.approved) }) {
+                            Text(if (prod.approved) "Hide" else "Approve", maxLines = 1, softWrap = false)
+                        }
+                        if (prod.category == "FOOD" || prod.category == "BAKERY") {
+                            val nextFoodType = if (prod.foodType.equals("NON_VEG", ignoreCase = true)) "VEG" else "NON_VEG"
+                            OutlinedButton(
+                                onClick = { vm.adminSetProductFoodType(prod.id, nextFoodType) }
+                            ) {
+                                Text("Set ${if (nextFoodType == "NON_VEG") "Non-Veg" else "Veg"}", maxLines = 1, softWrap = false)
+                            }
+                        }
                         OutlinedButton(
-                            onClick = { vm.adminSetProductFoodType(prod.id, nextFoodType) },
-                            modifier = Modifier.fillMaxWidth()
+                            onClick = { vm.adminDeleteProduct(prod.id) },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
-                            Text("Switch Dietary Label to ${if (nextFoodType == "NON_VEG") "Non-Veg" else "Veg"}")
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete product", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Delete", maxLines = 1, softWrap = false)
                         }
                     }
                 }

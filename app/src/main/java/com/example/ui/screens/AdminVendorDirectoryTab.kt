@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AdminAuditLog
 import com.example.model.Order
@@ -67,6 +68,7 @@ import com.example.model.VendorCommissionConfig
 import com.example.model.VendorDashboardMetricsCalculator
 import com.example.model.WithdrawalRequest
 import com.example.ui.components.ProductOrVendorImage
+import com.example.ui.theme.AahareeControlDefaults
 import com.example.ui.theme.ZomatoAmber
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
@@ -182,10 +184,13 @@ fun AdminVendorDirectoryTab(
                                     "SUSPENDED" to "Suspended ($suspendedCount)",
                                     "REJECTED" to "Rejected ($rejectedCount)"
                                 ).forEach { (key, label) ->
+                                    val isSelected = statusFilter == key
                                     FilterChip(
-                                        selected = statusFilter == key,
+                                        selected = isSelected,
                                         onClick = { statusFilter = key },
-                                        label = { Text(label) },
+                                        colors = AahareeControlDefaults.filterChipColors(),
+                                        border = AahareeControlDefaults.filterChipBorder(selected = isSelected),
+                                        label = { Text(label, maxLines = 1, softWrap = false) },
                                         modifier = Modifier.testTag("admin_vendor_filter_$key")
                                     )
                                 }
@@ -582,10 +587,13 @@ fun AdminVendorDirectoryTab(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         presets.forEach { preset ->
+                            val isSelected = parsedPack != null && kotlin.math.abs(parsedPack - preset) < 0.01
                             FilterChip(
-                                selected = parsedPack != null && kotlin.math.abs(parsedPack - preset) < 0.01,
+                                selected = isSelected,
                                 onClick = { packText = preset.toInt().toString() },
-                                label = { Text(if (preset == 0.0) "₹0 (Default)" else "₹${preset.toInt()}") },
+                                colors = AahareeControlDefaults.filterChipColors(),
+                                border = AahareeControlDefaults.filterChipBorder(selected = isSelected),
+                                label = { Text(if (preset == 0.0) "₹0 (Default)" else "₹${preset.toInt()}", maxLines = 1, softWrap = false) },
                                 modifier = Modifier.testTag("admin_vendor_pack_preset_${preset.toInt()}")
                             )
                         }
@@ -648,13 +656,22 @@ private fun AdminVendorGovernanceCard(
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(vendor.shopName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        vendor.shopName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         "PIN ${vendor.pinCode} • ${vendor.locality} • ${vendor.effectiveOperatingHoursLabel()}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Surface(
                     color = when (lifecycle) {
                         "ACTIVE" -> ZomatoEmerald.copy(alpha = 0.16f)
@@ -672,6 +689,8 @@ private fun AdminVendorGovernanceCard(
                             "PENDING_APPROVAL" -> MaterialTheme.colorScheme.tertiary
                             else -> MaterialTheme.colorScheme.error
                         },
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -680,11 +699,23 @@ private fun AdminVendorGovernanceCard(
             // Performance Metrics Strip
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Delivered: ${metrics.totalDeliveredOrders} (Today: ${metrics.todayOrdersCount})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Delivered: ${metrics.totalDeliveredOrders} (Today: ${metrics.todayOrdersCount})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Star, contentDescription = null, tint = ZomatoAmber, modifier = Modifier.size(14.dp))
-                            Text(" ${if (metrics.customerRating > 0) metrics.customerRating else "New"}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(" ${if (metrics.customerRating > 0) metrics.customerRating else "New"}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                     Text(
@@ -705,7 +736,12 @@ private fun AdminVendorGovernanceCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Require Admin Approval for Menu/Price Changes", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "Require Admin Approval for Menu/Price Changes",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = vendor.requireMenuApproval,
                     onCheckedChange = onToggleMenuApproval,

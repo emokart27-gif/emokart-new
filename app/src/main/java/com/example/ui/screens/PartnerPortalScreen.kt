@@ -44,10 +44,12 @@ import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -55,6 +57,8 @@ import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -390,6 +394,7 @@ fun PartnerPortalScreen(
 
     Scaffold(
         topBar = {
+            var showPartnerMenu by remember { mutableStateOf(false) }
             Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                 Row(
                     modifier = Modifier
@@ -424,10 +429,53 @@ fun PartnerPortalScreen(
                         )
                     }
                     SosEmergencyPillButton(onClick = { showSosDialog = true })
-                    LanguagePickerIconButton(onClick = { showLanguageDialog = true })
                     IconButton(onClick = { showNotifications = true }, modifier = Modifier.testTag("partner_notifications_button")) {
                         BadgedBox(badge = { if (unreadCount > 0) Badge { Text("$unreadCount") } }) {
                             Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showPartnerMenu = true },
+                            modifier = Modifier.testTag("partner_more_menu_button")
+                        ) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More rider options")
+                        }
+                        DropdownMenu(
+                            expanded = showPartnerMenu,
+                            onDismissRequest = { showPartnerMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("App Language") },
+                                leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null) },
+                                onClick = {
+                                    showPartnerMenu = false
+                                    showLanguageDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Help & Support") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
+                                onClick = {
+                                    showPartnerMenu = false
+                                    showSupport = true
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Logout", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.Logout,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    showPartnerMenu = false
+                                    vm.logoutRoleSession()
+                                }
+                            )
                         }
                     }
                 }
@@ -435,9 +483,9 @@ fun PartnerPortalScreen(
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Rounded.DeliveryDining, contentDescription = "Deliveries") }, label = { Text("Deliveries") })
-                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = "Earnings") }, label = { Text("Earnings") })
-                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Rounded.Person, contentDescription = "Profile") }, label = { Text("Profile") })
+                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Rounded.DeliveryDining, contentDescription = "Deliveries") }, label = { Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = "Earnings") }, label = { Text("Earnings", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Rounded.Person, contentDescription = "Profile") }, label = { Text("Profile", maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
         }
     ) { innerPadding ->
@@ -494,7 +542,9 @@ fun PartnerPortalScreen(
                                         Text(
                                             if (isOnline) "Accepting Deliveries" else "Duty Paused",
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(
@@ -504,25 +554,18 @@ fun PartnerPortalScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(
-                                        checked = isOnline,
-                                        onCheckedChange = { goOnline ->
-                                            if (goOnline) {
-                                                requireMandatoryLiveGps { vm.togglePartnerOnline(true) }
-                                            } else {
-                                                vm.togglePartnerOnline(false)
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("partner_online_switch")
-                                    )
-                                    IconButton(onClick = { showSupport = true }) {
-                                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Support", modifier = Modifier.size(20.dp))
-                                    }
-                                    IconButton(onClick = { vm.logoutRoleSession() }) {
-                                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout", modifier = Modifier.size(20.dp))
-                                    }
-                                }
+                                Spacer(Modifier.width(8.dp))
+                                Switch(
+                                    checked = isOnline,
+                                    onCheckedChange = { goOnline ->
+                                        if (goOnline) {
+                                            requireMandatoryLiveGps { vm.togglePartnerOnline(true) }
+                                        } else {
+                                            vm.togglePartnerOnline(false)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("partner_online_switch")
+                                )
                             }
                         }
                     }
@@ -749,55 +792,55 @@ fun PartnerPortalScreen(
                                 }
 
                                 // Step-by-step pickup -> delivery controls & Navigation
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!dropUnlocked) {
-                                        OutlinedButton(
-                                            onClick = { openNavigation(order.vendorLat, order.vendorLng, order.vendorName) },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Route to Shop")
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = { openNavigation(order.customerLat, order.customerLng, order.customerName) },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Navigate Drop")
-                                        }
-                                    }
-
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     when {
                                         PartnerPickupMatcher.isPreShopArrivalStatus(order.status) -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { vm.partnerAdvanceStep(order, "REACHED_SHOP") } },
-                                                modifier = Modifier.weight(1.2f).testTag("partner_reached_${order.id}")
-                                            ) { Text("Arrived at Shop") }
+                                                modifier = Modifier.fillMaxWidth().testTag("partner_reached_${order.id}")
+                                            ) { Text("Arrived at Shop", maxLines = 1, softWrap = false) }
                                         }
                                         order.status == "REACHED_SHOP" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { vm.partnerAdvanceStep(order, "PICKED_UP") } },
-                                                modifier = Modifier.weight(1.2f).testTag("partner_pickup_${order.id}")
-                                            ) { Text("Mark Picked Up") }
+                                                modifier = Modifier.fillMaxWidth().testTag("partner_pickup_${order.id}")
+                                            ) { Text("Mark Picked Up", maxLines = 1, softWrap = false) }
                                         }
                                         order.status == "PICKED_UP" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { vm.partnerAdvanceStep(order, "OUT_FOR_DELIVERY") } },
-                                                modifier = Modifier.weight(1.2f).testTag("partner_start_delivery_${order.id}")
-                                            ) { Text("Start Delivery") }
+                                                modifier = Modifier.fillMaxWidth().testTag("partner_start_delivery_${order.id}")
+                                            ) { Text("Start Delivery", maxLines = 1, softWrap = false) }
                                         }
                                         order.status == "OUT_FOR_DELIVERY" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { otpVerifyOrder = order } },
-                                                modifier = Modifier.weight(1.2f).testTag("partner_deliver_${order.id}")
+                                                modifier = Modifier.fillMaxWidth().testTag("partner_deliver_${order.id}")
                                             ) {
                                                 Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Verify OTP & Deliver")
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Verify OTP & Deliver", maxLines = 1, softWrap = false)
                                             }
+                                        }
+                                    }
+
+                                    if (!dropUnlocked) {
+                                        OutlinedButton(
+                                            onClick = { openNavigation(order.vendorLat, order.vendorLng, order.vendorName) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Navigate to Shop", maxLines = 1, softWrap = false)
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { openNavigation(order.customerLat, order.customerLng, order.customerName) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Navigate to Drop", maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }

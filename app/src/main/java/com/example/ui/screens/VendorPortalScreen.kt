@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,9 +46,12 @@ import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -56,6 +60,8 @@ import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,6 +95,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -163,6 +170,7 @@ fun VendorPortalScreen(
     var showNotifications by remember { mutableStateOf(false) }
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var disputeTarget by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     var dismissedIncomingOrderIds by remember { mutableStateOf(setOf<String>()) }
     val unreadCount = remember(notifications) { notifications.count { !it.read } }
@@ -227,8 +235,10 @@ fun VendorPortalScreen(
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 36.dp, start = 16.dp, end = 12.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!vendor?.logoData.isNullOrBlank()) {
@@ -247,7 +257,10 @@ fun VendorPortalScreen(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         val effectiveRule = remember(vendor, vendorCommissionConfig) {
                             vendor?.let { VendorCommissionCalculator.resolveRule(it, vendorCommissionConfig) }
                         }
@@ -258,42 +271,92 @@ fun VendorPortalScreen(
                         }
                         val pinCount = vendor?.effectiveServicePinCodes()?.size ?: 1
                         val pinSummary = if (pinCount > 1) {
-                            "PIN ${vendor?.pinCode ?: account.pinCode} (+${pinCount - 1} delivery areas)"
+                            "PIN ${vendor?.pinCode ?: account.pinCode} (+${pinCount - 1} areas)"
                         } else {
                             "PIN ${vendor?.pinCode ?: account.pinCode}"
                         }
-                        Text(vendor?.shopName ?: account.fullName, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Vendor • Comm $ruleLabel (${if (effectiveRule?.isCustomOverride == true) "Custom" else "Global"}) • $pinSummary",
+                            text = vendor?.shopName?.ifBlank { account.fullName } ?: account.fullName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Vendor • Comm $ruleLabel (${if (effectiveRule?.isCustomOverride == true) "Custom" else "Global"}) • $pinSummary",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    ThemeToggleIconButton(
-                        currentMode = themeMode,
-                        onClick = { showThemePicker = true }
-                    )
-                    LanguagePickerIconButton(onClick = { showLanguagePicker = true })
+                    Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { showNotifications = true }, modifier = Modifier.testTag("vendor_notifications_button")) {
                         BadgedBox(badge = { if (unreadCount > 0) Badge { Text("$unreadCount") } }) {
                             Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
                         }
                     }
-                    IconButton(onClick = { showSupport = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Help & support")
-                    }
-                    IconButton(onClick = { vm.logoutRoleSession() }) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Logout")
+                    Box {
+                        IconButton(
+                            onClick = { showMoreMenu = true },
+                            modifier = Modifier.testTag("vendor_more_menu_button")
+                        ) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More vendor options")
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Theme (${themeMode.label})") },
+                                leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showThemePicker = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("App Language") },
+                                leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showLanguagePicker = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Help & Support") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showSupport = true
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Logout", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.Logout,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    vm.logoutRoleSession()
+                                }
+                            )
+                        }
                     }
                 }
             }
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Rounded.Dashboard, contentDescription = "Dashboard") }, label = { Text("Dashboard") })
-                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Rounded.RestaurantMenu, contentDescription = "Menu") }, label = { Text("Menu") })
-                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = "Payouts") }, label = { Text("Payouts") })
-                NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Rounded.Storefront, contentDescription = "Profile") }, label = { Text("Profile") })
+                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Rounded.Dashboard, contentDescription = "Dashboard") }, label = { Text("Dashboard", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Rounded.RestaurantMenu, contentDescription = "Menu") }, label = { Text("Menu", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = "Payouts") }, label = { Text("Payouts", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Rounded.Storefront, contentDescription = "Profile") }, label = { Text("Profile", maxLines = 1, overflow = TextOverflow.Ellipsis) })
             }
         }
     ) { innerPadding ->
@@ -512,13 +575,16 @@ private fun VendorEarningsTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "Active Commission & Payout Terms",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Surface(
                             color = if (activeRule.isCustomOverride) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
@@ -529,6 +595,8 @@ private fun VendorEarningsTab(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (activeRule.isCustomOverride) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -635,7 +703,7 @@ private fun VendorEarningsTab(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Export Statement")
+                            Text("Export CSV", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = {
@@ -648,7 +716,7 @@ private fun VendorEarningsTab(
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy CSV", modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Copy CSV")
+                            Text("Copy CSV", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -663,9 +731,16 @@ private fun VendorEarningsTab(
                 modifier = Modifier.fillMaxWidth().testTag("vendor_withdraw_form_card")
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Request Withdrawal (${activeRule.payoutCycle})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("Min: ${FormatUtils.inr(minThreshold)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Request Withdrawal (${activeRule.payoutCycle})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text("Min: ${FormatUtils.inr(minThreshold)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0.25 to "25%", 0.50 to "50%", 1.0 to "100% Max").forEach { (pct, lbl) ->
@@ -735,9 +810,16 @@ private fun VendorEarningsTab(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Order #${ord.id.takeLast(6)} • ${ord.customerName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(FormatUtils.inr(ord.vendorNetAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ZomatoEmerald)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Order #${ord.id.takeLast(6)} • ${ord.customerName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(FormatUtils.inr(ord.vendorNetAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ZomatoEmerald, maxLines = 1, softWrap = false)
                         }
                         val commTag = when (ord.vendorCommissionModel) {
                             "FLAT" -> "Flat ${FormatUtils.inr(ord.vendorFlatCommissionFee)}"
@@ -776,8 +858,15 @@ private fun VendorEarningsTab(
             items(withdrawals, key = { it.id }) { w ->
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${FormatUtils.inr(w.amount)} • ${w.settlementCycle ?: activeRule.payoutCycle}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${FormatUtils.inr(w.amount)} • ${w.settlementCycle ?: activeRule.payoutCycle}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             PayoutStatusBadge(status = w.status)
                         }
                         Text("Account: ${w.upiOrBank}", style = MaterialTheme.typography.bodySmall)

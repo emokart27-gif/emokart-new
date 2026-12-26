@@ -92,20 +92,31 @@ fun AdminDeliveryPartnersTab(
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(Icons.AutoMirrored.Rounded.DirectionsBike, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Delivery Partner Fleet Control", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Delivery Partner Fleet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Button(onClick = { showAddPartnerDialog = true }, modifier = Modifier.testTag("admin_add_partner_button")) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Add Rider")
+                            Text("Add Rider", maxLines = 1, softWrap = false)
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Total: ${partners.size}", style = MaterialTheme.typography.labelLarge)
-                        Text("Online: $onlineCount", style = MaterialTheme.typography.labelLarge, color = ZomatoEmerald, fontWeight = FontWeight.Bold)
-                        Text("Pending KYC: $pendingKycCount", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
+                        Text("Total: ${partners.size}", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                        Text("Online: $onlineCount", style = MaterialTheme.typography.labelLarge, color = ZomatoEmerald, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text("Pending KYC: $pendingKycCount", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -116,9 +127,27 @@ fun AdminDeliveryPartnersTab(
             items(openOrders.take(8), key = { "disp_${it.id}" }) { ord ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${ord.vendorName} → ${ord.customerName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(ord.status, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${ord.vendorName} → ${ord.customerName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                ord.status.replace("_", " "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         Text(
                             "PIN ${ord.pinCode} • Rider: ${ord.partnerName.ifBlank { "Unassigned" }} • Payout ${FormatUtils.inr(ord.partnerPayoutAmount)}",
@@ -131,7 +160,7 @@ fun AdminDeliveryPartnersTab(
                             ) {
                                 Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Auto-Dispatch")
+                                Text("Auto-Dispatch", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                             Button(
                                 onClick = { assignOrderTarget = ord },
@@ -436,24 +465,29 @@ private fun AdminEditPartnerDialog(
                 HorizontalDivider()
                 Text("KYC Verification Badges", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Govt ID Verified")
+                    Text("Govt ID Verified", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = kycId, onCheckedChange = { kycId = it })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Driving License Verified")
+                    Text("Driving License Verified", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = kycLicense, onCheckedChange = { kycLicense = it })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Bank / Payout Verified")
+                    Text("Bank / Payout Verified", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = kycBank, onCheckedChange = { kycBank = it })
                 }
                 HorizontalDivider()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Account Approved")
+                    Text("Account Approved", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = approved, onCheckedChange = { approved = it })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Blocked")
+                    Text("Blocked", modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Switch(checked = blocked, onCheckedChange = { blocked = it })
                 }
             }

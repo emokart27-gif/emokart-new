@@ -388,12 +388,15 @@ body {
 .item-title {
   font-weight: 700;
   font-size: 0.95rem;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .item-meta {
   font-size: 0.83rem;
   color: var(--text-muted);
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .badge-row {
@@ -411,6 +414,7 @@ body {
   font-weight: 700;
   background: var(--surface-alt);
   color: var(--text);
+  white-space: nowrap;
 }
 
 .badge-success {
@@ -443,7 +447,7 @@ body {
 
 .two-col-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 14px;
 }
 

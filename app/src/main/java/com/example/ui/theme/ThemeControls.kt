@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonElevation
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -27,6 +29,39 @@ import androidx.compose.material3.Switch as M3Switch
  * Centralized accessible button & switch color presets for the Material 3 Dark Red color system.
  */
 object AahareeControlDefaults {
+
+    /**
+     * Compact yet spacious Material 3 button padding so button labels never wrap mid-word
+     * on compact phone screens while preserving 48dp minimum touch targets.
+     */
+    val DefaultButtonPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+
+    /**
+     * High-contrast FilterChip colors that stay clearly visible even inside secondaryContainer cards
+     * in both Day and Night modes.
+     */
+    @Composable
+    fun filterChipColors(): SelectableChipColors {
+        return FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+            labelColor = MaterialTheme.colorScheme.onSurface
+        )
+    }
+
+    /**
+     * Visible border for both selected and unselected FilterChips in Day and Night modes.
+     */
+    @Composable
+    fun filterChipBorder(selected: Boolean, enabled: Boolean = true): BorderStroke {
+        return if (selected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f))
+        }
+    }
 
     /**
      * Accent / Promo / Pending status action buttons (#B45309 background, #FFFFFF text).
@@ -114,7 +149,7 @@ fun Button(
     colors: ButtonColors? = null,
     elevation: ButtonElevation? = ButtonDefaults.buttonElevation(),
     border: BorderStroke? = null,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = AahareeControlDefaults.DefaultButtonPadding,
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -172,7 +207,7 @@ fun OutlinedButton(
     colors: ButtonColors? = null,
     elevation: ButtonElevation? = null,
     border: BorderStroke? = null,
-    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = AahareeControlDefaults.DefaultButtonPadding,
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit
 ) {

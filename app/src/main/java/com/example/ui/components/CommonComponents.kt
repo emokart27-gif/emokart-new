@@ -611,12 +611,14 @@ fun DeliveryLocationBanner(
             FilledTonalButton(
                 onClick = onOpenLocationPicker,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(40.dp).testTag("open_location_picker_button")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("open_location_picker_button")
             ) {
                 Text(
                     text = if (hasLocation) "Change" else "Set",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

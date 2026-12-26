@@ -448,6 +448,7 @@ private fun BillDetailRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CustomerTrackOrdersTab(
     orders: List<Order>,
@@ -475,7 +476,14 @@ fun CustomerTrackOrdersTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(strings.trackOrders, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    strings.trackOrders,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
                 SosEmergencyPillButton(onClick = onOpenSos)
             }
         }
@@ -566,17 +574,18 @@ fun CustomerTrackOrdersTab(
                                         )
                                     }
                                     if (activeGateways.isNotEmpty()) {
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             activeGateways.forEach { gw ->
                                                 val method = paymentGatewayConfig.methodsFor(gw).firstOrNull() ?: GatewayPaymentMethod.UPI
                                                 Button(
                                                     onClick = { onRetryPendingPayment(order, gw, method) },
-                                                    modifier = Modifier.weight(1f).testTag("retry_order_${order.id}_${gw.code.lowercase()}")
+                                                    modifier = Modifier.testTag("retry_order_${order.id}_${gw.code.lowercase()}")
                                                 ) {
-                                                    Text("Pay via ${gw.displayName}")
+                                                    Text("Pay via ${gw.displayName}", maxLines = 1, softWrap = false)
                                                 }
                                             }
                                         }
@@ -631,15 +640,19 @@ fun CustomerTrackOrdersTab(
                             LiveDeliveryTrackerCard(order = order, googleMapsApiKey = googleMapsApiKey)
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
                                 Button(
                                     onClick = { onOpenChat(order) },
-                                    modifier = Modifier.weight(1f).testTag("open_chat_${order.id}")
+                                    modifier = Modifier.testTag("open_chat_${order.id}")
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Live Chat")
+                                    Text("Live Chat", maxLines = 1, softWrap = false)
                                 }
                             }
                             if (OrderBillPdfGenerator.isBillDownloadAllowed(order)) {
@@ -649,15 +662,17 @@ fun CustomerTrackOrdersTab(
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = "View and download bill PDF", modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Bill")
+                                    Text("Bill", maxLines = 1, softWrap = false)
                                 }
                             }
                             if (order.status in listOf("PLACED", "PAYMENT_PENDING", "ACCEPTED", "PREPARING")) {
                                 OutlinedButton(
                                     onClick = { cancelTargetOrder = order },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                                     modifier = Modifier.testTag("cancel_order_${order.id}")
                                 ) {
-                                    Text("Cancel")
+                                    Text("Cancel", maxLines = 1, softWrap = false)
                                 }
                             }
                         }

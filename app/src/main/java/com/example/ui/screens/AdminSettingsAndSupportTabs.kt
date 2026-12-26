@@ -8,6 +8,8 @@ import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LedgerTransaction
 import com.example.model.LegalSettings
@@ -65,6 +68,7 @@ import com.example.model.WithdrawalRequest
 import com.example.util.FormatUtils
 import com.example.viewmodel.EmoKartViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminPayoutsAndLedgerTab(
     vm: EmoKartViewModel,
@@ -80,9 +84,17 @@ fun AdminPayoutsAndLedgerTab(
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${w.requesterName} (${w.role})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${w.requesterName} (${w.role})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(FormatUtils.inr(w.amount), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(FormatUtils.inr(w.amount), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             PayoutStatusBadge(w.status)
                         }
                     }
@@ -99,25 +111,27 @@ fun AdminPayoutsAndLedgerTab(
                         )
                     }
                     if (w.status in listOf("PENDING", "PROCESSING", "APPROVED")) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             if (w.status == "PENDING") {
                                 OutlinedButton(
-                                    onClick = { vm.adminUpdateWithdrawal(w, "PROCESSING", "Transfer initiated by Admin") },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Process") }
+                                    onClick = { vm.adminUpdateWithdrawal(w, "PROCESSING", "Transfer initiated by Admin") }
+                                ) { Text("Process", maxLines = 1, softWrap = false) }
                             }
                             Button(
                                 onClick = {
                                     val utr = "UTR${System.currentTimeMillis() % 10000000}"
                                     vm.adminUpdateWithdrawal(w, "PAID", "Transferred by Admin", payoutReference = utr)
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Mark Paid") }
+                                }
+                            ) { Text("Mark Paid", maxLines = 1, softWrap = false) }
                             OutlinedButton(
                                 onClick = { vm.adminUpdateWithdrawal(w, "FAILED", "Transfer failed") },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Fail") }
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                            ) { Text("Fail", maxLines = 1, softWrap = false) }
                         }
                     }
                 }
@@ -140,6 +154,7 @@ fun AdminPayoutsAndLedgerTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminOrdersAndSupportTab(
     vm: EmoKartViewModel,
@@ -152,9 +167,27 @@ fun AdminOrdersAndSupportTab(
         items(orders, key = { it.id }) { order ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${order.vendorName} → ${order.customerName}", style = MaterialTheme.typography.titleSmall)
-                        Text(order.status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${order.vendorName} → ${order.customerName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            order.status.replace("_", " "),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     Text(
                         "Total ${FormatUtils.inr(order.totalAmount)} (${order.paymentMethod}) • Comm ${FormatUtils.inr(order.commissionAmount)} (${order.commissionPercent}%) • PlatFee ${FormatUtils.inr(order.platformFee)} • Tax ${FormatUtils.inr(order.gstAmount + order.tcsAmount + order.vendorTdsAmount + order.riderTdsAmount)}",
@@ -167,33 +200,38 @@ fun AdminOrdersAndSupportTab(
                             color = MaterialTheme.colorScheme.secondary
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
                             OutlinedButton(
                                 onClick = { onOpenChat(order) },
-                                modifier = Modifier.weight(1f).testTag("admin_chat_${order.id}")
+                                modifier = Modifier.testTag("admin_chat_${order.id}")
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Live Chat")
+                                Text("Live Chat", maxLines = 1, softWrap = false)
                             }
                         }
                         if (order.partnerAuthUid.isBlank() && order.status in listOf("PLACED", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP")) {
-                            OutlinedButton(onClick = { vm.dispatchNearestPartner(order) }, modifier = Modifier.weight(1f)) {
-                                Text("Auto-Dispatch")
+                            OutlinedButton(onClick = { vm.dispatchNearestPartner(order) }) {
+                                Text("Auto-Dispatch", maxLines = 1, softWrap = false)
                             }
                         }
                         if (order.status !in listOf("DELIVERED", "CANCELLED", "REFUNDED")) {
-                            Button(onClick = { vm.updateOrderStatus(order, "DELIVERED") }, modifier = Modifier.weight(1f)) {
-                                Text("Delivered")
+                            Button(onClick = { vm.updateOrderStatus(order, "DELIVERED") }) {
+                                Text("Delivered", maxLines = 1, softWrap = false)
                             }
                         }
                         if (order.status != "REFUNDED") {
                             OutlinedButton(
                                 onClick = { vm.adminRefundOrder(order, "Admin-issued refund") },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                             ) {
-                                Text("Refund")
+                                Text("Refund", maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -242,7 +280,8 @@ fun AdminReferEarnTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Refer & Earn Management", style = MaterialTheme.typography.headlineSmall)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Enable Refer & Earn Program")
+                        Text("Enable Refer & Earn Program", modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
                         Switch(checked = enabled, onCheckedChange = { enabled = it })
                     }
                     OutlinedTextField(value = referrerBonus, onValueChange = { referrerBonus = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Referrer Bonus (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -252,19 +291,24 @@ fun AdminReferEarnTab(
                             vm.adminSaveReferEarn(enabled, referrerBonus.toDoubleOrNull() ?: 50.0, refereeBonus.toDoubleOrNull() ?: 30.0)
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Save Refer & Earn Settings") }
+                    ) { Text("Save Refer & Earn Settings", maxLines = 1, softWrap = false) }
                 }
             }
         }
         item { Text("Referral Activity (${referrals.size})", style = MaterialTheme.typography.titleMedium) }
         items(referrals, key = { it.id }) { ref ->
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("${ref.refereeName} used ${ref.codeUsed}", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${ref.refereeName} used ${ref.codeUsed}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(FormatUtils.dateTime(ref.createdAt), style = MaterialTheme.typography.labelSmall)
                     }
-                    Text(FormatUtils.inr(ref.rewardAmount), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(FormatUtils.inr(ref.rewardAmount), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1, softWrap = false)
                 }
             }
         }

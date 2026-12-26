@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.Order
@@ -90,6 +91,7 @@ import com.example.ui.components.DietaryTypeBadge
 import com.example.ui.components.OrderPrepTimePickerDialog
 import com.example.ui.components.ProductOrVendorImage
 import com.example.ui.components.VendorScheduleAndPrepDialog
+import com.example.ui.theme.AahareeControlDefaults
 import com.example.ui.theme.ZomatoAmber
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
@@ -221,7 +223,12 @@ fun VendorDashboardQueueTab(
                                     ) {
                                         Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Resume Orders")
+                                        Text(
+                                            "Resume Orders",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 } else {
                                     OutlinedButton(
@@ -231,11 +238,16 @@ fun VendorDashboardQueueTab(
                                     ) {
                                         Icon(Icons.Rounded.PauseCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Pause Rush-Hour Orders")
+                                        Text(
+                                            "Pause Orders",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Row(
@@ -252,7 +264,9 @@ fun VendorDashboardQueueTab(
                                         Text(
                                             if (vendor.fssaiVerified) "FSSAI Verified" else "KYC Pending",
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -285,11 +299,14 @@ fun VendorDashboardQueueTab(
                                     tint = ZomatoEmerald
                                 )
                                 Text(
-                                    text = "Order Prep Time: ${vendor.defaultPrepTimeMinutes} mins",
+                                    text = "Prep Time: ${vendor.defaultPrepTimeMinutes} mins",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Spacer(Modifier.width(8.dp))
                             OutlinedButton(
                                 onClick = { showScheduleDialog = true },
                                 modifier = Modifier
@@ -298,7 +315,11 @@ fun VendorDashboardQueueTab(
                             ) {
                                 Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (vendor.autoScheduleEnabled) "Auto Schedule ✓" else "Set Schedule")
+                                Text(
+                                    text = if (vendor.autoScheduleEnabled) "Schedule ✓" else "Set Schedule",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                         FlowRow(
@@ -306,10 +327,20 @@ fun VendorDashboardQueueTab(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             VendorScheduleUtils.PREP_TIME_PRESETS.forEach { preset ->
+                                val isSelected = vendor.defaultPrepTimeMinutes == preset
                                 FilterChip(
-                                    selected = vendor.defaultPrepTimeMinutes == preset,
+                                    selected = isSelected,
                                     onClick = { vm.vendorUpdateDefaultPrepTime(vendor, preset) },
-                                    label = { Text("${preset}m") },
+                                    colors = AahareeControlDefaults.filterChipColors(),
+                                    border = AahareeControlDefaults.filterChipBorder(selected = isSelected),
+                                    label = {
+                                        Text(
+                                            "${preset}m",
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("vendor_dashboard_prep_$preset")
@@ -591,9 +622,22 @@ private fun VendorLiveOrderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("${order.customerName} (#${order.id.takeLast(6)})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("${order.paymentMethod} • PIN ${order.pinCode}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "${order.customerName} (#${order.id.takeLast(6)})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "${order.paymentMethod} • PIN ${order.pinCode}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                Spacer(Modifier.width(8.dp))
                 com.example.ui.components.OrderStatusBadge(statusRaw = order.status)
             }
 
@@ -648,17 +692,25 @@ private fun VendorLiveOrderCard(
                         "Subtotal: ${FormatUtils.inr(order.subtotal)} • Packaging: ${FormatUtils.inr(order.packagingFee)} • Comm (${order.commissionPercent}%): -${FormatUtils.inr(order.commissionAmount)}",
                         style = MaterialTheme.typography.labelSmall
                     )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             "Net Merchant Payout: ${FormatUtils.inr(order.vendorNetAmount)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = ZomatoEmerald,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         order.prepTimeMinutes?.let { prep ->
+                            Spacer(Modifier.width(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(12.dp))
-                                Text("${prep}m prep", style = MaterialTheme.typography.labelSmall)
+                                Text("${prep}m prep", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -681,34 +733,40 @@ private fun VendorLiveOrderCard(
             }
 
             // Controlled State Transition Action Buttons
-            if (primaryNext != null || (order.status in setOf("PREPARING", "READY_FOR_PICKUP") && order.partnerAuthUid.isBlank()) || canCancel) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (primaryNext != null) {
-                        val actionLabel = when (primaryNext) {
-                            "ACCEPTED" -> "Accept Order"
-                            "PREPARING" -> "Start Preparing"
-                            "READY_FOR_PICKUP" -> "Ready for Pickup"
-                            else -> primaryNext
-                        }
-                        Button(
-                            onClick = { onAdvance(primaryNext) },
-                            modifier = Modifier.weight(1f).testTag("vendor_advance_${order.id}")
-                        ) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(actionLabel)
-                        }
-                    } else if (order.status == "READY_FOR_PICKUP" && order.partnerAuthUid.isBlank()) {
-                        Button(
-                            onClick = onPingRider,
-                            modifier = Modifier.weight(1f).testTag("vendor_ping_partner_${order.id}")
-                        ) { Text("Ping Nearby Rider") }
-                    }
+            if (primaryNext != null) {
+                val actionLabel = when (primaryNext) {
+                    "ACCEPTED" -> "Accept Order"
+                    "PREPARING" -> "Start Preparing"
+                    "READY_FOR_PICKUP" -> "Ready for Pickup"
+                    else -> primaryNext
+                }
+                Button(
+                    onClick = { onAdvance(primaryNext) },
+                    modifier = Modifier.fillMaxWidth().testTag("vendor_advance_${order.id}")
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(actionLabel, maxLines = 1, softWrap = false)
+                }
+            } else if (order.status == "READY_FOR_PICKUP" && order.partnerAuthUid.isBlank()) {
+                Button(
+                    onClick = onPingRider,
+                    modifier = Modifier.fillMaxWidth().testTag("vendor_ping_partner_${order.id}")
+                ) { Text("Ping Nearby Rider", maxLines = 1, softWrap = false) }
+            }
+
+            val hasSecondaryActions = (order.status == "PREPARING" && order.partnerAuthUid.isBlank()) || canAdjustPrep || canCancel
+            if (hasSecondaryActions) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (order.status == "PREPARING" && order.partnerAuthUid.isBlank()) {
                         OutlinedButton(
                             onClick = onPingRider,
                             modifier = Modifier.testTag("vendor_ping_partner_${order.id}")
-                        ) { Text("Ping Rider") }
+                        ) { Text("Ping Rider", maxLines = 1, softWrap = false) }
                     }
                     if (canAdjustPrep) {
                         OutlinedButton(
@@ -719,16 +777,23 @@ private fun VendorLiveOrderCard(
                         ) {
                             Icon(Icons.Rounded.Timer, contentDescription = "Set Prep Time", modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(order.prepTimeMinutes?.let { "${it}m" } ?: "Prep")
+                            Text(
+                                order.prepTimeMinutes?.let { "Prep ${it}m" } ?: "Set Prep",
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                     if (canCancel) {
                         OutlinedButton(
                             onClick = onRequestCancel,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                             modifier = Modifier.testTag("vendor_cancel_${order.id}")
                         ) {
                             Icon(Icons.Rounded.Cancel, contentDescription = "Cancel Order", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Cancel", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -739,7 +804,7 @@ private fun VendorLiveOrderCard(
                     OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f).testTag("vendor_chat_${order.id}")) {
                         Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Live Chat")
+                        Text("Live Chat", maxLines = 1, softWrap = false)
                     }
                 }
                 OutlinedButton(
@@ -752,7 +817,7 @@ private fun VendorLiveOrderCard(
                 ) {
                     Icon(Icons.Rounded.Flag, contentDescription = "Flag Dispute", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Dispute")
+                    Text("Dispute", maxLines = 1, softWrap = false)
                 }
             }
         }

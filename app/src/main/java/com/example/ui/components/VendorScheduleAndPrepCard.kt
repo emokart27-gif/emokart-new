@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Vendor
 import com.example.model.VendorScheduleUtils
+import com.example.ui.theme.AahareeControlDefaults
 import com.example.ui.theme.ZomatoEmerald
 
 /**
@@ -272,7 +273,9 @@ fun VendorScheduleAndPrepSection(
                                 onOpeningTimeChange(openMin)
                                 onClosingTimeChange(closeMin)
                             },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = AahareeControlDefaults.filterChipColors(),
+                            border = AahareeControlDefaults.filterChipBorder(selected = selected),
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
@@ -337,6 +340,8 @@ fun VendorScheduleAndPrepSection(
                                 }
                                 onOpenDaysChange(next)
                             },
+                            colors = AahareeControlDefaults.filterChipColors(),
+                            border = AahareeControlDefaults.filterChipBorder(selected = isOpenDay),
                             leadingIcon = if (isOpenDay) {
                                 { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
                             } else null,
@@ -344,7 +349,9 @@ fun VendorScheduleAndPrepSection(
                                 Text(
                                     text = "${VendorScheduleUtils.dayShortLabel(dayCode)} ${if (isOpenDay) "Open" else "Off"}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isOpenDay) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (isOpenDay) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             },
                             modifier = Modifier
@@ -448,7 +455,7 @@ fun VendorScheduleAndPrepSection(
                     ) {
                         Icon(Icons.Rounded.Remove, contentDescription = "Decrease preparation time by 5 minutes", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("5m")
+                        Text("5m", maxLines = 1, softWrap = false)
                     }
 
                     OutlinedTextField(
@@ -462,7 +469,7 @@ fun VendorScheduleAndPrepSection(
                                 }
                             }
                         },
-                        label = { Text("Minutes (5–180)") },
+                        label = { Text("Minutes (5–180)", maxLines = 1) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
@@ -483,7 +490,7 @@ fun VendorScheduleAndPrepSection(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Increase preparation time by 5 minutes", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("5m")
+                        Text("5m", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -493,13 +500,23 @@ fun VendorScheduleAndPrepSection(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     VendorScheduleUtils.PREP_TIME_PRESETS.forEach { preset ->
+                        val isSelected = prepTimeMinutes == preset
                         FilterChip(
-                            selected = prepTimeMinutes == preset,
+                            selected = isSelected,
                             onClick = {
                                 prepInputText = preset.toString()
                                 onPrepTimeMinutesChange(preset)
                             },
-                            label = { Text("${preset}m", fontWeight = if (prepTimeMinutes == preset) FontWeight.Bold else FontWeight.Normal) },
+                            colors = AahareeControlDefaults.filterChipColors(),
+                            border = AahareeControlDefaults.filterChipBorder(selected = isSelected),
+                            label = {
+                                Text(
+                                    "${preset}m",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("vendor_prep_preset_$preset")
@@ -686,29 +703,34 @@ fun OrderPrepTimePickerDialog(
                         onClick = { selectedPrep = VendorScheduleUtils.clampPrepMinutes(selectedPrep - 5) },
                         enabled = selectedPrep > VendorScheduleUtils.MIN_PREP_MINUTES,
                         modifier = Modifier.heightIn(min = 48.dp).testTag("order_prep_dialog_minus")
-                    ) { Text("-5 min") }
+                    ) { Text("-5m", maxLines = 1, softWrap = false) }
                     Text(
                         text = "$selectedPrep mins",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = ZomatoEmerald,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     OutlinedButton(
                         onClick = { selectedPrep = VendorScheduleUtils.clampPrepMinutes(selectedPrep + 5) },
                         enabled = selectedPrep < VendorScheduleUtils.MAX_PREP_MINUTES,
                         modifier = Modifier.heightIn(min = 48.dp).testTag("order_prep_dialog_plus")
-                    ) { Text("+5 min") }
+                    ) { Text("+5m", maxLines = 1, softWrap = false) }
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     VendorScheduleUtils.PREP_TIME_PRESETS.forEach { preset ->
+                        val isSelected = selectedPrep == preset
                         FilterChip(
-                            selected = selectedPrep == preset,
+                            selected = isSelected,
                             onClick = { selectedPrep = preset },
-                            label = { Text("${preset}m") },
+                            colors = AahareeControlDefaults.filterChipColors(),
+                            border = AahareeControlDefaults.filterChipBorder(selected = isSelected),
+                            label = { Text("${preset}m", maxLines = 1, softWrap = false) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
