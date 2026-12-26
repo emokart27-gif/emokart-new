@@ -460,6 +460,59 @@ data class AppBanner(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+enum class BannerScrollMode(val code: String, val label: String, val description: String) {
+    AUTO_SLIDE(
+        code = "AUTO_SLIDE",
+        label = "Auto Slide (Horizontal)",
+        description = "Slides banners horizontally one by one automatically"
+    ),
+    CONTINUOUS_MARQUEE(
+        code = "CONTINUOUS_MARQUEE",
+        label = "Continuous Running Ticker",
+        description = "Continuously glides banners in a smooth endless ticker"
+    ),
+    FADE_TRANSITION(
+        code = "FADE_TRANSITION",
+        label = "Smooth Crossfade",
+        description = "Fades smoothly from one banner to the next automatically"
+    ),
+    VERTICAL_SLIDE(
+        code = "VERTICAL_SLIDE",
+        label = "Vertical Auto-Scroll",
+        description = "Scrolls banners vertically up one by one automatically"
+    ),
+    MANUAL_ONLY(
+        code = "MANUAL_ONLY",
+        label = "Manual Swipe Only",
+        description = "No automatic movement — customers swipe manually"
+    );
+
+    companion object {
+        val allowedCodes: Set<String> = entries.map { it.code }.toSet()
+
+        fun fromCode(raw: String?): BannerScrollMode =
+            entries.firstOrNull { it.code.equals(raw?.trim(), ignoreCase = true) } ?: AUTO_SLIDE
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class BannerDisplaySettings(
+    val scrollMode: String = BannerScrollMode.AUTO_SLIDE.code,
+    val autoPlayEnabled: Boolean = true,
+    val intervalSeconds: Int = 4,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedScrollMode(): BannerScrollMode = BannerScrollMode.fromCode(scrollMode)
+
+    fun effectiveIntervalSeconds(): Int = intervalSeconds.coerceIn(2, 15)
+
+    fun effectiveIntervalMillis(): Long = effectiveIntervalSeconds() * 1000L
+
+    fun isAutoRunning(): Boolean =
+        autoPlayEnabled && resolvedScrollMode() != BannerScrollMode.MANUAL_ONLY
+}
+
 data class CartItem(
     val product: Product,
     val quantity: Int

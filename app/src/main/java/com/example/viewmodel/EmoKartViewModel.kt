@@ -14,6 +14,8 @@ import com.example.model.AppBanner
 import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
 import com.example.model.AuthorizedReviewAdmin
+import com.example.model.BannerDisplaySettings
+import com.example.model.BannerScrollMode
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -379,6 +381,15 @@ class EmoKartViewModel(
                     repository.observeActiveAppBanners()
                 }
             }.safeStateIn(emptyList(), "app_banners")
+
+    val bannerDisplaySettings: StateFlow<BannerDisplaySettings> =
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_BANNERS in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) demoAdminStore.bannerDisplaySettings
+                else repository.observeBannerDisplaySettings()
+            }.safeStateIn(BannerDisplaySettings(), "banner_settings")
 
     val activeCoupons: StateFlow<List<CouponOffer>> =
         demoAdminStore.editedScopes
@@ -4389,6 +4400,30 @@ class EmoKartViewModel(
             repository.deleteAppBanner(bannerId)
                 .onSuccess { showMessage("Banner removed") }
                 .onFailure { showMessage(it.localizedMessage ?: "Delete failed", true) }
+        }
+    }
+
+    fun adminSaveBannerDisplaySettings(
+        scrollMode: BannerScrollMode,
+        autoPlayEnabled: Boolean,
+        intervalSeconds: Int
+    ) {
+        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
+        val clamped = intervalSeconds.coerceIn(2, 15)
+        val next = BannerDisplaySettings(
+            scrollMode = scrollMode.code,
+            autoPlayEnabled = autoPlayEnabled,
+            intervalSeconds = clamped
+        )
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.saveBannerDisplaySettings(next)
+            showMessage("Banner running style set to ${scrollMode.label}! (Live in App)")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveBannerDisplaySettings(next)
+                .onSuccess { showMessage("Banner running style updated to ${scrollMode.label}!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to save banner settings", true) }
         }
     }
 

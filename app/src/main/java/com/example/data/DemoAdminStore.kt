@@ -5,6 +5,8 @@ import com.example.model.AdminAuditLog
 import com.example.model.AppBanner
 import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
+import com.example.model.BannerDisplaySettings
+import com.example.model.BannerScrollMode
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
 import com.example.model.CatalogCategory
@@ -115,6 +117,7 @@ class DemoAdminStore {
     val categories = MutableStateFlow(seedCategories())
     val subCategories = MutableStateFlow(seedSubCategories())
     val banners = MutableStateFlow(seedBanners())
+    val bannerDisplaySettings = MutableStateFlow(BannerDisplaySettings())
     val coupons = MutableStateFlow(seedCoupons())
     val commissionAuditLogs = MutableStateFlow(seedCommissionAuditLogs())
     val adminAuditLogs = MutableStateFlow(seedAdminAuditLogs())
@@ -224,6 +227,7 @@ class DemoAdminStore {
         categories.value = seedCategories()
         subCategories.value = seedSubCategories()
         banners.value = seedBanners()
+        bannerDisplaySettings.value = BannerDisplaySettings()
         coupons.value = seedCoupons()
         commissionAuditLogs.value = seedCommissionAuditLogs()
         adminAuditLogs.value = seedAdminAuditLogs()
@@ -614,6 +618,15 @@ class DemoAdminStore {
 
     fun deleteBanner(bannerId: String) {
         banners.update { list -> list.filterNot { it.id == bannerId } }
+        markScopeEdited(SCOPE_BANNERS)
+    }
+
+    fun saveBannerDisplaySettings(settings: BannerDisplaySettings) {
+        bannerDisplaySettings.value = settings.copy(
+            scrollMode = BannerScrollMode.fromCode(settings.scrollMode).code,
+            intervalSeconds = settings.intervalSeconds.coerceIn(2, 15),
+            updatedAt = Timestamp.now()
+        )
         markScopeEdited(SCOPE_BANNERS)
     }
 

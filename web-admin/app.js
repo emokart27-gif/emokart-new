@@ -48,6 +48,7 @@ import {
   populateMapsConfigForm,
   populateLegalForm,
   populateAppReleaseForm,
+  populateBannerSettingsForm,
   populateProductFormOptions,
   renderAuthorizedReviewAdmins,
 } from "./forms.js";
@@ -83,6 +84,7 @@ export const state = {
   mapsConfig: null,
   legal: null,
   appRelease: null,
+  bannerSettings: null,
   authorizedReviewAdmins: [],
   isPrimaryAdmin: false,
   syncErrors: {},
@@ -473,6 +475,10 @@ function startRealtimeSubscriptions() {
   watchSettingDoc("app_release", (data) => {
     state.appRelease = data;
     populateAppReleaseForm();
+  });
+  watchSettingDoc("banner_settings", (data) => {
+    state.bannerSettings = data;
+    populateBannerSettingsForm();
   });
 
   if (state.isPrimaryAdmin) {

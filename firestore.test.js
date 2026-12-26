@@ -3532,6 +3532,59 @@ test("Live chat allowed ONLY for active orders; denied before order, PAYMENT_PEN
   );
 });
 
+test("Admin can configure app_settings/banner_settings while customers can read but not mutate", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastDate();
+
+  for (const mode of ["AUTO_SLIDE", "CONTINUOUS_MARQUEE", "FADE_TRANSITION", "VERTICAL_SLIDE", "MANUAL_ONLY"]) {
+    await assertSucceeds(
+      adminDb.collection("app_settings").doc("banner_settings").set({
+        scrollMode: mode,
+        autoPlayEnabled: mode !== "MANUAL_ONLY",
+        intervalSeconds: 4,
+        updatedAt: now,
+      })
+    );
+  }
+
+  // Customers and guests can read live banner scrolling settings
+  await assertSucceeds(custDb.collection("app_settings").doc("banner_settings").get());
+  await assertSucceeds(unauthDb.collection("app_settings").doc("banner_settings").get());
+
+  // Invalid scrollMode or out-of-range intervalSeconds rejected even for Admin
+  await assertFails(
+    adminDb.collection("app_settings").doc("banner_settings").set({
+      scrollMode: "INVALID_MODE",
+      autoPlayEnabled: true,
+      intervalSeconds: 4,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_settings").doc("banner_settings").set({
+      scrollMode: "AUTO_SLIDE",
+      autoPlayEnabled: true,
+      intervalSeconds: 1,
+      updatedAt: now,
+    })
+  );
+
+  // Non-admin customers cannot modify banner_settings
+  await assertFails(
+    custDb.collection("app_settings").doc("banner_settings").set({
+      scrollMode: "MANUAL_ONLY",
+      autoPlayEnabled: false,
+      intervalSeconds: 5,
+      updatedAt: now,
+    })
+  );
+});
+
 
 
 

@@ -120,6 +120,7 @@ fun AdminPortalScreen(
     val adminCategories by vm.adminCategories.collectAsStateWithLifecycle()
     val adminSubCategories by vm.adminSubCategories.collectAsStateWithLifecycle()
     val adminBanners by vm.adminAppBanners.collectAsStateWithLifecycle()
+    val bannerDisplaySettings by vm.bannerDisplaySettings.collectAsStateWithLifecycle()
     val adminCoupons by vm.adminAllCoupons.collectAsStateWithLifecycle()
     val legalSettings by vm.legalSettings.collectAsStateWithLifecycle()
     val referSettings by vm.referEarnSettings.collectAsStateWithLifecycle()
@@ -335,7 +336,8 @@ fun AdminPortalScreen(
                     products = products,
                     categories = adminCategories,
                     subCategories = adminSubCategories,
-                    banners = adminBanners
+                    banners = adminBanners,
+                    bannerDisplaySettings = bannerDisplaySettings
                 )
                 12 -> AdminProductsTab(vm = vm, vendors = vendors, products = products)
                 13 -> AdminCommissionEngineTab(

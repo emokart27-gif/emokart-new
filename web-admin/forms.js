@@ -182,6 +182,22 @@ export function populateAppReleaseForm() {
   setVal("relNotes", r.releaseNotes || "");
 }
 
+const ALLOWED_BANNER_SCROLL_MODES = [
+  "AUTO_SLIDE",
+  "CONTINUOUS_MARQUEE",
+  "FADE_TRANSITION",
+  "VERTICAL_SLIDE",
+  "MANUAL_ONLY",
+];
+
+export function populateBannerSettingsForm() {
+  const b = state.bannerSettings || {};
+  const mode = ALLOWED_BANNER_SCROLL_MODES.includes(b.scrollMode) ? b.scrollMode : "AUTO_SLIDE";
+  setVal("bannerScrollMode", mode);
+  setVal("bannerIntervalSeconds", b.intervalSeconds ?? 4);
+  setChk("bannerAutoPlay", b.autoPlayEnabled !== false && mode !== "MANUAL_ONLY");
+}
+
 function getMergedProductCategories() {
   const map = new Map();
   DEFAULT_PRODUCT_CATEGORIES.forEach((c) => map.set(c.code, c.name));
@@ -866,6 +882,33 @@ export function bindAllForms() {
     });
     form.reset();
     showToast("Promo banner published!");
+  });
+
+  // Banner Scrolling & Running Style (live app_settings/banner_settings)
+  const bannerScrollModeEl = document.getElementById("bannerScrollMode");
+  const bannerAutoPlayEl = document.getElementById("bannerAutoPlay");
+  if (bannerScrollModeEl && bannerAutoPlayEl) {
+    bannerScrollModeEl.addEventListener("change", () => {
+      if (bannerScrollModeEl.value === "MANUAL_ONLY") {
+        bannerAutoPlayEl.checked = false;
+      } else {
+        bannerAutoPlayEl.checked = true;
+      }
+    });
+  }
+
+  onForm("bannerSettingsForm", async () => {
+    const rawMode = getStr("bannerScrollMode") || "AUTO_SLIDE";
+    const scrollMode = ALLOWED_BANNER_SCROLL_MODES.includes(rawMode) ? rawMode : "AUTO_SLIDE";
+    const intervalSeconds = Math.max(2, Math.min(15, Math.round(getNum("bannerIntervalSeconds", 4))));
+    const autoPlayEnabled = scrollMode !== "MANUAL_ONLY" && getChk("bannerAutoPlay");
+    await setDoc(doc(state.db, "app_settings", "banner_settings"), {
+      scrollMode,
+      autoPlayEnabled,
+      intervalSeconds,
+      updatedAt: serverTimestamp(),
+    });
+    showToast(`Banner running style updated (${scrollMode.replaceAll("_", " ")})!`);
   });
 
   // Add Coupon

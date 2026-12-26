@@ -351,6 +351,32 @@
             <div id="subCategoriesList" class="stack-list"></div>
           </div>
 
+          <form id="bannerSettingsForm" class="card form-stack section-spacer">
+            <h3 class="card-title">Banner Scrolling &amp; Running Style (Live App Sync)</h3>
+            <p class="muted">Choose how promotional banners run automatically on customer home screens.</p>
+            <div class="grid-2">
+              <label class="field">
+                <span>Banner Scrolling / Running Type</span>
+                <select id="bannerScrollMode" class="input">
+                  <option value="AUTO_SLIDE">Auto Slide (Horizontal Carousel)</option>
+                  <option value="CONTINUOUS_MARQUEE">Continuous Running Ticker</option>
+                  <option value="FADE_TRANSITION">Smooth Crossfade Auto-Run</option>
+                  <option value="VERTICAL_SLIDE">Vertical Auto-Scroll</option>
+                  <option value="MANUAL_ONLY">Manual Swipe Only</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Auto-Run Interval / Speed (2–15 seconds)</span>
+                <input id="bannerIntervalSeconds" type="number" min="2" max="15" step="1" class="input" value="4" required />
+              </label>
+            </div>
+            <label class="checkbox-field">
+              <input id="bannerAutoPlay" type="checkbox" checked />
+              <span>Enable Automatic Banner Running</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Save Banner Running Style</button>
+          </form>
+
           <div class="two-col-grid section-spacer">
             <form id="addBannerForm" class="card form-stack">
               <h3 class="card-title">Add App Promo Banner</h3>

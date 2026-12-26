@@ -33,11 +33,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import com.example.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +51,7 @@ import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppBanner
+import com.example.model.BannerDisplaySettings
+import com.example.model.BannerScrollMode
 import com.example.model.CatalogCategory
 import com.example.model.CatalogSubCategory
 import com.example.model.Product
@@ -92,7 +98,8 @@ fun AdminCatalogAndBannersTab(
     products: List<Product>,
     categories: List<CatalogCategory>,
     subCategories: List<CatalogSubCategory>,
-    banners: List<AppBanner>
+    banners: List<AppBanner>,
+    bannerDisplaySettings: BannerDisplaySettings = BannerDisplaySettings()
 ) {
     var section by remember { mutableIntStateOf(0) }
     val sectionTitles = listOf(
@@ -443,6 +450,14 @@ fun AdminCatalogAndBannersTab(
                         }
                     }
                 }
+                item {
+                    AdminBannerMotionSettingsCard(
+                        settings = bannerDisplaySettings,
+                        onSave = { mode, autoPlay, intervalSec ->
+                            vm.adminSaveBannerDisplaySettings(mode, autoPlay, intervalSec)
+                        }
+                    )
+                }
                 items(banners, key = { "bnr_${it.id}" }) { banner ->
                     val decoded = remember(banner.imageData) { ImageUtils.decodeBase64ToImageBitmap(banner.imageData) }
                     Card(
@@ -606,6 +621,150 @@ fun AdminCatalogAndBannersTab(
                 editingBanner = null
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminBannerMotionSettingsCard(
+    settings: BannerDisplaySettings,
+    onSave: (BannerScrollMode, Boolean, Int) -> Unit
+) {
+    var selectedMode by remember { mutableStateOf(settings.resolvedScrollMode()) }
+    var autoPlayEnabled by remember { mutableStateOf(settings.autoPlayEnabled) }
+    var intervalSeconds by remember { mutableIntStateOf(settings.effectiveIntervalSeconds()) }
+
+    LaunchedEffect(settings) {
+        selectedMode = settings.resolvedScrollMode()
+        autoPlayEnabled = settings.autoPlayEnabled
+        intervalSeconds = settings.effectiveIntervalSeconds()
+    }
+
+    val isManualMode = selectedMode == BannerScrollMode.MANUAL_ONLY
+    val effectiveAutoPlay = autoPlayEnabled && !isManualMode
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_banner_motion_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayCircle,
+                        contentDescription = "Banner auto-run settings",
+                        tint = if (effectiveAutoPlay) ZomatoEmerald else MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            "Banner Scrolling & Running Style",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (effectiveAutoPlay) "ON • Running automatically (${selectedMode.label})"
+                            else "OFF • Manual swipe only",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (effectiveAutoPlay) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = effectiveAutoPlay,
+                    onCheckedChange = { checked ->
+                        autoPlayEnabled = checked
+                        if (checked && selectedMode == BannerScrollMode.MANUAL_ONLY) {
+                            selectedMode = BannerScrollMode.AUTO_SLIDE
+                        }
+                    },
+                    modifier = Modifier.testTag("admin_banner_autoplay_switch")
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Text(
+                "Scrolling / Running Type",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BannerScrollMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = selectedMode == mode,
+                        onClick = {
+                            selectedMode = mode
+                            autoPlayEnabled = mode != BannerScrollMode.MANUAL_ONLY
+                        },
+                        label = { Text(mode.label) },
+                        modifier = Modifier.testTag("admin_banner_mode_${mode.code.lowercase()}")
+                    )
+                }
+            }
+
+            Text(
+                selectedMode.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!isManualMode) {
+                Text(
+                    if (selectedMode == BannerScrollMode.CONTINUOUS_MARQUEE) {
+                        "Ticker Speed (${intervalSeconds}s cycle — lower is faster)"
+                    } else {
+                        "Auto-Run Interval (${intervalSeconds}s per banner)"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(2, 3, 4, 6, 8, 10).forEach { sec ->
+                        FilterChip(
+                            selected = intervalSeconds == sec,
+                            onClick = { intervalSeconds = sec },
+                            enabled = autoPlayEnabled,
+                            label = { Text("${sec}s") },
+                            modifier = Modifier.testTag("admin_banner_interval_${sec}s")
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = { onSave(selectedMode, autoPlayEnabled && !isManualMode, intervalSeconds) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_save_banner_settings_button"),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Save Banner Running Style", fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 

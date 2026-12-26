@@ -8,6 +8,8 @@ import com.example.model.AppBanner
 import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
 import com.example.model.AuthorizedReviewAdmin
+import com.example.model.BannerDisplaySettings
+import com.example.model.BannerScrollMode
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -2716,6 +2718,37 @@ class EmoKartRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.DELETE, "app_banners/$bannerId")
+        Result.failure(e)
+    }
+
+    fun observeBannerDisplaySettings(): Flow<BannerDisplaySettings> =
+        db.collection("app_settings")
+            .document("banner_settings")
+            .snapshots()
+            .map { snap ->
+                if (!snap.exists()) BannerDisplaySettings()
+                else snap.toObject(BannerDisplaySettings::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: BannerDisplaySettings()
+            }
+            .handleStreamErrors("banner_settings")
+
+    suspend fun saveBannerDisplaySettings(settings: BannerDisplaySettings): Result<Unit> = try {
+        requireUserId()
+        val resolvedMode = BannerScrollMode.fromCode(settings.scrollMode).code
+        val clampedInterval = settings.intervalSeconds.coerceIn(2, 15)
+        db.collection("app_settings").document("banner_settings").set(
+            mapOf(
+                "scrollMode" to resolvedMode,
+                "autoPlayEnabled" to settings.autoPlayEnabled,
+                "intervalSeconds" to clampedInterval,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "app_settings/banner_settings")
         Result.failure(e)
     }
 

@@ -129,6 +129,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.example.model.Account
 import com.example.model.AppBanner
+import com.example.model.BannerDisplaySettings
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CartItem
 import com.example.model.CatalogCategory
@@ -152,6 +153,7 @@ import com.example.payment.GatewayPaymentMethod
 import com.example.payment.PaymentGatewayProvider
 import com.example.payment.PaymentGatewayPublicConfig
 import com.example.ui.components.CategoryVisualAvatar
+import com.example.ui.components.CustomerBannerCarousel
 import com.example.ui.components.CheckoutLegalConsentFooter
 import com.example.ui.components.DeliveryLocationPageDialog
 import com.example.ui.components.DietaryTypeBadge
@@ -229,6 +231,7 @@ fun CustomerPortalScreen(
     val activeCategories by vm.activeCategories.collectAsStateWithLifecycle()
     val activeSubCategories by vm.activeSubCategories.collectAsStateWithLifecycle()
     val activeAppBanners by vm.activeAppBanners.collectAsStateWithLifecycle()
+    val bannerDisplaySettings by vm.bannerDisplaySettings.collectAsStateWithLifecycle()
     val activeCoupons by vm.activeCoupons.collectAsStateWithLifecycle()
     val locationEligibleCoupons by vm.locationEligibleCoupons.collectAsStateWithLifecycle()
     val appliedCouponCode by vm.appliedCouponCode.collectAsStateWithLifecycle()
@@ -606,6 +609,7 @@ fun CustomerPortalScreen(
                     currentPin = currentPin,
                     currentLocality = currentLocality,
                     appBanners = activeAppBanners,
+                    bannerDisplaySettings = bannerDisplaySettings,
                     eligibleCoupons = locationEligibleCoupons,
                     appliedCouponCode = appliedCouponCode,
                     dynamicCategories = activeCategories,
@@ -1290,6 +1294,7 @@ private fun CustomerMarketTab(
     currentPin: String,
     currentLocality: String,
     appBanners: List<AppBanner>,
+    bannerDisplaySettings: BannerDisplaySettings,
     eligibleCoupons: List<CouponOffer>,
     appliedCouponCode: String,
     dynamicCategories: List<CatalogCategory>,
@@ -1388,204 +1393,18 @@ private fun CustomerMarketTab(
             }
         }
 
-        // Dynamic Admin App Banners Auto-Carousel (shows one by one automatically) or Default Hero
+        // Dynamic Admin App Banners Auto-Carousel (respects Admin running/scrolling mode) or Default Hero
         item {
-            if (displayBanners.isNotEmpty()) {
-                val pagerState = rememberPagerState(pageCount = { displayBanners.size })
-                LaunchedEffect(displayBanners.size, pagerState.isScrollInProgress) {
-                    if (displayBanners.size > 1 && !pagerState.isScrollInProgress) {
-                        while (true) {
-                            delay(3500L)
-                            val nextPage = (pagerState.currentPage + 1) % displayBanners.size
-                            pagerState.animateScrollToPage(nextPage)
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HorizontalPager(
-                        state = pagerState,
-                        pageSpacing = 12.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("app_banner_auto_pager")
-                    ) { page ->
-                        val banner = displayBanners[page]
-                        val decodedBanner = remember(banner.imageData) { ImageUtils.decodeBase64ToImageBitmap(banner.imageData) }
-                        val bannerExt = LocalEmoKartExtendedColors.current
-                        val bannerContentDesc = banner.title.ifBlank {
-                            banner.subtitle?.takeIf { it.isNotBlank() }
-                                ?: banner.badgeText?.takeIf { it.isNotBlank() }
-                                ?: "Promotional banner"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(164.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, bannerExt.bannerBorder, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    if (!banner.targetCategoryCode.isNullOrBlank()) {
-                                        val matchedCategoryLabel = categoryDisplayItems.firstOrNull {
-                                            it.code.equals(banner.targetCategoryCode, ignoreCase = true)
-                                        }?.name
-                                        onOpenCategoryPage(
-                                            banner.targetCategoryCode,
-                                            banner.title.ifBlank { matchedCategoryLabel ?: banner.targetCategoryCode }
-                                        )
-                                    } else {
-                                        onChangeLocation()
-                                    }
-                                }
-                                .testTag("app_banner_${banner.id}")
-                        ) {
-                            if (decodedBanner != null) {
-                                Image(
-                                    bitmap = decodedBanner,
-                                    contentDescription = bannerContentDesc,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(R.drawable.img_hero_delivery),
-                                    contentDescription = bannerContentDesc,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                            val cleanBadge = sanitizeBannerOverlayText(banner.badgeText)
-                            val cleanTitle = sanitizeBannerOverlayText(banner.title)
-                            val cleanSubtitle = sanitizeBannerOverlayText(banner.subtitle)
-                            val hasOverlayText = cleanBadge != null || cleanTitle != null || cleanSubtitle != null
-                            val ext = LocalEmoKartExtendedColors.current
-                            if (hasOverlayText) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(
-                                                    ext.bannerScrimStart,
-                                                    ext.bannerScrimEnd
-                                                )
-                                            )
-                                        )
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (cleanBadge != null) {
-                                        Surface(color = ext.amberAccent, shape = RoundedCornerShape(8.dp)) {
-                                            Text(
-                                                cleanBadge,
-                                                color = ext.onAmberAccent,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                    if (cleanTitle != null) {
-                                        Text(
-                                            cleanTitle,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (cleanSubtitle != null) {
-                                        Text(
-                                            cleanSubtitle,
-                                            color = Color.White.copy(alpha = 0.92f),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (displayBanners.size > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            repeat(displayBanners.size) { idx ->
-                                val isCurrent = pagerState.currentPage == idx
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .height(6.dp)
-                                        .width(if (isCurrent) 20.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isCurrent) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                                        )
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                val ext = LocalEmoKartExtendedColors.current
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(155.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, ext.bannerBorder, RoundedCornerShape(12.dp))
-                        .clickable { onChangeLocation() }
-                        .testTag("default_hero_banner")
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_hero_delivery),
-                        contentDescription = "Aaharee Express Delivery",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        ext.bannerScrimStart,
-                                        ext.bannerScrimEnd
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            strings.bannerHeadline,
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            strings.bannerSubtitle,
-                            color = Color.White.copy(alpha = 0.92f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            CustomerBannerCarousel(
+                banners = displayBanners,
+                bannerSettings = bannerDisplaySettings,
+                categoryDisplayItems = categoryDisplayItems,
+                fallbackHeadline = strings.bannerHeadline,
+                fallbackSubtitle = strings.bannerSubtitle,
+                sanitizeOverlayText = ::sanitizeBannerOverlayText,
+                onOpenCategoryPage = onOpenCategoryPage,
+                onChangeLocation = onChangeLocation
+            )
         }
 
         // Compact Location-Based Coupons & Offers Carousel (shows only offers active at customer's location)
