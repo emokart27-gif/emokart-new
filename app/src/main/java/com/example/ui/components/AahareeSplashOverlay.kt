@@ -40,7 +40,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Pure geometry calculator for [AahareeSplashOverlay] so the 9:16 crimson-and-gold splash artwork
+ * Pure geometry calculator for [AahareeSplashOverlay] so the 9:16 crimson-and-silver splash artwork
  * fits cleanly and unclipped across compact phones, tall 20:9/21:9 phones, foldables, tablets,
  * landscape displays, and split-screen multi-window modes.
  */
@@ -58,10 +58,10 @@ object SplashLayoutCalculator {
     const val ARTWORK_HEIGHT_PX = 1344f
     const val ARTWORK_ASPECT = ARTWORK_WIDTH_PX / ARTWORK_HEIGHT_PX // 0.5625 (9:16)
 
-    // Measured pixel bounds of the ornate gold "Aaharee" wordmark inside 756x1344:
-    // 571x162 at (+85, +575) -> horizontally 11.2%..86.8%, vertically 42.8%..54.8%.
-    const val WORDMARK_WIDTH_FRACTION = 571f / 756f
-    const val WORDMARK_HEIGHT_FRACTION = 162f / 1344f
+    // Measured pixel bounds of the ornate silver "Aaharee" wordmark inside 756x1344:
+    // 573x166 at (+84, +574) -> horizontally 11.1%..86.9%, vertically 42.7%..55.1%.
+    const val WORDMARK_WIDTH_FRACTION = 573f / 756f
+    const val WORDMARK_HEIGHT_FRACTION = 166f / 1344f
 
     // Cap artwork render width on giant tablets/ChromeOS so the 756px bitmap stays razor-sharp
     // and well-proportioned without over-stretching.
@@ -212,7 +212,7 @@ fun AahareeSplashOverlay(
             contentAlignment = Alignment.Center
         ) {
             // Artwork container renders freely edge-to-edge behind system bars while centering
-            // the ornate gold "Aaharee" wordmark strictly inside the unobstructed safe viewport.
+            // the ornate silver "Aaharee" wordmark strictly inside the unobstructed safe viewport.
             val visibleBoxW = min(metrics.renderWidthDp, fullWidthDp)
             val visibleBoxH = min(metrics.renderHeightDp, fullHeightDp)
 
@@ -225,7 +225,7 @@ fun AahareeSplashOverlay(
                     .drawWithContent {
                         drawContent()
                         // Alpha-feather strictly outside the measured wordmark bounds
-                        // (wordmark occupies X: 11.2%..86.8%, Y: 42.8%..54.8%)
+                        // (wordmark occupies X: 11.1%..86.9%, Y: 42.7%..55.1%)
                         if (metrics.featherHorizontalEdges) {
                             drawRect(
                                 brush = Brush.horizontalGradient(

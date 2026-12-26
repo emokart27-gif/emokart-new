@@ -109,7 +109,8 @@ object EmoKartNotificationService {
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher_round)
+            .setSmallIcon(R.drawable.ic_aaharee_icon_mono)
+            .setColor(0xFF991B1B.toInt())
             .setContentTitle(alert.title)
             .setContentText(alert.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))

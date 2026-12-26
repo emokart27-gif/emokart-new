@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_crimson_top">#FF3D070C</color>
-    <color name="splash_crimson_mid">#FF560C13</color>
-    <color name="splash_crimson_glow">#FF6B1018</color>
-    <color name="splash_crimson_bottom">#FF3E080D</color>
+    <color name="splash_crimson_top">#FF3B070B</color>
+    <color name="splash_crimson_mid">#FF5C0C13</color>
+    <color name="splash_crimson_glow">#FF6A0F18</color>
+    <color name="splash_crimson_bottom">#FF40060B</color>
 </resources>
