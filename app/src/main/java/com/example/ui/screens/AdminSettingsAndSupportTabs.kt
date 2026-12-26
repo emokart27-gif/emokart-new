@@ -26,17 +26,17 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +57,7 @@ import com.example.model.LedgerTransaction
 import com.example.model.LegalSettings
 import com.example.model.MapsConfigSettings
 import com.example.model.Order
+import com.example.model.OrderChatChannel
 import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
 import com.example.model.SupportTicket
@@ -167,10 +168,15 @@ fun AdminOrdersAndSupportTab(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onOpenChat(order) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Free Chat")
+                        if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                            OutlinedButton(
+                                onClick = { onOpenChat(order) },
+                                modifier = Modifier.weight(1f).testTag("admin_chat_${order.id}")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Live Chat")
+                            }
                         }
                         if (order.partnerAuthUid.isBlank() && order.status in listOf("PLACED", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP")) {
                             OutlinedButton(onClick = { vm.dispatchNearestPartner(order) }, modifier = Modifier.weight(1f)) {
@@ -195,7 +201,7 @@ fun AdminOrdersAndSupportTab(
             }
         }
 
-        item { Text("Support Chat Requests (${tickets.size})", style = MaterialTheme.typography.titleMedium) }
+        item { Text("Support Tickets (${tickets.size})", style = MaterialTheme.typography.titleMedium) }
         items(tickets, key = { it.id }) { t ->
             var reply by remember(t.id) { mutableStateOf(t.adminReply ?: "") }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {

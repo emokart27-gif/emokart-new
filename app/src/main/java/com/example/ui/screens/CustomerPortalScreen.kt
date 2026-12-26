@@ -68,7 +68,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -83,12 +83,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
+import com.example.ui.theme.AahareeControlDefaults
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -139,6 +140,7 @@ import com.example.model.CustomerActiveFilters
 import com.example.model.CustomerFilterConfig
 import com.example.model.CustomerFilterOption
 import com.example.model.DeliverySettings
+import com.example.model.OrderChatChannel
 import com.example.model.OrderFinancialCalculator
 import com.example.model.Product
 import com.example.model.ProductSortOption
@@ -712,8 +714,12 @@ fun CustomerPortalScreen(
                     paymentGatewayConfig = paymentGatewayConfig,
                     cancellationPolicy = cancellationFeePolicy,
                     onOpenChat = { ord ->
-                        chatOrder = ord
-                        vm.openOrderChat(ord.id)
+                        if (OrderChatChannel.isOrderEligibleForFreeChat(ord)) {
+                            chatOrder = ord
+                            vm.openOrderChat(ord.id)
+                        } else {
+                            vm.showMessage(OrderChatChannel.ineligibleReasonFor(ord), true)
+                        }
                     },
                     onCancelOrder = { ord, reason -> vm.cancelCustomerOrder(ord, reason) },
                     onRetryPendingPayment = { ord, gw, method ->
@@ -728,8 +734,12 @@ fun CustomerPortalScreen(
                     transactions = transactions,
                     ratings = ratings,
                     onOpenChat = { ord ->
-                        chatOrder = ord
-                        vm.openOrderChat(ord.id)
+                        if (OrderChatChannel.isOrderEligibleForFreeChat(ord)) {
+                            chatOrder = ord
+                            vm.openOrderChat(ord.id)
+                        } else {
+                            vm.showMessage(OrderChatChannel.ineligibleReasonFor(ord), true)
+                        }
                     },
                     onSubmitOrUpdateRating = { existing, order, stars, comment ->
                         vm.submitOrUpdateRating(existing, order, stars, comment)
@@ -920,13 +930,14 @@ fun CustomerPortalScreen(
         )
     }
 
-    chatOrder?.let { ord ->
+    chatOrder?.let { selectedOrd ->
+        val liveOrd = orders.firstOrNull { it.id == selectedOrd.id } ?: selectedOrd
         OrderChatDialog(
-            order = ord,
+            order = liveOrd,
             viewerRole = "CUSTOMER",
             messages = activeChatMessages,
             currentAuthUid = activeSessionUid,
-            onSendMessage = { channel, text -> vm.sendChatMessage(ord, channel, text) },
+            onSendMessage = { channel, text -> vm.sendChatMessage(liveOrd, channel, text) },
             onDismiss = {
                 chatOrder = null
                 vm.openOrderChat(null)
@@ -2867,6 +2878,7 @@ private fun CustomerCartCheckoutTab(
                                 Button(
                                     onClick = { onApplyCouponCode(couponInput) },
                                     enabled = couponInput.trim().length >= 3,
+                                    colors = AahareeControlDefaults.accentButtonColors(),
                                     modifier = Modifier.height(52.dp).testTag("checkout_apply_coupon_button")
                                 ) {
                                     Text("Apply")

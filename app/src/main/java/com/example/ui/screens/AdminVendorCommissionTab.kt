@@ -34,7 +34,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,10 +42,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -610,7 +610,6 @@ private fun VendorPayoutsDashboardSection(
                         onClick = {
                             vm.adminBatchUpdateWithdrawals(processingList, "PAID", "Batch settled via NEFT/UPI")
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Settle All Processing (${processingList.size} • ${FormatUtils.inr(processingList.sumOf { it.amount })})")
@@ -704,8 +703,7 @@ private fun VendorPayoutsDashboardSection(
                                     onClick = {
                                         val utr = "UTR${System.currentTimeMillis() % 10000000}"
                                         vm.adminUpdateWithdrawal(w, "PAID", "Settled via Admin Dashboard", payoutReference = utr)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald)
+                                    }
                                 ) {
                                     Text("Mark Paid")
                                 }

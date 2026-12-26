@@ -223,7 +223,7 @@ class EmoKartViewModel(
     private val _preferredLanguage = MutableStateFlow(sessionStore?.loadLanguage() ?: "en")
     val preferredLanguage: StateFlow<String> = _preferredLanguage.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(sessionStore?.loadThemeMode() ?: AppThemeMode.SYSTEM)
+    private val _themeMode = MutableStateFlow(sessionStore?.loadThemeMode() ?: AppThemeMode.DAY)
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
 
     // Active Chat Order ID
@@ -1218,23 +1218,11 @@ class EmoKartViewModel(
         }
     }.safeStateIn(PaymentGatewaySecretVault(), "admin_gateway_secrets")
 
-    private fun resolveBuildConfigVaultSecret(): String {
-        val raw = BuildConfig.PAYMENT_VAULT_SECRET.trim()
-        return if (raw.isBlank() || raw == "MY_PAYMENT_VAULT_SECRET") "" else raw
-    }
+    private fun resolveActivePaymentVaultSecret(): String =
+        sessionStore?.loadPaymentVaultSecret().orEmpty().trim()
 
-    private fun resolveActivePaymentVaultSecret(): String {
-        val local = sessionStore?.loadPaymentVaultSecret().orEmpty().trim()
-        if (local.isNotBlank()) return local
-        return resolveBuildConfigVaultSecret()
-    }
-
-    private fun resolveInitialVaultSecretMask(): String {
-        val localMask = sessionStore?.loadPaymentVaultSecretMask().orEmpty().trim()
-        if (localMask.isNotBlank()) return localMask
-        val buildSecret = resolveBuildConfigVaultSecret()
-        return if (buildSecret.isNotBlank()) PaymentCredentialCipher.maskSecret(buildSecret) else ""
-    }
+    private fun resolveInitialVaultSecretMask(): String =
+        sessionStore?.loadPaymentVaultSecretMask().orEmpty().trim()
 
     private val _adminVaultSecretMask = MutableStateFlow(resolveInitialVaultSecretMask())
 
@@ -2956,17 +2944,19 @@ class EmoKartViewModel(
         }
     }
 
-    fun vendorAdvanceOrder(order: Order, nextStatus: String) {
+    fun vendorAdvanceOrder(order: Order, nextStatus: String, customPrepMinutes: Int? = null) {
         val delivery = deliverySettings.value
         val engine = commissionEngineSettings.value
         val vendor = myVendors.value.firstOrNull { it.id == order.vendorId } ?: myVendors.value.firstOrNull()
-        val defaultPrep = vendor?.defaultPrepTimeMinutes ?: 20
+        val defaultPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(
+            customPrepMinutes ?: order.prepTimeMinutes ?: vendor?.defaultPrepTimeMinutes ?: 20
+        )
         viewModelScope.launch {
             repository.vendorAdvanceOrderStatus(order, nextStatus, defaultPrep)
                 .onSuccess {
                     if (nextStatus in setOf("PREPARING", "READY_FOR_PICKUP") && order.partnerAuthUid.isBlank()) {
                         val res = repository.dispatchNearestPartnerForOrder(
-                            order = order.copy(status = nextStatus),
+                            order = order.copy(status = nextStatus, prepTimeMinutes = defaultPrep),
                             dispatchRadiusKm = delivery.partnerDispatchRadiusKm,
                             offerTimeoutSeconds = delivery.offerTimeoutSeconds,
                             codLimitAmount = engine.codLimitAmount
@@ -2978,10 +2968,22 @@ class EmoKartViewModel(
                             showMessage("Order marked ${nextStatus.replace("_", " ")} & queued for nearby riders.")
                         }
                     } else {
-                        showMessage("Order updated to ${nextStatus.replace("_", " ")}")
+                        showMessage(
+                            if (nextStatus == "ACCEPTED") "Order accepted • Est. prep $defaultPrep mins"
+                            else "Order updated to ${nextStatus.replace("_", " ")}"
+                        )
                     }
                 }
                 .onFailure { showMessage(it.localizedMessage ?: "Order update failed", true) }
+        }
+    }
+
+    fun vendorUpdateOrderPrepTime(order: Order, prepTimeMinutes: Int) {
+        val cleanPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(prepTimeMinutes)
+        viewModelScope.launch {
+            repository.vendorUpdateOrderPrepTime(order, cleanPrep)
+                .onSuccess { showMessage("Order #${order.id.takeLast(6)} prep time set to $cleanPrep mins") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to update order prep time", true) }
         }
     }
 
@@ -3101,24 +3103,41 @@ class EmoKartViewModel(
         }
     }
 
+    private fun findLiveOrderById(orderId: String): Order? =
+        adminAllOrders.value.firstOrNull { it.id == orderId }
+            ?: customerOrders.value.firstOrNull { it.id == orderId }
+            ?: vendorOrders.value.firstOrNull { it.id == orderId }
+            ?: partnerAssignedOrders.value.firstOrNull { it.id == orderId }
+
     fun openOrderChat(orderId: String?) {
+        if (orderId.isNullOrBlank()) {
+            _activeChatOrderId.value = null
+            return
+        }
+        val liveOrder = findLiveOrderById(orderId)
+        if (liveOrder != null && !OrderChatChannel.isOrderEligibleForFreeChat(liveOrder)) {
+            _activeChatOrderId.value = null
+            showMessage(OrderChatChannel.ineligibleReasonFor(liveOrder), true)
+            return
+        }
         _activeChatOrderId.value = orderId
     }
 
     fun sendChatMessage(order: Order, channel: OrderChatChannel, text: String) {
         if (text.isBlank()) return
-        if (!OrderChatChannel.isOrderEligibleForFreeChat(order)) {
-            showMessage("Free chat is available only after an order has been placed.", true)
+        val effectiveOrder = findLiveOrderById(order.id) ?: order
+        if (!OrderChatChannel.isOrderEligibleForFreeChat(effectiveOrder)) {
+            showMessage(OrderChatChannel.ineligibleReasonFor(effectiveOrder), true)
             return
         }
         if (_isDemoAdminMode.value) {
-            demoAdminStore.addDemoChatMessage(order, text, channel)
+            demoAdminStore.addDemoChatMessage(effectiveOrder, text, channel)
             return
         }
         val senderName = if (_isAdminSession.value) "Aaharee Admin" else (activeAccount.value?.fullName ?: "User")
         val senderRole = if (_isAdminSession.value) "ADMIN" else (activeAccount.value?.role ?: "CUSTOMER")
         viewModelScope.launch {
-            repository.sendOrderMessage(order, channel, senderName, senderRole, text)
+            repository.sendOrderMessage(effectiveOrder, channel, senderName, senderRole, text)
                 .onFailure { showMessage(it.localizedMessage ?: "Failed to send message", true) }
         }
     }
@@ -3359,6 +3378,10 @@ class EmoKartViewModel(
         cuisineTags: List<String> = vendor.cuisineTags,
         fssaiLicenseNumber: String? = vendor.fssaiLicenseNumber,
         operatingHours: String = vendor.operatingHours,
+        autoScheduleEnabled: Boolean = vendor.autoScheduleEnabled,
+        openingTimeMinutes: Int = vendor.openingTimeMinutes,
+        closingTimeMinutes: Int = vendor.closingTimeMinutes,
+        openDaysOfWeek: List<String> = vendor.effectiveOpenDays(),
         deliveryRadiusKm: Double = vendor.deliveryRadiusKm,
         defaultPrepTimeMinutes: Int = vendor.defaultPrepTimeMinutes,
         payoutUpiOrBank: String? = vendor.payoutUpiOrBank,
@@ -3376,6 +3399,17 @@ class EmoKartViewModel(
             primaryPin = pinCode,
             extraPins = com.example.model.VendorDeliveryPinUtils.extractValidPins(extraPinsCsv)
         )
+        val cleanOpenMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(openingTimeMinutes)
+        val cleanCloseMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(closingTimeMinutes)
+        val cleanDays = com.example.model.VendorScheduleUtils.normalizeOpenDays(openDaysOfWeek, allowEmpty = true)
+        val cleanPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(defaultPrepTimeMinutes)
+        val formattedHours = if (autoScheduleEnabled) {
+            com.example.model.VendorScheduleUtils.formatOperatingHoursSummary(cleanOpenMin, cleanCloseMin, cleanDays)
+        } else {
+            operatingHours.trim().ifBlank {
+                com.example.model.VendorScheduleUtils.formatDailyHoursRange(cleanOpenMin, cleanCloseMin)
+            }
+        }
         val canChangeActive = !vendor.isAdminOverrideLocked()
         val effectiveLat = if (_currentLat.value == 0.0 && _currentLng.value == 0.0) vendor.latitude else _currentLat.value
         val effectiveLng = if (_currentLat.value == 0.0 && _currentLng.value == 0.0) vendor.longitude else _currentLng.value
@@ -3393,9 +3427,13 @@ class EmoKartViewModel(
                 logoData = logoData,
                 cuisineTags = cuisineTags,
                 fssaiLicenseNumber = fssaiLicenseNumber,
-                operatingHours = operatingHours,
+                operatingHours = formattedHours,
+                autoScheduleEnabled = autoScheduleEnabled,
+                openingTimeMinutes = cleanOpenMin,
+                closingTimeMinutes = cleanCloseMin,
+                openDaysOfWeek = cleanDays,
                 deliveryRadiusKm = deliveryRadiusKm,
-                defaultPrepTimeMinutes = defaultPrepTimeMinutes,
+                defaultPrepTimeMinutes = cleanPrep,
                 payoutUpiOrBank = payoutUpiOrBank,
                 ordersPaused = ordersPaused,
                 pauseReason = pauseReason,
@@ -3418,6 +3456,12 @@ class EmoKartViewModel(
                                 pinCode = pinCode.trim(),
                                 servicePinCodes = pins,
                                 locality = locality.trim(),
+                                operatingHours = formattedHours,
+                                autoScheduleEnabled = autoScheduleEnabled,
+                                openingTimeMinutes = cleanOpenMin,
+                                closingTimeMinutes = cleanCloseMin,
+                                openDaysOfWeek = cleanDays,
+                                defaultPrepTimeMinutes = cleanPrep,
                                 active = if (canChangeActive) active else it.active,
                                 ordersPaused = ordersPaused,
                                 pauseReason = pauseReason?.trim()?.takeIf { r -> r.isNotBlank() },
@@ -3426,21 +3470,80 @@ class EmoKartViewModel(
                             )
                         },
                         logType = "VENDOR_UPDATED",
-                        logSummary = "Vendor updated store & ${pins.size} delivery PINs"
+                        logSummary = "Vendor updated store, schedule & ${pins.size} delivery PINs"
                     )
                 }
                 showMessage(
-                    if (canChangeActive) "Storefront & ${pins.size} delivery PIN location(s) saved!"
-                    else "Storefront & ${pins.size} delivery PIN location(s) saved! (Open/Closed locked by Admin)"
+                    if (canChangeActive) "Storefront, schedule & ${pins.size} delivery PIN location(s) saved!"
+                    else "Storefront & schedule saved! (Open/Closed locked by Admin)"
                 )
             }.onFailure { showMessage(it.localizedMessage ?: "Store update failed", true) }
         }
     }
 
-    fun vendorToggleStoreOpen(vendor: Vendor, open: Boolean) {
-        if (vendor.isAdminOverrideLocked()) {
-            return showMessage("Store status is locked by Admin (${vendor.adminStatusOverride}).", true)
+    fun vendorUpdateScheduleAndPrepTime(
+        vendor: Vendor,
+        autoScheduleEnabled: Boolean,
+        openingTimeMinutes: Int,
+        closingTimeMinutes: Int,
+        openDaysOfWeek: List<String>,
+        defaultPrepTimeMinutes: Int
+    ) {
+        val cleanOpenMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(openingTimeMinutes)
+        val cleanCloseMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(closingTimeMinutes)
+        val cleanDays = com.example.model.VendorScheduleUtils.normalizeOpenDays(openDaysOfWeek, allowEmpty = true)
+        val cleanPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(defaultPrepTimeMinutes)
+        val formattedHours = com.example.model.VendorScheduleUtils.formatOperatingHoursSummary(
+            cleanOpenMin,
+            cleanCloseMin,
+            cleanDays
+        )
+        viewModelScope.launch {
+            repository.vendorUpdateScheduleAndPrepTime(
+                vendorId = vendor.id,
+                autoScheduleEnabled = autoScheduleEnabled,
+                openingTimeMinutes = cleanOpenMin,
+                closingTimeMinutes = cleanCloseMin,
+                openDaysOfWeek = cleanDays,
+                defaultPrepTimeMinutes = cleanPrep
+            ).onSuccess {
+                if (demoAdminStore.isScopeEdited(DemoAdminStore.SCOPE_VENDORS)) {
+                    demoAdminStore.updateVendor(
+                        vendorId = vendor.id,
+                        transform = {
+                            it.copy(
+                                autoScheduleEnabled = autoScheduleEnabled,
+                                openingTimeMinutes = cleanOpenMin,
+                                closingTimeMinutes = cleanCloseMin,
+                                openDaysOfWeek = cleanDays,
+                                operatingHours = formattedHours,
+                                defaultPrepTimeMinutes = cleanPrep
+                            )
+                        },
+                        logType = "VENDOR_SCHEDULE_UPDATED",
+                        logSummary = "Updated auto-schedule ($formattedHours) & prep time (${cleanPrep}m)"
+                    )
+                }
+                val modeLabel = if (autoScheduleEnabled) "Auto-schedule ON ($formattedHours)" else "Manual hours saved"
+                showMessage("$modeLabel • Prep time ${cleanPrep}m")
+            }.onFailure {
+                showMessage(it.localizedMessage ?: "Failed to save store schedule", true)
+            }
         }
+    }
+
+    fun vendorUpdateDefaultPrepTime(vendor: Vendor, prepTimeMinutes: Int) {
+        vendorUpdateScheduleAndPrepTime(
+            vendor = vendor,
+            autoScheduleEnabled = vendor.autoScheduleEnabled,
+            openingTimeMinutes = vendor.openingTimeMinutes,
+            closingTimeMinutes = vendor.closingTimeMinutes,
+            openDaysOfWeek = vendor.effectiveOpenDays(),
+            defaultPrepTimeMinutes = prepTimeMinutes
+        )
+    }
+
+    fun vendorToggleStoreOpen(vendor: Vendor, open: Boolean) {
         viewModelScope.launch {
             repository.vendorToggleStoreOpen(vendor, open)
                 .onSuccess { showMessage(if (open) "Store is now OPEN & accepting orders" else "Store is now CLOSED") }
@@ -4700,7 +4803,6 @@ class EmoKartViewModel(
         totalDeliveries: Int,
         approved: Boolean,
         blocked: Boolean,
-        online: Boolean,
         kycIdVerified: Boolean,
         kycLicenseVerified: Boolean,
         kycBankVerified: Boolean
@@ -4727,7 +4829,6 @@ class EmoKartViewModel(
                             totalDeliveries = totalDeliveries,
                             approved = approved,
                             blocked = blocked,
-                            online = online,
                             kycIdVerified = kycIdVerified,
                             kycLicenseVerified = kycLicenseVerified,
                             kycBankVerified = kycBankVerified
@@ -4757,7 +4858,6 @@ class EmoKartViewModel(
                 totalDeliveries = totalDeliveries,
                 approved = approved,
                 blocked = blocked,
-                online = online,
                 kycIdVerified = kycIdVerified,
                 kycLicenseVerified = kycLicenseVerified,
                 kycBankVerified = kycBankVerified
@@ -4955,7 +5055,7 @@ class EmoKartViewModel(
                         vendorStatus = if (suspend) "SUSPENDED" else "ACTIVE",
                         approved = !suspend,
                         blocked = suspend,
-                        adminStatusOverride = if (suspend) "FORCE_CLOSED" else "NONE",
+                        adminStatusOverride = "NONE",
                         complianceNotes = note?.takeIf { n -> n.isNotBlank() } ?: it.complianceNotes
                     )
                 },
@@ -4973,7 +5073,7 @@ class EmoKartViewModel(
                 blocked = suspend,
                 fssaiVerified = vendor.fssaiVerified,
                 complianceNotes = note?.takeIf { it.isNotBlank() } ?: vendor.complianceNotes,
-                adminStatusOverride = if (suspend) "FORCE_CLOSED" else "NONE",
+                adminStatusOverride = "NONE",
                 requireMenuApproval = vendor.requireMenuApproval,
                 rejectionReason = null,
                 actionType = if (suspend) "VENDOR_SUSPENDED" else "VENDOR_REACTIVATED",
@@ -5012,43 +5112,6 @@ class EmoKartViewModel(
                 auditDetails = "FSSAI: ${vendor.fssaiLicenseNumber ?: "N/A"} | Notes: ${notes.trim()}"
             ).onSuccess { showMessage(if (verified) "Compliance verified for ${vendor.shopName}!" else "Compliance verification revoked.") }
                 .onFailure { showMessage(it.localizedMessage ?: "Compliance update failed", true) }
-        }
-    }
-
-    fun adminSetVendorStoreOverride(vendor: Vendor, overrideMode: String, note: String? = null) {
-        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
-        val cleanMode = overrideMode.trim().uppercase().takeIf { it in listOf("NONE", "FORCE_OPEN", "FORCE_CLOSED") } ?: "NONE"
-        val readableMode = when (cleanMode) {
-            "FORCE_OPEN" -> "Force Open"
-            "FORCE_CLOSED" -> "Force Closed"
-            else -> "Normal Schedule"
-        }
-        if (_isDemoAdminMode.value) {
-            demoAdminStore.updateVendor(
-                vendorId = vendor.id,
-                transform = { it.copy(adminStatusOverride = cleanMode) },
-                logType = "STORE_OVERRIDE_CHANGED",
-                logSummary = "Set store status override for ${vendor.shopName} to $readableMode"
-            )
-            showMessage("Store status set to $readableMode for ${vendor.shopName} (Live in App)")
-            return
-        }
-        viewModelScope.launch {
-            repository.adminUpdateVendorGovernance(
-                vendor = vendor,
-                vendorStatus = vendor.effectiveLifecycleStatus(),
-                approved = vendor.approved,
-                blocked = vendor.blocked,
-                fssaiVerified = vendor.fssaiVerified,
-                complianceNotes = vendor.complianceNotes,
-                adminStatusOverride = cleanMode,
-                requireMenuApproval = vendor.requireMenuApproval,
-                rejectionReason = vendor.rejectionReason,
-                actionType = "STORE_OVERRIDE_CHANGED",
-                auditSummary = "Set store status override for ${vendor.shopName} to $readableMode",
-                auditDetails = note?.trim()?.takeIf { it.isNotBlank() }
-            ).onSuccess { showMessage("Store status set to $readableMode for ${vendor.shopName}") }
-                .onFailure { showMessage(it.localizedMessage ?: "Override update failed", true) }
         }
     }
 
@@ -5258,6 +5321,75 @@ class EmoKartViewModel(
         }
     }
 
+    fun adminUpdatePaymentVaultSecret(newPaymentVaultSecret: String) {
+        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
+        val trimmedVaultSecret = newPaymentVaultSecret.trim()
+        if (trimmedVaultSecret.length < 8) {
+            return showMessage("PAYMENT_VAULT_SECRET must be at least 8 characters long.", true)
+        }
+
+        val currentVault = adminPaymentGatewaySecrets.value
+        val previousPassphrase = resolveActivePaymentVaultSecret()
+        var unrotatedCount = 0
+
+        fun rotateCiphertext(existingEnc: String): String {
+            val clean = existingEnc.trim()
+            if (clean.isBlank()) return ""
+            val rotated = PaymentCredentialCipher.reEncrypt(clean, previousPassphrase, trimmedVaultSecret)
+            if (rotated == clean) unrotatedCount++
+            return rotated
+        }
+
+        val nextVault = runCatching {
+            currentVault.copy(
+                razorpayKeySecretEnc = rotateCiphertext(currentVault.razorpayKeySecretEnc),
+                razorpayWebhookSecretEnc = rotateCiphertext(currentVault.razorpayWebhookSecretEnc),
+                paytmMerchantKeyEnc = rotateCiphertext(currentVault.paytmMerchantKeyEnc),
+                paytmWebhookSecretEnc = rotateCiphertext(currentVault.paytmWebhookSecretEnc),
+                encryptionVersion = "AES-256-GCM-v1"
+            )
+        }.getOrElse { err ->
+            return showMessage("Vault key rotation failed: ${err.localizedMessage}", true)
+        }
+
+        val nextMask = PaymentCredentialCipher.maskSecret(trimmedVaultSecret)
+
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.paymentVaultSecretMask.value = nextMask
+            demoAdminStore.paymentGatewaySecretVault.value = nextVault
+            showMessage("Live PAYMENT_VAULT_SECRET updated! (Live in App)")
+            return
+        }
+
+        if (!currentVault.hasAnySavedSecrets()) {
+            runCatching {
+                sessionStore?.savePaymentVaultSecret(trimmedVaultSecret)
+                _adminVaultSecretMask.value = nextMask
+            }.onSuccess {
+                showMessage("Live PAYMENT_VAULT_SECRET saved in hardware Android Keystore! Enter Razorpay/Paytm secrets below whenever ready.")
+            }.onFailure { err ->
+                showMessage(err.localizedMessage ?: "Failed to store vault key in Keystore", true)
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            repository.savePaymentGatewaySecretVaultOnly(nextVault)
+                .onSuccess {
+                    runCatching {
+                        sessionStore?.savePaymentVaultSecret(trimmedVaultSecret)
+                        _adminVaultSecretMask.value = nextMask
+                    }
+                    if (unrotatedCount > 0) {
+                        showMessage("Live PAYMENT_VAULT_SECRET saved on this device! Re-enter your Razorpay/Paytm secrets once below to re-encrypt them under the new key.")
+                    } else {
+                        showMessage("Live PAYMENT_VAULT_SECRET updated & existing gateway keys re-encrypted for your live payment server!")
+                    }
+                }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to update live vault key", true) }
+        }
+    }
+
     fun adminClearPaymentVaultSecret() {
         if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
         if (_isDemoAdminMode.value) {
@@ -5266,9 +5398,8 @@ class EmoKartViewModel(
             return
         }
         sessionStore?.savePaymentVaultSecret("")
-        val fallbackBuild = resolveBuildConfigVaultSecret()
-        _adminVaultSecretMask.value = if (fallbackBuild.isNotBlank()) PaymentCredentialCipher.maskSecret(fallbackBuild) else ""
-        showMessage("Cleared Admin PAYMENT_VAULT_SECRET. Future keys will use device Android Keystore until set again.")
+        _adminVaultSecretMask.value = ""
+        showMessage("Cleared Admin PAYMENT_VAULT_SECRET from this device. You can set a new live key here anytime.")
     }
 
     fun adminInitiateGatewayRefund(

@@ -64,12 +64,36 @@ class AuthAndOrderChatTest {
     }
 
     @Test
-    fun freeChatRequiresPlacedOrder() {
+    fun liveChatAllowedOnlyForActiveOrders() {
+        // Before order / missing id / blank status / pending payment -> NOT eligible
         assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(null))
         assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "", status = "PLACED")))
         assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "")))
-        assertTrue(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "PLACED")))
-        assertTrue(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "DELIVERED")))
+        assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "PAYMENT_PENDING")))
+
+        // Active order lifecycle statuses -> ELIGIBLE
+        val activeStatuses = listOf(
+            "PLACED",
+            "ACCEPTED",
+            "PREPARING",
+            "READY_FOR_PICKUP",
+            "DRIVER_ASSIGNED",
+            "REACHED_SHOP",
+            "PICKED_UP",
+            "OUT_FOR_DELIVERY"
+        )
+        activeStatuses.forEach { status ->
+            assertTrue("Expected $status to allow live chat", OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = status)))
+        }
+
+        // Cancelled & Completed / Refunded orders -> NOT eligible
+        assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "CANCELLED")))
+        assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "DELIVERED")))
+        assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "COMPLETED")))
+        assertFalse(OrderChatChannel.isOrderEligibleForFreeChat(Order(id = "ord_1", status = "REFUNDED")))
+
+        assertTrue(OrderChatChannel.ineligibleReasonFor(Order(id = "ord_1", status = "CANCELLED")).contains("cancelled", ignoreCase = true))
+        assertTrue(OrderChatChannel.ineligibleReasonFor(Order(id = "ord_1", status = "DELIVERED")).contains("completed", ignoreCase = true))
     }
 
     @Test

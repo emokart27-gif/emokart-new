@@ -5,6 +5,7 @@ import com.example.payment.GatewayPaymentMethod
 import com.example.payment.PaymentCredentialCipher
 import com.example.payment.PaymentGatewayProvider
 import com.example.payment.PaymentGatewayPublicConfig
+import com.example.payment.PaymentGatewaySecretVault
 import com.example.payment.PaymentSignatureVerifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,8 @@ class PaymentGatewaySystemTest {
         val cipher2 = PaymentCredentialCipher.encrypt(secret, vaultPassphrase)
 
         assertTrue("Expected v1 AES-GCM envelope", cipher1.startsWith("v1:"))
+        assertTrue(PaymentCredentialCipher.isServerDecryptable(cipher1))
+        assertFalse(PaymentCredentialCipher.isDeviceKeystoreOnly(cipher1))
         assertNotEquals("Each encryption must use a fresh random salt/IV", cipher1, cipher2)
         assertFalse("Ciphertext must never expose plaintext", cipher1.contains(secret))
 
@@ -49,6 +52,36 @@ class PaymentGatewaySystemTest {
         assertNotEquals(encryptedOld, rotated)
         assertEquals(razorpaySecret, PaymentCredentialCipher.decrypt(rotated, newVaultSecret))
         assertEquals("", PaymentCredentialCipher.decrypt(rotated, oldVaultSecret))
+    }
+
+    @Test
+    fun generateStrongVaultSecret_producesUniqueHighEntropyKeysAndTracksVaultStatus() {
+        val key1 = PaymentCredentialCipher.generateStrongVaultSecret(32)
+        val key2 = PaymentCredentialCipher.generateStrongVaultSecret(32)
+
+        assertEquals(32, key1.length)
+        assertEquals(32, key2.length)
+        assertNotEquals("Generated vault secrets must be random", key1, key2)
+        assertTrue(key1.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+
+        val emptyVault = PaymentGatewaySecretVault()
+        assertFalse(emptyVault.hasAnySavedSecrets())
+        assertFalse(emptyVault.allSecretsServerDecryptable())
+        assertFalse(emptyVault.hasDeviceKeystoreOnlySecrets())
+
+        val serverEncryptedVault = PaymentGatewaySecretVault(
+            razorpayKeySecretEnc = PaymentCredentialCipher.encrypt("rzp_live_secret_1234", key1),
+            paytmMerchantKeyEnc = PaymentCredentialCipher.encrypt("ptm_live_key_5678", key1)
+        )
+        assertTrue(serverEncryptedVault.hasAnySavedSecrets())
+        assertTrue(serverEncryptedVault.allSecretsServerDecryptable())
+        assertFalse(serverEncryptedVault.hasDeviceKeystoreOnlySecrets())
+
+        val mixedVault = serverEncryptedVault.copy(
+            razorpayWebhookSecretEnc = "ks1:ivBase64:cipherBase64"
+        )
+        assertFalse(mixedVault.allSecretsServerDecryptable())
+        assertTrue(mixedVault.hasDeviceKeystoreOnlySecrets())
     }
 
     @Test

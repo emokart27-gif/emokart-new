@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +52,7 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,11 +63,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +75,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,17 +83,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.CommissionEngineSettings
 import com.example.model.DeliverySettings
 import com.example.model.Order
+import com.example.model.OrderChatChannel
 import com.example.model.StoreCategory
 import com.example.model.Vendor
 import com.example.model.VendorCommissionCalculator
@@ -99,9 +105,11 @@ import com.example.model.VendorCommissionConfig
 import com.example.model.VendorDashboardMetricsCalculator
 import com.example.model.VendorDeliveryPinUtils
 import com.example.model.VendorDietaryType
+import com.example.model.VendorScheduleUtils
 import com.example.notifications.OrderAlertRinger
 import com.example.ui.components.DietaryTypeBadge
 import com.example.ui.components.VendorMultiPinDeliverySection
+import com.example.ui.components.VendorScheduleAndPrepSection
 import com.example.ui.components.FlagDisputeDialog
 import com.example.ui.components.GoogleAddressAutocompleteField
 import com.example.ui.components.HelpSupportDialog
@@ -121,6 +129,7 @@ import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
 import com.example.util.ImageUtils
 import com.example.viewmodel.EmoKartViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -229,8 +238,15 @@ fun VendorPortalScreen(
                             vendor.shopName,
                             Modifier.size(40.dp).clip(CircleShape)
                         )
-                        Spacer(Modifier.width(10.dp))
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_aaharee_logo),
+                            contentDescription = "Aaharee Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(40.dp).clip(CircleShape)
+                        )
                     }
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         val effectiveRule = remember(vendor, vendorCommissionConfig) {
                             vendor?.let { VendorCommissionCalculator.resolveRule(it, vendorCommissionConfig) }
@@ -302,8 +318,12 @@ fun VendorPortalScreen(
                     withdrawals = withdrawals,
                     defaultPackagingCharge = deliverySettings.defaultPackagingCharge,
                     onOpenChat = { order ->
-                        chatOrder = order
-                        vm.openOrderChat(order.id)
+                        if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                            chatOrder = order
+                            vm.openOrderChat(order.id)
+                        } else {
+                            vm.showMessage(OrderChatChannel.ineligibleReasonFor(order), true)
+                        }
                     },
                     onFlagDispute = { ordId -> disputeTarget = ordId to null }
                 )
@@ -389,13 +409,14 @@ fun VendorPortalScreen(
         )
     }
 
-    chatOrder?.let { ord ->
+    chatOrder?.let { selectedOrd ->
+        val liveOrd = orders.firstOrNull { it.id == selectedOrd.id } ?: selectedOrd
         OrderChatDialog(
-            order = ord,
+            order = liveOrd,
             viewerRole = "VENDOR",
             messages = activeChatMessages,
             currentAuthUid = activeSessionUid,
-            onSendMessage = { channel, text -> vm.sendChatMessage(ord, channel, text) },
+            onSendMessage = { channel, text -> vm.sendChatMessage(liveOrd, channel, text) },
             onDismiss = {
                 chatOrder = null
                 vm.openOrderChat(null)
@@ -407,10 +428,11 @@ fun VendorPortalScreen(
         VendorIncomingOrderAlertModal(
             order = incomingPlacedOrder,
             soundEnabled = account.notificationsEnabled,
-            onAccept = {
+            defaultPrepMinutes = vendor?.defaultPrepTimeMinutes ?: VendorScheduleUtils.DEFAULT_PREP_MINUTES,
+            onAccept = { prepMinutes ->
                 OrderAlertRinger.stopRinging()
                 dismissedIncomingOrderIds = dismissedIncomingOrderIds + incomingPlacedOrder.id
-                vm.vendorAdvanceOrder(incomingPlacedOrder, "ACCEPTED")
+                vm.vendorAdvanceOrder(incomingPlacedOrder, "ACCEPTED", prepMinutes)
             },
             onReject = {
                 OrderAlertRinger.stopRinging()
@@ -823,8 +845,27 @@ private fun VendorStoreProfileTab(
         mutableStateOf(vendor?.payoutUpiOrBank?.takeIf { it.isNotBlank() } ?: account.payoutUpiOrBank.orEmpty())
     }
     var operatingHours by remember(vendor) { mutableStateOf(vendor?.operatingHours ?: "09:00 AM - 11:00 PM") }
+    var autoScheduleEnabled by remember(vendor) { mutableStateOf(vendor?.autoScheduleEnabled ?: false) }
+    var openingTimeMinutes by remember(vendor) {
+        mutableIntStateOf(vendor?.openingTimeMinutes ?: VendorScheduleUtils.DEFAULT_OPENING_MINUTES)
+    }
+    var closingTimeMinutes by remember(vendor) {
+        mutableIntStateOf(vendor?.closingTimeMinutes ?: VendorScheduleUtils.DEFAULT_CLOSING_MINUTES)
+    }
+    var openDaysOfWeek by remember(vendor) {
+        mutableStateOf(vendor?.effectiveOpenDays() ?: VendorScheduleUtils.ALL_DAYS)
+    }
     var deliveryRadiusText by remember(vendor) { mutableStateOf((vendor?.deliveryRadiusKm ?: 8.0).toString()) }
-    var defaultPrepText by remember(vendor) { mutableStateOf((vendor?.defaultPrepTimeMinutes ?: 20).toString()) }
+    var defaultPrepMinutes by remember(vendor) {
+        mutableIntStateOf(vendor?.defaultPrepTimeMinutes ?: VendorScheduleUtils.DEFAULT_PREP_MINUTES)
+    }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
     var pinCode by remember(vendor) { mutableStateOf(vendor?.pinCode ?: account.pinCode) }
     var lastAutoPin by remember(vendor) { mutableStateOf(vendor?.pinCode ?: account.pinCode) }
     var deliveryPinList by remember(vendor) {
@@ -1051,34 +1092,39 @@ private fun VendorStoreProfileTab(
                         modifier = Modifier.fillMaxWidth().testTag("vendor_profile_payout_bank")
                     )
 
-                    // Operations: Hours, Radius, Prep Time, Location
+                    // Operations: Auto Schedule, Weekly Open/Close Days, Prep Time, Radius, Location
                     HorizontalDivider()
-                    Text("Operations & Delivery Zone", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = operatingHours,
-                        onValueChange = { operatingHours = it },
-                        label = { Text("Operating Hours (e.g. 09:00 AM - 11:00 PM)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("vendor_profile_hours")
+                    Text("Store Schedule, Prep Time & Delivery Zone", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    VendorScheduleAndPrepSection(
+                        autoScheduleEnabled = autoScheduleEnabled,
+                        onAutoScheduleEnabledChange = { autoScheduleEnabled = it },
+                        openingTimeMinutes = openingTimeMinutes,
+                        onOpeningTimeChange = { openingTimeMinutes = it },
+                        closingTimeMinutes = closingTimeMinutes,
+                        onClosingTimeChange = { closingTimeMinutes = it },
+                        openDaysOfWeek = openDaysOfWeek,
+                        onOpenDaysChange = { openDaysOfWeek = it },
+                        prepTimeMinutes = defaultPrepMinutes,
+                        onPrepTimeMinutesChange = { defaultPrepMinutes = it },
+                        nowMillis = nowMillis
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!autoScheduleEnabled) {
                         OutlinedTextField(
-                            value = deliveryRadiusText,
-                            onValueChange = { deliveryRadiusText = it.filter { c -> c.isDigit() || c == '.' } },
-                            label = { Text("Delivery Radius (km)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            value = operatingHours,
+                            onValueChange = { operatingHours = it },
+                            label = { Text("Display Operating Hours Note (e.g. 09:00 AM - 11:00 PM)") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("vendor_profile_radius")
-                        )
-                        OutlinedTextField(
-                            value = defaultPrepText,
-                            onValueChange = { defaultPrepText = it.filter(Char::isDigit) },
-                            label = { Text("Default Prep (min)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("vendor_profile_prep_time")
+                            modifier = Modifier.fillMaxWidth().testTag("vendor_profile_hours")
                         )
                     }
+                    OutlinedTextField(
+                        value = deliveryRadiusText,
+                        onValueChange = { deliveryRadiusText = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("Delivery Radius (km)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("vendor_profile_radius")
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = pinCode,
@@ -1233,9 +1279,21 @@ private fun VendorStoreProfileTab(
                                     logoData = storeLogoBase64,
                                     cuisineTags = parsedCuisines,
                                     fssaiLicenseNumber = fssaiLicense,
-                                    operatingHours = operatingHours,
+                                    operatingHours = if (autoScheduleEnabled) {
+                                        VendorScheduleUtils.formatOperatingHoursSummary(
+                                            openingTimeMinutes,
+                                            closingTimeMinutes,
+                                            openDaysOfWeek
+                                        )
+                                    } else {
+                                        operatingHours
+                                    },
+                                    autoScheduleEnabled = autoScheduleEnabled,
+                                    openingTimeMinutes = openingTimeMinutes,
+                                    closingTimeMinutes = closingTimeMinutes,
+                                    openDaysOfWeek = openDaysOfWeek,
                                     deliveryRadiusKm = deliveryRadiusText.toDoubleOrNull() ?: it.deliveryRadiusKm,
-                                    defaultPrepTimeMinutes = defaultPrepText.toIntOrNull() ?: it.defaultPrepTimeMinutes,
+                                    defaultPrepTimeMinutes = defaultPrepMinutes,
                                     payoutUpiOrBank = payoutUpiOrBank,
                                     ordersPaused = ordersPaused,
                                     pauseReason = pauseReason,
@@ -1267,7 +1325,7 @@ private fun VendorStoreProfileTab(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { vm.logoutRoleSession() }, modifier = Modifier.weight(1f)) { Text("Logout") }
-                        Button(onClick = { confirmDelete = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { confirmDelete = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Delete Account")
@@ -1325,9 +1383,9 @@ private fun VendorStoreProfileTab(
                 )
             },
             confirmButton = {
-                Button(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Delete Account") }
+                OutlinedButton(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete Account") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep Account") } }
         )
     }
 

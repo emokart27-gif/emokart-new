@@ -186,6 +186,10 @@ data class Vendor(
     val fssaiVerified: Boolean = false,
     val complianceNotes: String? = null,
     val operatingHours: String = "09:00 AM - 11:00 PM",
+    val autoScheduleEnabled: Boolean = false,
+    val openingTimeMinutes: Int = VendorScheduleUtils.DEFAULT_OPENING_MINUTES,
+    val closingTimeMinutes: Int = VendorScheduleUtils.DEFAULT_CLOSING_MINUTES,
+    val openDaysOfWeek: List<String> = VendorScheduleUtils.ALL_DAYS,
     val deliveryRadiusKm: Double = 8.0,
     val defaultPrepTimeMinutes: Int = 20,
     val ordersPaused: Boolean = false,
@@ -269,29 +273,68 @@ data class Vendor(
     }
 
     @Exclude
-    fun isAdminOverrideLocked(): Boolean =
-        adminStatusOverride.equals("FORCE_OPEN", ignoreCase = true) ||
-            adminStatusOverride.equals("FORCE_CLOSED", ignoreCase = true)
+    fun isAdminOverrideLocked(): Boolean = false
 
     @Exclude
-    fun isEffectivelyOpen(): Boolean {
-        if (effectiveLifecycleStatus() != "ACTIVE" || blocked || !approved) return false
-        return when (adminStatusOverride.trim().uppercase()) {
-            "FORCE_CLOSED" -> false
-            "FORCE_OPEN" -> true
-            else -> active && !ordersPaused
+    fun effectiveOpenDays(): List<String> =
+        if (autoScheduleEnabled) {
+            VendorScheduleUtils.normalizeOpenDays(openDaysOfWeek, allowEmpty = true)
+        } else {
+            VendorScheduleUtils.normalizeOpenDays(openDaysOfWeek, allowEmpty = false)
         }
+
+    @Exclude
+    fun effectiveOperatingHoursLabel(): String =
+        if (autoScheduleEnabled) {
+            VendorScheduleUtils.formatOperatingHoursSummary(
+                openingMinutes = openingTimeMinutes,
+                closingMinutes = closingTimeMinutes,
+                openDays = effectiveOpenDays()
+            )
+        } else {
+            operatingHours.ifBlank {
+                VendorScheduleUtils.formatDailyHoursRange(openingTimeMinutes, closingTimeMinutes)
+            }
+        }
+
+    @Exclude
+    fun isOpenByAutoSchedule(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!autoScheduleEnabled) return true
+        return VendorScheduleUtils.isWithinSchedule(
+            openingMinutes = openingTimeMinutes,
+            closingMinutes = closingTimeMinutes,
+            openDays = effectiveOpenDays(),
+            nowMillis = nowMillis
+        )
     }
 
     @Exclude
-    fun storeAvailabilityLabel(): String = when {
+    fun isEffectivelyOpen(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (effectiveLifecycleStatus() != "ACTIVE" || blocked || !approved) return false
+        return active && !ordersPaused && isOpenByAutoSchedule(nowMillis)
+    }
+
+    @Exclude
+    fun storeAvailabilityLabel(nowMillis: Long = System.currentTimeMillis()): String = when {
         effectiveLifecycleStatus() == "SUSPENDED" || blocked -> "Suspended by Admin"
         effectiveLifecycleStatus() == "REJECTED" -> "Application Rejected"
         effectiveLifecycleStatus() == "PENDING_APPROVAL" || !approved -> "Pending Approval"
-        adminStatusOverride.equals("FORCE_CLOSED", ignoreCase = true) -> "Force Closed (Admin Override)"
-        adminStatusOverride.equals("FORCE_OPEN", ignoreCase = true) -> "Force Open (Admin Override)"
         !active -> "Closed"
         ordersPaused -> "Orders Paused (Rush Hour)"
+        autoScheduleEnabled && !isOpenByAutoSchedule(nowMillis) -> {
+            val next = VendorScheduleUtils.nextTransitionLabel(
+                openingMinutes = openingTimeMinutes,
+                closingMinutes = closingTimeMinutes,
+                openDays = effectiveOpenDays(),
+                nowMillis = nowMillis
+            )
+            if (VendorScheduleUtils.isWeeklyOffToday(effectiveOpenDays(), nowMillis)) {
+                "Weekly Off • $next"
+            } else {
+                "Closed • $next"
+            }
+        }
+        autoScheduleEnabled -> "Open (Auto Schedule)"
         else -> "Open & Accepting Orders"
     }
 }
@@ -615,8 +658,35 @@ enum class OrderChatChannel(
             else -> emptyList()
         }
 
+        val ACTIVE_CHAT_ORDER_STATUSES: Set<String> = setOf(
+            "PLACED",
+            "ACCEPTED",
+            "PREPARING",
+            "READY_FOR_PICKUP",
+            "DRIVER_ASSIGNED",
+            "REACHED_SHOP",
+            "PICKED_UP",
+            "OUT_FOR_DELIVERY"
+        )
+
+        fun isActiveOrderStatusForChat(status: String?): Boolean =
+            status?.trim()?.uppercase() in ACTIVE_CHAT_ORDER_STATUSES
+
+        /**
+         * Live order chat is strictly available ONLY while an order is active.
+         * Disallowed before an order is placed (null / blank id / PAYMENT_PENDING),
+         * for cancelled orders (CANCELLED), and for completed/refunded orders (DELIVERED / COMPLETED / REFUNDED).
+         */
         fun isOrderEligibleForFreeChat(order: Order?): Boolean =
-            order != null && order.id.isNotBlank() && order.status.isNotBlank()
+            order != null && order.id.isNotBlank() && isActiveOrderStatusForChat(order.status)
+
+        fun ineligibleReasonFor(order: Order?): String = when (order?.status?.trim()?.uppercase()) {
+            null, "", "PAYMENT_PENDING" -> "Live chat is available only for active placed orders."
+            "CANCELLED" -> "Live chat is closed for cancelled orders."
+            "DELIVERED", "COMPLETED" -> "Live chat is closed for completed orders."
+            "REFUNDED" -> "Live chat is closed for refunded orders."
+            else -> "Live chat is only available for active orders."
+        }
     }
 }
 

@@ -48,7 +48,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -56,7 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -401,8 +401,9 @@ fun OrderChatDialog(
 
     val requiresRider = selectedChannel == OrderChatChannel.CUSTOMER_PARTNER ||
         selectedChannel == OrderChatChannel.PARTNER_ADMIN
+    val isOrderActive = OrderChatChannel.isOrderEligibleForFreeChat(order)
     val riderUnassigned = requiresRider && order.partnerAuthUid.isBlank()
-    val canSend = OrderChatChannel.isOrderEligibleForFreeChat(order) && !riderUnassigned
+    val canSend = isOrderActive && !riderUnassigned
 
     LaunchedEffect(channelMessages.size, selectedChannel) {
         if (channelMessages.isNotEmpty()) {
@@ -467,7 +468,7 @@ fun OrderChatDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("Free Order Chat", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Live Order Chat", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = RoundedCornerShape(8.dp)
@@ -530,14 +531,28 @@ fun OrderChatDialog(
 
                 Spacer(Modifier.height(6.dp))
 
-                if (riderUnassigned) {
+                if (!isOrderActive) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    ) {
+                        Text(
+                            OrderChatChannel.ineligibleReasonFor(order),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                } else if (riderUnassigned) {
                     Surface(
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                     ) {
                         Text(
-                            "A Rider Partner hasn't been assigned to Order #${order.id.takeLast(6)} yet. Once assigned, free direct chat with the rider unlocks automatically.",
+                            "A Rider Partner hasn't been assigned to Order #${order.id.takeLast(6)} yet. Once assigned, live chat with the rider unlocks automatically.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.padding(10.dp)
@@ -558,7 +573,7 @@ fun OrderChatDialog(
                     if (channelMessages.isEmpty()) {
                         item {
                             Text(
-                                "Free post-order chat with $counterpartyName (${selectedChannel.counterpartyLabelFor(viewerRole)}). Only participants in this channel can see these messages.",
+                                "Live active-order chat with $counterpartyName (${selectedChannel.counterpartyLabelFor(viewerRole)}). Available only while this order is active.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(12.dp)
@@ -619,8 +634,11 @@ fun OrderChatDialog(
                         enabled = canSend,
                         placeholder = {
                             Text(
-                                if (riderUnassigned) "Waiting for rider assignment..."
-                                else "Message $counterpartyName..."
+                                when {
+                                    !isOrderActive -> "Live chat is closed for this order."
+                                    riderUnassigned -> "Waiting for rider assignment..."
+                                    else -> "Message $counterpartyName..."
+                                }
                             )
                         },
                         singleLine = true,

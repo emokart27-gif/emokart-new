@@ -3,8 +3,8 @@
 
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@drawable/bg_splash_window</item>
-        <item name="android:statusBarColor">@color/splash_emerald_top</item>
-        <item name="android:navigationBarColor">@color/splash_emerald_bottom</item>
+        <item name="android:statusBarColor">@color/splash_crimson_top</item>
+        <item name="android:navigationBarColor">@color/splash_crimson_bottom</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

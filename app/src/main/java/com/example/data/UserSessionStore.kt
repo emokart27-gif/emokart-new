@@ -100,7 +100,7 @@ class UserSessionStore(context: Context) {
     }
 
     fun loadThemeMode(): AppThemeMode {
-        val raw = prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.code)
+        val raw = prefs.getString(KEY_THEME_MODE, AppThemeMode.DAY.code)
         return AppThemeMode.fromCode(raw)
     }
 

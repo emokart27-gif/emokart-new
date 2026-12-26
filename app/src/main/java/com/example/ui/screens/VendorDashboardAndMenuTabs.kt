@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,9 +41,10 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,14 +53,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.Order
+import com.example.model.OrderChatChannel
 import com.example.model.OrderStatus
 import com.example.model.Product
 import com.example.model.ProductAddon
@@ -79,14 +84,18 @@ import com.example.model.StoreCategory
 import com.example.model.Vendor
 import com.example.model.VendorDashboardMetricsCalculator
 import com.example.model.VendorOrderStateMachine
+import com.example.model.VendorScheduleUtils
 import com.example.model.WithdrawalRequest
 import com.example.ui.components.DietaryTypeBadge
+import com.example.ui.components.OrderPrepTimePickerDialog
 import com.example.ui.components.ProductOrVendorImage
+import com.example.ui.components.VendorScheduleAndPrepDialog
 import com.example.ui.theme.ZomatoAmber
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
 import com.example.util.ImageUtils
 import com.example.viewmodel.EmoKartViewModel
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -105,10 +114,20 @@ fun VendorDashboardQueueTab(
 
     var queueFilter by remember { mutableStateOf("ACTIVE") }
     var showPauseDialog by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var prepTimeOrderTarget by remember { mutableStateOf<Order?>(null) }
     var pauseReasonInput by remember(vendor?.pauseReason) {
         mutableStateOf(vendor?.pauseReason ?: "High kitchen volume")
     }
     var cancelOrderTarget by remember { mutableStateOf<Order?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
 
     val filteredOrders = remember(orders, queueFilter) {
         when (queueFilter) {
@@ -130,7 +149,7 @@ fun VendorDashboardQueueTab(
         if (vendor != null) {
             item {
                 val isLocked = vendor.isAdminOverrideLocked()
-                val effectivelyOpen = vendor.isEffectivelyOpen()
+                val effectivelyOpen = vendor.isEffectivelyOpen(nowMillis)
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = when {
@@ -157,19 +176,19 @@ fun VendorDashboardQueueTab(
                                         tint = if (effectivelyOpen) ZomatoEmerald else MaterialTheme.colorScheme.error
                                     )
                                     Text(
-                                        vendor.storeAvailabilityLabel(),
+                                        vendor.storeAvailabilityLabel(nowMillis),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
-                                    "Hours: ${vendor.operatingHours} • Radius: ${vendor.deliveryRadiusKm} km • Default Prep: ${vendor.defaultPrepTimeMinutes}m",
+                                    "${vendor.effectiveOperatingHoursLabel()} • Radius: ${vendor.deliveryRadiusKm} km • Prep: ${vendor.defaultPrepTimeMinutes}m",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
-                                checked = effectivelyOpen,
+                                checked = vendor.active,
                                 enabled = !isLocked,
                                 onCheckedChange = { open -> vm.vendorToggleStoreOpen(vendor, open) },
                                 modifier = Modifier.testTag("vendor_quick_open_switch")
@@ -198,7 +217,6 @@ fun VendorDashboardQueueTab(
                                 if (vendor.ordersPaused) {
                                     Button(
                                         onClick = { vm.vendorTogglePauseOrders(vendor, false, null) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                                         modifier = Modifier.weight(1f).testTag("vendor_resume_orders_button")
                                     ) {
                                         Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -244,6 +262,57 @@ fun VendorDashboardQueueTab(
                                     "Pause Reason: ${vendor.pauseReason}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Quick Automatic Schedule & Order Preparation Time controls
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Timer,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = ZomatoEmerald
+                                )
+                                Text(
+                                    text = "Order Prep Time: ${vendor.defaultPrepTimeMinutes} mins",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showScheduleDialog = true },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vendor_dashboard_schedule_button")
+                            ) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (vendor.autoScheduleEnabled) "Auto Schedule ✓" else "Set Schedule")
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            VendorScheduleUtils.PREP_TIME_PRESETS.forEach { preset ->
+                                FilterChip(
+                                    selected = vendor.defaultPrepTimeMinutes == preset,
+                                    onClick = { vm.vendorUpdateDefaultPrepTime(vendor, preset) },
+                                    label = { Text("${preset}m") },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("vendor_dashboard_prep_$preset")
                                 )
                             }
                         }
@@ -369,12 +438,40 @@ fun VendorDashboardQueueTab(
             VendorLiveOrderCard(
                 order = order,
                 onAdvance = { next -> vm.vendorAdvanceOrder(order, next) },
+                onSetPrepTime = { prepTimeOrderTarget = order },
                 onPingRider = { vm.dispatchNearestPartner(order) },
                 onRequestCancel = { cancelOrderTarget = order },
                 onOpenChat = { onOpenChat(order) },
                 onFlagDispute = { onFlagDispute(order.id) }
             )
         }
+    }
+
+    if (showScheduleDialog && vendor != null) {
+        VendorScheduleAndPrepDialog(
+            vendor = vendor,
+            nowMillis = nowMillis,
+            onDismiss = { showScheduleDialog = false },
+            onSave = { autoEnabled, openMin, closeMin, openDays, prepMin ->
+                vm.vendorUpdateScheduleAndPrepTime(
+                    vendor = vendor,
+                    autoScheduleEnabled = autoEnabled,
+                    openingTimeMinutes = openMin,
+                    closingTimeMinutes = closeMin,
+                    openDaysOfWeek = openDays,
+                    defaultPrepTimeMinutes = prepMin
+                )
+            }
+        )
+    }
+
+    prepTimeOrderTarget?.let { target ->
+        OrderPrepTimePickerDialog(
+            orderId = target.id,
+            initialPrepMinutes = target.prepTimeMinutes ?: vendor?.defaultPrepTimeMinutes ?: VendorScheduleUtils.DEFAULT_PREP_MINUTES,
+            onDismiss = { prepTimeOrderTarget = null },
+            onConfirm = { newPrep -> vm.vendorUpdateOrderPrepTime(target, newPrep) }
+        )
     }
 
     if (showPauseDialog && vendor != null) {
@@ -428,13 +525,13 @@ fun VendorDashboardQueueTab(
                 Text("This cancels the order for ${target.customerName} before pickup and notifies the customer immediately.")
             },
             confirmButton = {
-                Button(
+                OutlinedButton(
                     onClick = {
                         vm.vendorAdvanceOrder(target, "CANCELLED")
                         cancelOrderTarget = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Confirm Cancel") }
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Cancel Order") }
             },
             dismissButton = {
                 TextButton(onClick = { cancelOrderTarget = null }) { Text("Keep Order") }
@@ -470,6 +567,7 @@ private fun VendorKpiCard(
 private fun VendorLiveOrderCard(
     order: Order,
     onAdvance: (String) -> Unit,
+    onSetPrepTime: () -> Unit,
     onPingRider: () -> Unit,
     onRequestCancel: () -> Unit,
     onOpenChat: () -> Unit,
@@ -478,6 +576,7 @@ private fun VendorLiveOrderCard(
     val statusEnum = OrderStatus.fromRaw(order.status)
     val primaryNext = VendorOrderStateMachine.primaryVendorNextState(order.status)
     val canCancel = VendorOrderStateMachine.canVendorTransition(order.status, "CANCELLED")
+    val canAdjustPrep = order.status in setOf("PLACED", "ACCEPTED", "PREPARING")
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -611,6 +710,18 @@ private fun VendorLiveOrderCard(
                             modifier = Modifier.testTag("vendor_ping_partner_${order.id}")
                         ) { Text("Ping Rider") }
                     }
+                    if (canAdjustPrep) {
+                        OutlinedButton(
+                            onClick = onSetPrepTime,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("vendor_set_prep_${order.id}")
+                        ) {
+                            Icon(Icons.Rounded.Timer, contentDescription = "Set Prep Time", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(order.prepTimeMinutes?.let { "${it}m" } ?: "Prep")
+                        }
+                    }
                     if (canCancel) {
                         OutlinedButton(
                             onClick = onRequestCancel,
@@ -624,12 +735,21 @@ private fun VendorLiveOrderCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Free Chat")
+                if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                    OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f).testTag("vendor_chat_${order.id}")) {
+                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Live Chat")
+                    }
                 }
-                OutlinedButton(onClick = onFlagDispute, modifier = Modifier.testTag("vendor_dispute_${order.id}")) {
+                OutlinedButton(
+                    onClick = onFlagDispute,
+                    modifier = if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                        Modifier.testTag("vendor_dispute_${order.id}")
+                    } else {
+                        Modifier.fillMaxWidth().testTag("vendor_dispute_${order.id}")
+                    }
+                ) {
                     Icon(Icons.Rounded.Flag, contentDescription = "Flag Dispute", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Dispute")

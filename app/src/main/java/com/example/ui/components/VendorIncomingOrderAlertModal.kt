@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,20 +32,23 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Timer
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +66,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.Order
+import com.example.model.VendorScheduleUtils
 import com.example.notifications.OrderAlertRinger
 import com.example.ui.theme.ZomatoEmerald
 import com.example.ui.theme.ZomatoRed
@@ -72,16 +78,21 @@ import com.example.util.FormatUtils
  * Continuously plays [OrderAlertRinger] until the Vendor taps Accept, Reject, Review in Queue,
  * or Mute Ring, or until the order leaves the `PLACED` state.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VendorIncomingOrderAlertModal(
     order: Order,
     soundEnabled: Boolean,
-    onAccept: () -> Unit,
+    defaultPrepMinutes: Int = VendorScheduleUtils.DEFAULT_PREP_MINUTES,
+    onAccept: (prepTimeMinutes: Int) -> Unit,
     onReject: () -> Unit,
     onDismissToQueue: () -> Unit
 ) {
     val context = LocalContext.current
     var ringMuted by remember(order.id) { mutableStateOf(false) }
+    var selectedPrepMinutes by remember(order.id, defaultPrepMinutes) {
+        mutableIntStateOf(VendorScheduleUtils.clampPrepMinutes(order.prepTimeMinutes ?: defaultPrepMinutes))
+    }
     val ringKey = remember(order.id) { "vendor_${order.id}" }
     val items = remember(order.items) { order.parsedItems() }
     val totalItemCount = remember(items) { items.sumOf { it.qty } }
@@ -379,6 +390,86 @@ fun VendorIncomingOrderAlertModal(
                     }
                 }
 
+                // Order Preparation Time Selector before accepting
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Timer,
+                                    contentDescription = null,
+                                    tint = ZomatoEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.vendor_prep_time_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "$selectedPrepMinutes mins",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ZomatoEmerald
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    selectedPrepMinutes = VendorScheduleUtils.clampPrepMinutes(selectedPrepMinutes - 5)
+                                },
+                                enabled = selectedPrepMinutes > VendorScheduleUtils.MIN_PREP_MINUTES,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vendor_incoming_prep_minus")
+                            ) { Text("-5 min") }
+                            OutlinedButton(
+                                onClick = {
+                                    selectedPrepMinutes = VendorScheduleUtils.clampPrepMinutes(selectedPrepMinutes + 5)
+                                },
+                                enabled = selectedPrepMinutes < VendorScheduleUtils.MAX_PREP_MINUTES,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("vendor_incoming_prep_plus")
+                            ) { Text("+5 min") }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(10, 15, 20, 30, 45, 60).forEach { preset ->
+                                FilterChip(
+                                    selected = selectedPrepMinutes == preset,
+                                    onClick = { selectedPrepMinutes = preset },
+                                    label = { Text("${preset}m") },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Accept / Reject Action Row
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -403,9 +494,8 @@ fun VendorIncomingOrderAlertModal(
                     Button(
                         onClick = {
                             OrderAlertRinger.stopRinging()
-                            onAccept()
+                            onAccept(selectedPrepMinutes)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                         modifier = Modifier
                             .weight(1.35f)
                             .height(50.dp)
@@ -414,7 +504,7 @@ fun VendorIncomingOrderAlertModal(
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.vendor_incoming_order_accept),
+                            text = "${stringResource(R.string.vendor_incoming_order_accept)} (${selectedPrepMinutes}m)",
                             fontWeight = FontWeight.Bold
                         )
                     }

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RestaurantMenu
@@ -33,7 +32,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,10 +40,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -230,7 +229,6 @@ fun AdminVendorDirectoryTab(
                         onSuspend = { suspendTarget = vendor },
                         onReactivate = { vm.adminSuspendOrReactivateVendor(vendor, suspend = false) },
                         onVerifyCompliance = { complianceTarget = vendor },
-                        onOverrideStoreStatus = { mode -> vm.adminSetVendorStoreOverride(vendor, mode) },
                         onToggleMenuApproval = { req -> vm.adminSetVendorMenuApprovalRequired(vendor, req) },
                         onConfigureCommission = { commissionTarget = vendor },
                         onConfigurePackaging = { packagingTarget = vendor }
@@ -284,7 +282,6 @@ fun AdminVendorDirectoryTab(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { vm.adminReviewMenuChange(prod, approve = true) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                                     modifier = Modifier.weight(1f).testTag("admin_approve_menu_${prod.id}")
                                 ) {
                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -318,7 +315,7 @@ fun AdminVendorDirectoryTab(
                     item {
                         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                "All vendor approvals, rejections, compliance verifications, suspensions, store overrides, menu reviews, and commission changes will appear here with timestamps.",
+                                "All vendor approvals, rejections, compliance verifications, suspensions, menu reviews, and commission changes will appear here with timestamps.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp)
@@ -383,13 +380,13 @@ fun AdminVendorDirectoryTab(
                 )
             },
             confirmButton = {
-                Button(
+                OutlinedButton(
                     onClick = {
                         vm.adminRejectVendorApplication(v, reason)
                         rejectTarget = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Confirm Reject") }
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Reject Vendor") }
             },
             dismissButton = { TextButton(onClick = { rejectTarget = null }) { Text("Cancel") } }
         )
@@ -410,12 +407,12 @@ fun AdminVendorDirectoryTab(
                 )
             },
             confirmButton = {
-                Button(
+                OutlinedButton(
                     onClick = {
                         vm.adminSuspendOrReactivateVendor(v, suspend = true, note = note)
                         suspendTarget = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Suspend Store") }
             },
             dismissButton = { TextButton(onClick = { suspendTarget = null }) { Text("Cancel") } }
@@ -630,7 +627,6 @@ private fun AdminVendorGovernanceCard(
     onSuspend: () -> Unit,
     onReactivate: () -> Unit,
     onVerifyCompliance: () -> Unit,
-    onOverrideStoreStatus: (String) -> Unit,
     onToggleMenuApproval: (Boolean) -> Unit,
     onConfigureCommission: () -> Unit,
     onConfigurePackaging: () -> Unit
@@ -654,7 +650,7 @@ private fun AdminVendorGovernanceCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(vendor.shopName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "PIN ${vendor.pinCode} • ${vendor.locality} • ${vendor.operatingHours}",
+                        "PIN ${vendor.pinCode} • ${vendor.locality} • ${vendor.effectiveOperatingHoursLabel()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -708,22 +704,6 @@ private fun AdminVendorGovernanceCard(
                 }
             }
 
-            // Admin Store Open/Closed Override Controls
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Admin Store Status Override:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("NONE" to "Vendor Control", "FORCE_OPEN" to "Force Open", "FORCE_CLOSED" to "Force Close").forEach { (mode, lbl) ->
-                    FilterChip(
-                        selected = vendor.adminStatusOverride.equals(mode, ignoreCase = true),
-                        onClick = { onOverrideStoreStatus(mode) },
-                        label = { Text(lbl) },
-                        modifier = Modifier.testTag("admin_override_${vendor.id}_$mode")
-                    )
-                }
-            }
-
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Require Admin Approval for Menu/Price Changes", style = MaterialTheme.typography.labelMedium)
                 Switch(
@@ -740,7 +720,6 @@ private fun AdminVendorGovernanceCard(
                 if (lifecycle == "PENDING_APPROVAL" || lifecycle == "REJECTED") {
                     Button(
                         onClick = onApprove,
-                        colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                         modifier = Modifier.testTag("admin_approve_vendor_${vendor.id}")
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -772,7 +751,6 @@ private fun AdminVendorGovernanceCard(
                 } else if (lifecycle == "SUSPENDED") {
                     Button(
                         onClick = onReactivate,
-                        colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                         modifier = Modifier.testTag("admin_reactivate_vendor_${vendor.id}")
                     ) {
                         Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(16.dp))

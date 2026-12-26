@@ -31,7 +31,7 @@ class VendorDashboardAndRbacTest {
     }
 
     @Test
-    fun vendorStoreAvailabilityRespectsAdminOverridesPauseAndSuspension() {
+    fun vendorStoreAvailabilityRespectsVendorControlPauseAndSuspension() {
         val activeVendor = Vendor(
             approved = true,
             active = true,
@@ -49,20 +49,20 @@ class VendorDashboardAndRbacTest {
         assertFalse(pausedVendor.isEffectivelyOpen())
         assertEquals("Orders Paused (Rush Hour)", pausedVendor.storeAvailabilityLabel())
 
-        // Admin FORCE_CLOSED locks vendor and keeps store closed even if active == true
-        val forceClosed = activeVendor.copy(adminStatusOverride = "FORCE_CLOSED", active = true)
-        assertTrue(forceClosed.isAdminOverrideLocked())
-        assertFalse(forceClosed.isEffectivelyOpen())
-        assertEquals("Force Closed (Admin Override)", forceClosed.storeAvailabilityLabel())
+        // Legacy FORCE_CLOSED does not lock or override Vendor's own Open toggle
+        val legacyForceClosed = activeVendor.copy(adminStatusOverride = "FORCE_CLOSED", active = true)
+        assertFalse(legacyForceClosed.isAdminOverrideLocked())
+        assertTrue(legacyForceClosed.isEffectivelyOpen())
+        assertEquals("Open & Accepting Orders", legacyForceClosed.storeAvailabilityLabel())
 
-        // Admin FORCE_OPEN keeps approved, non-suspended store open even if active == false
-        val forceOpen = activeVendor.copy(adminStatusOverride = "FORCE_OPEN", active = false)
-        assertTrue(forceOpen.isAdminOverrideLocked())
-        assertTrue(forceOpen.isEffectivelyOpen())
-        assertEquals("Force Open (Admin Override)", forceOpen.storeAvailabilityLabel())
+        // Legacy FORCE_OPEN does not lock or override Vendor's own Closed toggle
+        val legacyForceOpen = activeVendor.copy(adminStatusOverride = "FORCE_OPEN", active = false)
+        assertFalse(legacyForceOpen.isAdminOverrideLocked())
+        assertFalse(legacyForceOpen.isEffectivelyOpen())
+        assertEquals("Closed", legacyForceOpen.storeAvailabilityLabel())
 
-        // Suspended vendor is never effectively open, even if FORCE_OPEN was left set
-        val suspended = forceOpen.copy(vendorStatus = "SUSPENDED", blocked = true)
+        // Suspended vendor is never effectively open
+        val suspended = activeVendor.copy(vendorStatus = "SUSPENDED", blocked = true)
         assertFalse(suspended.isEffectivelyOpen())
         assertEquals("Suspended by Admin", suspended.storeAvailabilityLabel())
     }

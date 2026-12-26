@@ -60,7 +60,11 @@ class AdminUserSyncAndPolicyTest {
         assertTrue(store.isScopeEdited(DemoAdminStore.SCOPE_ORDERS))
 
         store.clearEditedScopes()
-        store.addDemoChatMessage(firstOrder, "Support check-in", OrderChatChannel.CUSTOMER_VENDOR)
+        val deliveredOrder = store.orders.value.first { it.status == "DELIVERED" }
+        store.addDemoChatMessage(deliveredOrder, "Should be blocked", OrderChatChannel.CUSTOMER_VENDOR)
+        assertFalse(store.isScopeEdited(DemoAdminStore.SCOPE_CHAT))
+        val activeOrder = store.orders.value.first { OrderChatChannel.isOrderEligibleForFreeChat(it) }
+        store.addDemoChatMessage(activeOrder, "Support check-in", OrderChatChannel.CUSTOMER_VENDOR)
         assertTrue(store.isScopeEdited(DemoAdminStore.SCOPE_CHAT))
 
         store.clearEditedScopes()

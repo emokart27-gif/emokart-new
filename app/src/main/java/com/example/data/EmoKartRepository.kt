@@ -916,6 +916,10 @@ class EmoKartRepository(
                 "fssaiVerified" to false,
                 "requireMenuApproval" to true,
                 "operatingHours" to "09:00 AM - 11:00 PM",
+                "autoScheduleEnabled" to false,
+                "openingTimeMinutes" to com.example.model.VendorScheduleUtils.DEFAULT_OPENING_MINUTES,
+                "closingTimeMinutes" to com.example.model.VendorScheduleUtils.DEFAULT_CLOSING_MINUTES,
+                "openDaysOfWeek" to com.example.model.VendorScheduleUtils.ALL_DAYS,
                 "deliveryRadiusKm" to 8.0,
                 "defaultPrepTimeMinutes" to 20,
                 "commissionRate" to 12.0,
@@ -1298,7 +1302,6 @@ class EmoKartRepository(
         totalDeliveries: Int,
         approved: Boolean,
         blocked: Boolean,
-        online: Boolean,
         kycIdVerified: Boolean,
         kycLicenseVerified: Boolean,
         kycBankVerified: Boolean
@@ -1320,7 +1323,6 @@ class EmoKartRepository(
             "totalDeliveries" to totalDeliveries.coerceAtLeast(0),
             "approved" to approved,
             "blocked" to blocked,
-            "online" to online,
             "kycIdVerified" to kycIdVerified,
             "kycLicenseVerified" to kycLicenseVerified,
             "kycBankVerified" to kycBankVerified,
@@ -1337,7 +1339,6 @@ class EmoKartRepository(
                 preferredZonePin = preferredZonePin.trim().ifBlank { pinCode.trim() },
                 approved = approved,
                 blocked = blocked,
-                online = online,
                 codFloatBalance = codFloatBalance.coerceIn(0.0, 1000000.0),
                 rating = rating.coerceIn(0.0, 5.0)
             )
@@ -1419,8 +1420,22 @@ class EmoKartRepository(
                 fssaiVerified = boolVal("fssaiVerified", false),
                 complianceNotes = strOrNull("complianceNotes"),
                 operatingHours = str("operatingHours", "09:00 AM - 11:00 PM"),
+                autoScheduleEnabled = boolVal("autoScheduleEnabled", false),
+                openingTimeMinutes = com.example.model.VendorScheduleUtils.clampTimeMinutes(
+                    intVal("openingTimeMinutes", com.example.model.VendorScheduleUtils.DEFAULT_OPENING_MINUTES)
+                ),
+                closingTimeMinutes = com.example.model.VendorScheduleUtils.clampTimeMinutes(
+                    intVal("closingTimeMinutes", com.example.model.VendorScheduleUtils.DEFAULT_CLOSING_MINUTES)
+                ),
+                openDaysOfWeek = if (contains("openDaysOfWeek")) {
+                    com.example.model.VendorScheduleUtils.normalizeOpenDays(strList("openDaysOfWeek"), allowEmpty = true)
+                } else {
+                    com.example.model.VendorScheduleUtils.ALL_DAYS
+                },
                 deliveryRadiusKm = dbl("deliveryRadiusKm", 8.0),
-                defaultPrepTimeMinutes = intVal("defaultPrepTimeMinutes", 20),
+                defaultPrepTimeMinutes = com.example.model.VendorScheduleUtils.clampPrepMinutes(
+                    intVal("defaultPrepTimeMinutes", 20)
+                ),
                 ordersPaused = boolVal("ordersPaused", false),
                 pauseReason = strOrNull("pauseReason"),
                 vendorStatus = str("vendorStatus"),
@@ -1572,6 +1587,10 @@ class EmoKartRepository(
         cuisineTags: List<String> = emptyList(),
         fssaiLicenseNumber: String? = null,
         operatingHours: String = "09:00 AM - 11:00 PM",
+        autoScheduleEnabled: Boolean = false,
+        openingTimeMinutes: Int = com.example.model.VendorScheduleUtils.DEFAULT_OPENING_MINUTES,
+        closingTimeMinutes: Int = com.example.model.VendorScheduleUtils.DEFAULT_CLOSING_MINUTES,
+        openDaysOfWeek: List<String> = com.example.model.VendorScheduleUtils.ALL_DAYS,
         deliveryRadiusKm: Double = 8.0,
         defaultPrepTimeMinutes: Int = 20,
         payoutUpiOrBank: String? = null,
@@ -1593,6 +1612,17 @@ class EmoKartRepository(
             .ifEmpty { listOf(category.uppercase()) }
         val cleanDiet = if (dietaryType in listOf("PURE_VEG", "VEG", "NON_VEG", "BOTH")) dietaryType else "BOTH"
         val cleanCuisines = cuisineTags.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(15)
+        val cleanOpenMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(openingTimeMinutes)
+        val cleanCloseMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(closingTimeMinutes)
+        val cleanDays = com.example.model.VendorScheduleUtils.normalizeOpenDays(openDaysOfWeek, allowEmpty = true)
+        val cleanPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(defaultPrepTimeMinutes)
+        val formattedHours = if (autoScheduleEnabled) {
+            com.example.model.VendorScheduleUtils.formatOperatingHoursSummary(cleanOpenMin, cleanCloseMin, cleanDays)
+        } else {
+            operatingHours.trim().ifBlank {
+                com.example.model.VendorScheduleUtils.formatDailyHoursRange(cleanOpenMin, cleanCloseMin)
+            }
+        }.take(80)
         val updates = mutableMapOf<String, Any?>(
             "shopName" to shopName.trim(),
             "category" to cleanCats.first(),
@@ -1605,9 +1635,13 @@ class EmoKartRepository(
             "longitude" to lng,
             "cuisineTags" to cleanCuisines,
             "fssaiLicenseNumber" to fssaiLicenseNumber?.trim()?.takeIf { it.isNotBlank() }?.take(40),
-            "operatingHours" to operatingHours.trim().ifBlank { "09:00 AM - 11:00 PM" }.take(80),
+            "operatingHours" to formattedHours,
+            "autoScheduleEnabled" to autoScheduleEnabled,
+            "openingTimeMinutes" to cleanOpenMin,
+            "closingTimeMinutes" to cleanCloseMin,
+            "openDaysOfWeek" to cleanDays,
             "deliveryRadiusKm" to deliveryRadiusKm.coerceIn(1.0, 50.0),
-            "defaultPrepTimeMinutes" to defaultPrepTimeMinutes.coerceIn(5, 180),
+            "defaultPrepTimeMinutes" to cleanPrep,
             "payoutUpiOrBank" to payoutUpiOrBank?.trim()?.takeIf { it.isNotBlank() }?.take(160),
             "ordersPaused" to ordersPaused,
             "pauseReason" to if (ordersPaused) pauseReason?.trim()?.takeIf { it.isNotBlank() }?.take(160) else null,
@@ -1620,6 +1654,43 @@ class EmoKartRepository(
         if (includeActiveField) updates["active"] = active
         db.collection("vendors").document(vendorId).update(updates).await()
         syncVendorProductsPinCodes(vendorId, pins)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "vendors/$vendorId")
+        Result.failure(e)
+    }
+
+    suspend fun vendorUpdateScheduleAndPrepTime(
+        vendorId: String,
+        autoScheduleEnabled: Boolean,
+        openingTimeMinutes: Int,
+        closingTimeMinutes: Int,
+        openDaysOfWeek: List<String>,
+        defaultPrepTimeMinutes: Int
+    ): Result<Unit> = try {
+        requireUserId()
+        val cleanOpenMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(openingTimeMinutes)
+        val cleanCloseMin = com.example.model.VendorScheduleUtils.clampTimeMinutes(closingTimeMinutes)
+        val cleanDays = com.example.model.VendorScheduleUtils.normalizeOpenDays(openDaysOfWeek, allowEmpty = true)
+        val cleanPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(defaultPrepTimeMinutes)
+        val formattedHours = com.example.model.VendorScheduleUtils.formatOperatingHoursSummary(
+            cleanOpenMin,
+            cleanCloseMin,
+            cleanDays
+        ).take(80)
+        db.collection("vendors").document(vendorId).update(
+            mapOf(
+                "autoScheduleEnabled" to autoScheduleEnabled,
+                "openingTimeMinutes" to cleanOpenMin,
+                "closingTimeMinutes" to cleanCloseMin,
+                "openDaysOfWeek" to cleanDays,
+                "operatingHours" to formattedHours,
+                "defaultPrepTimeMinutes" to cleanPrep,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1658,11 +1729,6 @@ class EmoKartRepository(
 
     suspend fun vendorToggleStoreOpen(vendor: Vendor, open: Boolean): Result<Unit> = try {
         requireUserId()
-        if (vendor.isAdminOverrideLocked()) {
-            return Result.failure(
-                IllegalStateException("Store status is locked by Admin (${vendor.adminStatusOverride}).")
-            )
-        }
         db.collection("vendors").document(vendor.id).update(
             mapOf(
                 "active" to open,
@@ -3209,6 +3275,35 @@ class EmoKartRepository(
         Result.failure(e)
     }
 
+    suspend fun vendorUpdateOrderPrepTime(
+        order: Order,
+        prepTimeMinutes: Int
+    ): Result<Unit> = try {
+        requireUserId()
+        val cleanPrep = com.example.model.VendorScheduleUtils.clampPrepMinutes(prepTimeMinutes)
+        db.collection("orders").document(order.id).update(
+            mapOf(
+                "prepTimeMinutes" to cleanPrep,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        sendNotification(
+            recipientAuthUid = order.customerAuthUid,
+            orderId = order.id,
+            title = "Preparation Time Updated",
+            body = "${order.vendorName} updated estimated preparation time for Order #${order.id.takeLast(6)} to $cleanPrep mins.",
+            type = order.status.ifBlank { "PREPARING" },
+            targetRole = "CUSTOMER",
+            orderStatus = order.status.ifBlank { "PREPARING" }
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "orders/${order.id}")
+        Result.failure(e)
+    }
+
     suspend fun adminMarkOrderRefunded(
         order: Order,
         reason: String,
@@ -3850,7 +3945,7 @@ class EmoKartRepository(
         text: String
     ): Result<Unit> = try {
         if (!OrderChatChannel.isOrderEligibleForFreeChat(order)) {
-            return Result.failure(IllegalStateException("Free chat is available only after an order has been placed."))
+            return Result.failure(IllegalStateException(OrderChatChannel.ineligibleReasonFor(order)))
         }
         val normalizedRole = senderRole.trim().uppercase()
         if (!channel.allowsRole(normalizedRole)) {
@@ -5508,6 +5603,44 @@ class EmoKartRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, "app_settings/payment_gateways_public")
+        Result.failure(e)
+    }
+
+    suspend fun savePaymentGatewaySecretVaultOnly(
+        secretVault: PaymentGatewaySecretVault,
+        actorName: String = "Platform Admin"
+    ): Result<Unit> = try {
+        val uid = requireAdminGoogleUid()
+        db.collection("admin_gateway_secrets").document("payment_gateways").set(
+            mapOf(
+                "razorpayKeySecretEnc" to secretVault.razorpayKeySecretEnc,
+                "razorpayKeySecretMask" to secretVault.razorpayKeySecretMask,
+                "razorpayWebhookSecretEnc" to secretVault.razorpayWebhookSecretEnc,
+                "razorpayWebhookSecretMask" to secretVault.razorpayWebhookSecretMask,
+                "paytmMerchantKeyEnc" to secretVault.paytmMerchantKeyEnc,
+                "paytmMerchantKeyMask" to secretVault.paytmMerchantKeyMask,
+                "paytmWebhookSecretEnc" to secretVault.paytmWebhookSecretEnc,
+                "paytmWebhookSecretMask" to secretVault.paytmWebhookSecretMask,
+                "encryptionVersion" to secretVault.encryptionVersion.ifBlank { "AES-256-GCM-v1" },
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+
+        recordAdminAuditLog(
+            actorAuthUid = uid,
+            actorName = actorName,
+            actionType = "PAYMENT_VAULT_KEY_UPDATED",
+            targetVendorId = null,
+            targetVendorName = null,
+            targetEntityId = "payment_gateways",
+            summary = "Updated live PAYMENT_VAULT_SECRET & re-encrypted payment gateway vault",
+            details = "ServerDecryptable=${secretVault.allSecretsServerDecryptable()}"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "admin_gateway_secrets/payment_gateways")
         Result.failure(e)
     }
 

@@ -30,14 +30,6 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
-      - name: Configure optional .env secrets
-        env:
-          PAYMENT_VAULT_SECRET: ${{ secrets.PAYMENT_VAULT_SECRET }}
-        run: |
-          if [ -n "$PAYMENT_VAULT_SECRET" ]; then
-            printf 'PAYMENT_VAULT_SECRET=%s\n' "$PAYMENT_VAULT_SECRET" > .env
-          fi
-
       - name: Prepare Play Store upload keystore
         id: keystore
         env:

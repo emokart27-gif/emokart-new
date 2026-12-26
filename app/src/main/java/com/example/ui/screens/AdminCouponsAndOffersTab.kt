@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,10 +37,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -261,14 +261,14 @@ fun AdminCouponsAndOffersTab(
             title = { Text("Delete Coupon '${target.code}'?") },
             text = { Text("Customers will no longer see or be able to apply this coupon at checkout. Historical orders remain unchanged.") },
             confirmButton = {
-                Button(
+                OutlinedButton(
                     onClick = {
                         vm.adminDeleteCouponOffer(target.id)
                         pendingDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("admin_confirm_delete_coupon")
-                ) { Text("Delete") }
+                ) { Text("Delete Coupon") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
@@ -348,7 +348,6 @@ private fun AdminCouponCard(
                 Switch(
                     checked = coupon.active,
                     onCheckedChange = onToggleActive,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ZomatoEmerald),
                     modifier = Modifier.testTag("admin_coupon_toggle_${coupon.code}")
                 )
             }

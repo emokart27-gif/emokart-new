@@ -70,7 +70,7 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -81,12 +81,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.window.Dialog
@@ -1593,7 +1593,7 @@ fun HelpSupportDialog(
                 Text("• How do refunds work? Cancel before Preparing for 100% refund, or raise a ticket within 2 hours of delivery.", style = MaterialTheme.typography.bodySmall)
                 Text("• When do partners go live? Admin verifies and approves every Vendor & Delivery Partner.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
-                Text("Start Support Chat Request", style = MaterialTheme.typography.titleSmall)
+                Text("Submit Support Ticket", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = subject,
                     onValueChange = { subject = it },

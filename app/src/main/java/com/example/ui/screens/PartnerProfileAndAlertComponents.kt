@@ -65,7 +65,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -76,10 +76,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -420,7 +420,6 @@ fun IncomingOrderAlertModal(
                             onAccept()
                         },
                         enabled = !codBlocked,
-                        colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                         modifier = Modifier.weight(1.4f).height(50.dp).testTag("incoming_accept_button")
                     ) {
                         Icon(Icons.Rounded.DeliveryDining, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -509,7 +508,6 @@ fun OtpVerificationDialog(
                         onVerifyAndDeliver(otpInput.trim(), waitMin)
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                 modifier = Modifier.testTag("confirm_otp_deliver_button")
             ) {
                 Text("Verify OTP & Deliver")
@@ -927,9 +925,9 @@ fun PartnerProfileScreenTab(
                             Spacer(Modifier.width(4.dp))
                             Text("Logout")
                         }
-                        Button(
+                        OutlinedButton(
                             onClick = { confirmDelete = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -989,9 +987,9 @@ fun PartnerProfileScreenTab(
                 )
             },
             confirmButton = {
-                Button(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Delete Account") }
+                OutlinedButton(onClick = { confirmDelete = false; vm.requestDeleteProfile() }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete Account") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep Account") } }
         )
     }
 

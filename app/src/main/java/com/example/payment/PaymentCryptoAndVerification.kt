@@ -22,8 +22,9 @@ import javax.crypto.spec.SecretKeySpec
  * Encrypts sensitive payment gateway credentials (Razorpay Key Secret, Paytm Merchant Key,
  * and Webhook Secrets) using AES-256-GCM before persisting them to Firestore.
  *
- * Key sourcing (zero hardcoded secrets):
- * 1. If a server/build vault passphrase is provided (e.g., via AI Studio Secrets / BuildConfig),
+ * Key sourcing (zero hardcoded or build-time secrets):
+ * 1. If an Admin-managed vault passphrase is set in the Admin Console (stored locally in
+ *    hardware Android Keystore and matched to the live payment server's PAYMENT_VAULT_SECRET),
  *    derives a unique 256-bit key per ciphertext using PBKDF2WithHmacSHA256 + 16-byte random salt.
  * 2. Otherwise uses a hardware-backed Android Keystore AES-256-GCM key (`emokart_payment_vault_v1`).
  */
@@ -35,7 +36,23 @@ object PaymentCredentialCipher {
     private const val GCM_IV_BYTES = 12
     private const val SALT_BYTES = 16
     private const val PBKDF2_ITERATIONS = 100_000
+    private const val VAULT_SECRET_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     private val secureRandom = SecureRandom()
+
+    fun generateStrongVaultSecret(length: Int = 32): String {
+        val targetLength = length.coerceIn(16, 64)
+        return buildString(targetLength) {
+            repeat(targetLength) {
+                append(VAULT_SECRET_CHARSET[secureRandom.nextInt(VAULT_SECRET_CHARSET.length)])
+            }
+        }
+    }
+
+    fun isServerDecryptable(encryptedPayload: String): Boolean =
+        encryptedPayload.trim().startsWith("v1:")
+
+    fun isDeviceKeystoreOnly(encryptedPayload: String): Boolean =
+        encryptedPayload.trim().startsWith("ks1:")
 
     fun maskSecret(raw: String?): String {
         val clean = raw?.trim().orEmpty()

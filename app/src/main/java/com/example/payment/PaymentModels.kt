@@ -141,6 +141,23 @@ data class PaymentGatewaySecretVault(
     fun hasRazorpayWebhookSecret(): Boolean = razorpayWebhookSecretEnc.isNotBlank()
     fun hasPaytmMerchantKey(): Boolean = paytmMerchantKeyEnc.isNotBlank()
     fun hasPaytmWebhookSecret(): Boolean = paytmWebhookSecretEnc.isNotBlank()
+
+    fun storedEncryptedPayloads(): List<String> = listOf(
+        razorpayKeySecretEnc,
+        razorpayWebhookSecretEnc,
+        paytmMerchantKeyEnc,
+        paytmWebhookSecretEnc
+    ).filter { it.isNotBlank() }
+
+    fun hasAnySavedSecrets(): Boolean = storedEncryptedPayloads().isNotEmpty()
+
+    fun allSecretsServerDecryptable(): Boolean {
+        val saved = storedEncryptedPayloads()
+        return saved.isNotEmpty() && saved.all { PaymentCredentialCipher.isServerDecryptable(it) }
+    }
+
+    fun hasDeviceKeystoreOnlySecrets(): Boolean =
+        storedEncryptedPayloads().any { PaymentCredentialCipher.isDeviceKeystoreOnly(it) }
 }
 
 /**

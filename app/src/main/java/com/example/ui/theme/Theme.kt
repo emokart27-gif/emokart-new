@@ -14,12 +14,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Semantic extended color tokens for Fresh Emerald Green & Warm Appetite Amber styling
- * with WCAG AA accessible contrast ratios across Day and Night modes.
+ * Semantic extended color tokens for the accessible Material 3 Dark Red (#991B1B)
+ * food delivery color system across Customer, Vendor, Rider, and Admin portals.
  */
 @Immutable
 data class EmoKartExtendedColors(
     val isDark: Boolean,
+    val primaryPressed: Color,
+    val disabledButtonContainer: Color,
+    val disabledButtonContent: Color,
+    val switchCheckedTrack: Color,
+    val switchCheckedThumb: Color,
+    val switchUncheckedTrack: Color,
+    val switchUncheckedBorder: Color,
+    val switchUncheckedThumb: Color,
     val vegGreen: Color,
     val onVegGreen: Color,
     val vegToggleBg: Color,
@@ -66,67 +74,83 @@ data class EmoKartExtendedColors(
 
 val DayExtendedColors = EmoKartExtendedColors(
     isDark = false,
+    primaryPressed = BrandPrimaryPressed,       // #7F1D1D
+    disabledButtonContainer = ButtonDisabledContainerDay, // #E4E4E7
+    disabledButtonContent = ButtonDisabledContentDay,     // #71717A
+    switchCheckedTrack = SwitchCheckedTrackGreen,         // #15803D
+    switchCheckedThumb = SwitchCheckedThumbWhite,         // #FFFFFF
+    switchUncheckedTrack = SwitchUncheckedTrackDay,       // #E4E4E7
+    switchUncheckedBorder = SwitchUncheckedBorderDay,     // #71717A (2dp outline)
+    switchUncheckedThumb = SwitchUncheckedThumbDay,       // #52525B
     vegGreen = StatusSuccessGreen,              // #15803D (5.02:1 on #FFFFFF)
     onVegGreen = Color(0xFFFFFFFF),
     vegToggleBg = StatusSuccessBgDay,           // #DCFCE7
-    vegToggleBorder = Color(0xFF16A34A),        // #16A34A Fresh Emerald
-    vegSwitchTrack = DayPrimary,                // #16A34A
-    nonVegRed = StatusErrorRed,                 // #DC2626 (4.83:1 on #FFFFFF)
+    vegToggleBorder = StatusSuccessGreen,       // #15803D
+    vegSwitchTrack = SwitchCheckedTrackGreen,   // #15803D
+    nonVegRed = StatusErrorRed,                 // #B91C1C (6.47:1 on #FFFFFF)
     nonVegToggleBg = StatusErrorBgDay,          // #FEE2E2
-    nonVegToggleBorder = StatusErrorRed,        // #DC2626
-    nonVegSwitchTrack = StatusErrorRed,
-    sosRed = StatusErrorRed,                    // #DC2626
-    starGold = DaySecondary,                    // #F59E0B Warm Appetite Amber
-    ratingBadgeBg = DaySecondary,               // #F59E0B badge
-    onRatingBadge = DayOnSecondary,             // #0F172A Deep Charcoal (8.72:1 AAA)
-    amberAccent = DaySecondary,                 // #F59E0B
-    onAmberAccent = DayOnSecondary,             // #0F172A
+    nonVegToggleBorder = StatusErrorRed,        // #B91C1C
+    nonVegSwitchTrack = StatusErrorRed,         // #B91C1C
+    sosRed = StatusErrorRed,                    // #B91C1C
+    starGold = AccentPromoAmber,                // #B45309
+    ratingBadgeBg = AccentPromoAmber,           // #B45309 badge
+    onRatingBadge = OnAccentPromoAmber,         // #FFFFFF (5.02:1 WCAG AA)
+    amberAccent = AccentPromoAmber,             // #B45309
+    onAmberAccent = OnAccentPromoAmber,         // #FFFFFF
     amberText = StatusWarningAmber,             // #B45309 (5.02:1 on #FFFFFF)
-    statusSuccess = StatusSuccessGreen,         // #15803D In Stock / Delivered
+    statusSuccess = StatusSuccessGreen,         // #15803D Open / In Stock / Delivered
     statusSuccessBg = StatusSuccessBgDay,       // #DCFCE7
     onStatusSuccessBg = StatusOnSuccessBgDay,   // #14532D
-    statusWarning = StatusWarningAmber,         // #B45309 Preparing / Low Stock
+    statusWarning = StatusWarningAmber,         // #B45309 Preparing / Pending / Promo
     statusWarningBg = StatusWarningBgDay,       // #FEF3C7
     onStatusWarningBg = StatusOnWarningBgDay,   // #78350F
-    statusError = StatusErrorRed,               // #DC2626 Out of Stock / Errors
+    statusError = StatusErrorRed,               // #B91C1C Cancelled / Out of Stock / Error
     statusErrorBg = StatusErrorBgDay,           // #FEE2E2
-    onStatusErrorBg = StatusOnErrorBgDay,       // #7F1D1D
-    priceHighlight = DayOnSurface,              // #0F172A Deep Charcoal for prices & headings
-    legalLink = StatusSuccessGreen,             // #15803D (5.02:1 WCAG AA link)
-    cardGlowBorder = DayOutline,                // #E2E8F0 subtle light-gray card border
-    chipBorder = DayOutline,                    // #E2E8F0 subtle light-gray chip border
+    onStatusErrorBg = StatusOnErrorBgDay,       // #450A0A
+    priceHighlight = DayOnSurface,              // #18181B primary text for prices & headings
+    legalLink = DayPrimary,                     // #991B1B (8.08:1 AAA link)
+    cardGlowBorder = DayOutline,                // #E4E4E7 subtle border
+    chipBorder = DayOutline,                    // #E4E4E7 subtle border
     categoryTileBgStart = Color(0xFFFFFFFF),
-    categoryTileBgEnd = Color(0xFFF8FAFC),
-    categorySelectedStart = DayPrimary,         // #16A34A
-    categorySelectedEnd = StatusSuccessGreen,   // #15803D
-    addButtonStart = DayPrimary,                // #16A34A primary action button
-    addButtonEnd = DayPrimary,                  // #16A34A crisp solid emerald
-    onAddButton = DayOnPrimary,                 // #FFFFFF Pure White text
-    bannerScrimStart = Color(0xD90F172A),       // Deep Charcoal scrim for crisp white banner copy
-    bannerScrimEnd = Color(0x52F59E0B),         // Warm Appetite Amber highlight glow
-    bannerBorder = DayOutline,                  // #E2E8F0
-    mapCanvasBg = Color(0xFFF1F5F9),
-    mapGridLine = Color(0xFFE2E8F0),
-    subtleCardBorder = DayOutline               // #E2E8F0
+    categoryTileBgEnd = Color(0xFFFAFAFA),
+    categorySelectedStart = DayPrimary,         // #991B1B
+    categorySelectedEnd = BrandPrimaryPressed,  // #7F1D1D
+    addButtonStart = DayPrimary,                // #991B1B primary CTA
+    addButtonEnd = DayPrimary,                  // #991B1B solid dark red
+    onAddButton = DayOnPrimary,                 // #FFFFFF
+    bannerScrimStart = Color(0xD918181B),       // Deep zinc scrim for crisp white banner copy
+    bannerScrimEnd = Color(0x52991B1B),         // Warm Dark Red highlight glow
+    bannerBorder = DayOutline,                  // #E4E4E7
+    mapCanvasBg = Color(0xFFF4F4F5),
+    mapGridLine = Color(0xFFE4E4E7),
+    subtleCardBorder = DayOutline               // #E4E4E7
 )
 
 val NightExtendedColors = EmoKartExtendedColors(
     isDark = true,
+    primaryPressed = NightPrimaryPressed,
+    disabledButtonContainer = ButtonDisabledContainerNight,
+    disabledButtonContent = ButtonDisabledContentNight,
+    switchCheckedTrack = SwitchCheckedTrackGreen, // #15803D Emerald Green
+    switchCheckedThumb = SwitchCheckedThumbWhite, // #FFFFFF
+    switchUncheckedTrack = SwitchUncheckedTrackNight,
+    switchUncheckedBorder = SwitchUncheckedBorderNight,
+    switchUncheckedThumb = SwitchUncheckedThumbNight,
     vegGreen = Color(0xFF4ADE80),
     onVegGreen = Color(0xFF052E16),
     vegToggleBg = Color(0xFF052E16),
     vegToggleBorder = Color(0xFF22C55E),
-    vegSwitchTrack = Color(0xFF22C55E),
-    nonVegRed = Color(0xFFF87171),
+    vegSwitchTrack = SwitchCheckedTrackGreen,
+    nonVegRed = Color(0xFFFCA5A5),
     nonVegToggleBg = Color(0xFF450A0A),
     nonVegToggleBorder = Color(0xFFEF4444),
     nonVegSwitchTrack = Color(0xFFEF4444),
-    sosRed = Color(0xFFDC2626),
-    starGold = Color(0xFFF59E0B),
-    ratingBadgeBg = Color(0xFFF59E0B),
-    onRatingBadge = Color(0xFF0F172A),
-    amberAccent = Color(0xFFF59E0B),
-    onAmberAccent = Color(0xFF0F172A),
+    sosRed = Color(0xFFB91C1C),
+    starGold = Color(0xFFFBBF24),
+    ratingBadgeBg = AccentPromoAmber,
+    onRatingBadge = OnAccentPromoAmber,
+    amberAccent = AccentPromoAmber,
+    onAmberAccent = OnAccentPromoAmber,
     amberText = Color(0xFFFBBF24),
     statusSuccess = Color(0xFF4ADE80),
     statusSuccessBg = Color(0xFF052E16),
@@ -134,25 +158,25 @@ val NightExtendedColors = EmoKartExtendedColors(
     statusWarning = Color(0xFFFBBF24),
     statusWarningBg = Color(0xFF451A03),
     onStatusWarningBg = Color(0xFFFEF3C7),
-    statusError = Color(0xFFF87171),
+    statusError = Color(0xFFFCA5A5),
     statusErrorBg = Color(0xFF450A0A),
     onStatusErrorBg = Color(0xFFFEE2E2),
     priceHighlight = NightOnSurface,
     legalLink = NightPrimary,
     cardGlowBorder = NightOutline,
     chipBorder = NightOutline,
-    categoryTileBgStart = Color(0xFF1E293B),
-    categoryTileBgEnd = Color(0xFF0F172A),
-    categorySelectedStart = Color(0xFF22C55E),
-    categorySelectedEnd = Color(0xFF16A34A),
-    addButtonStart = Color(0xFF16A34A),
-    addButtonEnd = Color(0xFF16A34A),
+    categoryTileBgStart = Color(0xFF27272A),
+    categoryTileBgEnd = Color(0xFF18181B),
+    categorySelectedStart = BrandPrimaryRed,
+    categorySelectedEnd = BrandPrimaryPressed,
+    addButtonStart = BrandPrimaryRed,
+    addButtonEnd = BrandPrimaryRed,
     onAddButton = Color(0xFFFFFFFF),
-    bannerScrimStart = Color(0xE00F172A),
-    bannerScrimEnd = Color(0x59F59E0B),
+    bannerScrimStart = Color(0xE018181B),
+    bannerScrimEnd = Color(0x59991B1B),
     bannerBorder = NightOutline,
-    mapCanvasBg = Color(0xFF0F172A),
-    mapGridLine = Color(0xFF1E293B),
+    mapCanvasBg = Color(0xFF18181B),
+    mapGridLine = Color(0xFF27272A),
     subtleCardBorder = NightOutlineVariant
 )
 
@@ -253,7 +277,7 @@ fun resolveUseDarkTheme(themeMode: AppThemeMode): Boolean {
 
 @Composable
 fun EmoKartTheme(
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    themeMode: AppThemeMode = AppThemeMode.DAY,
     darkTheme: Boolean = resolveUseDarkTheme(themeMode),
     content: @Composable () -> Unit
 ) {

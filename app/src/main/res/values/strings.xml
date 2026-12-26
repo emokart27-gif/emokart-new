@@ -26,4 +26,15 @@
     <string name="vendor_incoming_order_accept">Accept Order</string>
     <string name="vendor_incoming_order_decline">Reject Order</string>
     <string name="vendor_incoming_order_review_later">Review in Queue</string>
+    <string name="vendor_auto_schedule_title">Automatic Store Schedule</string>
+    <string name="vendor_auto_schedule_subtitle">Automatically open and close your store by daily timings and weekly open days</string>
+    <string name="vendor_opening_time_label">Opening Time</string>
+    <string name="vendor_closing_time_label">Closing Time</string>
+    <string name="vendor_weekly_days_title">Weekly Opening &amp; Closing Days</string>
+    <string name="vendor_weekly_days_hint">Selected days are Open; unselected days are Weekly Off (Closed)</string>
+    <string name="vendor_prep_time_title">Order Preparation Time</string>
+    <string name="vendor_prep_time_subtitle">Estimated kitchen/packing time shown to customers and riders</string>
+    <string name="vendor_prep_time_save">Save Prep Time</string>
+    <string name="vendor_schedule_save">Save Schedule &amp; Prep Time</string>
+    <string name="vendor_set_order_prep_time">Set Prep Time</string>
 </resources>

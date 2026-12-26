@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +35,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,12 +43,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -62,16 +64,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.Order
+import com.example.model.OrderChatChannel
 import com.example.model.StoreCategory
 import com.example.model.Vendor
 import com.example.model.VendorDeliveryPinUtils
@@ -191,6 +197,14 @@ fun AdminPortalScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_aaharee_logo),
+                                    contentDescription = "Aaharee Logo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                )
                                 Text("Aaharee Admin Console", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                             }
                             Surface(
@@ -339,8 +353,12 @@ fun AdminPortalScreen(
                     orders = orders,
                     tickets = tickets,
                     onOpenChat = { ord ->
-                        chatOrder = ord
-                        vm.openOrderChat(ord.id)
+                        if (OrderChatChannel.isOrderEligibleForFreeChat(ord)) {
+                            chatOrder = ord
+                            vm.openOrderChat(ord.id)
+                        } else {
+                            vm.showMessage(OrderChatChannel.ineligibleReasonFor(ord), true)
+                        }
                     }
                 )
                 17 -> AdminReferEarnTab(vm = vm, settings = referSettings, referrals = referrals)
@@ -391,13 +409,14 @@ fun AdminPortalScreen(
         )
     }
 
-    chatOrder?.let { ord ->
+    chatOrder?.let { selectedOrd ->
+        val liveOrd = orders.firstOrNull { it.id == selectedOrd.id } ?: selectedOrd
         OrderChatDialog(
-            order = ord,
+            order = liveOrd,
             viewerRole = "ADMIN",
             messages = activeChatMessages,
             currentAuthUid = activeSessionUid,
-            onSendMessage = { channel, text -> vm.sendChatMessage(ord, channel, text) },
+            onSendMessage = { channel, text -> vm.sendChatMessage(liveOrd, channel, text) },
             onDismiss = {
                 chatOrder = null
                 vm.openOrderChat(null)
@@ -938,7 +957,6 @@ private fun AdminProductsTab(
                             Switch(
                                 checked = vegFilterOn,
                                 onCheckedChange = { vegFilterOn = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ZomatoEmerald),
                                 modifier = Modifier.testTag("admin_veg_mode_switch")
                             )
                         }
@@ -961,7 +979,6 @@ private fun AdminProductsTab(
                             Switch(
                                 checked = nonVegFilterOn,
                                 onCheckedChange = { nonVegFilterOn = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = nonVegRed),
                                 modifier = Modifier.testTag("admin_nonveg_mode_switch")
                             )
                         }

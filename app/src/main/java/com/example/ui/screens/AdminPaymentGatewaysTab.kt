@@ -33,9 +33,10 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,10 +45,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.payment.GatewayEnvironmentMode
 import com.example.payment.GatewayPaymentMethod
+import com.example.payment.PaymentCredentialCipher
 import com.example.payment.PaymentGatewayProvider
 import com.example.payment.PaymentGatewayPublicConfig
 import com.example.payment.PaymentGatewaySecretVault
@@ -181,6 +183,7 @@ private fun AdminGatewaySettingsPanel(
     var backendUrl by remember { mutableStateOf(publicConfig.paymentBackendBaseUrl) }
     var newVaultSecret by remember { mutableStateOf("") }
     var showVaultSecret by remember { mutableStateOf(false) }
+    var showClearVaultDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(publicConfig) {
         rzpEnabled = publicConfig.razorpayEnabled
@@ -350,7 +353,6 @@ private fun AdminGatewaySettingsPanel(
                         Switch(
                             checked = allowCustomerChoice,
                             onCheckedChange = { allowCustomerChoice = it },
-                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.testTag("admin_gw_allow_customer_choice_switch")
                         )
                     }
@@ -391,7 +393,11 @@ private fun AdminGatewaySettingsPanel(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    // PAYMENT_VAULT_SECRET — Admin-managed master encryption passphrase (set anytime)
+                    // PAYMENT_VAULT_SECRET — Post-Play-Store Admin-managed live gateway encryption key
+                    val hasVaultKey = vaultSecretMask.isNotBlank()
+                    val serverSyncActive = secretVault.allSecretsServerDecryptable()
+                    val hasKeystoreOnlyKeys = secretVault.hasDeviceKeystoreOnlySecrets()
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -403,32 +409,29 @@ private fun AdminGatewaySettingsPanel(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = if (vaultSecretMask.isNotBlank()) ZomatoEmerald else MaterialTheme.colorScheme.primary,
+                                Icons.Rounded.VpnKey,
+                                contentDescription = "Live Payment Vault Key",
+                                tint = if (hasVaultKey) ZomatoEmerald else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                "Vault Master Key (PAYMENT_VAULT_SECRET)",
+                                "Live Vault Master Key (PAYMENT_VAULT_SECRET)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        if (vaultSecretMask.isNotBlank()) {
+                        if (hasVaultKey) {
                             TextButton(
-                                onClick = {
-                                    newVaultSecret = ""
-                                    vm.adminClearPaymentVaultSecret()
-                                },
+                                onClick = { showClearVaultDialog = true },
                                 modifier = Modifier.testTag("admin_gw_vault_secret_clear_button")
                             ) {
-                                Text("Clear", color = MaterialTheme.colorScheme.error)
+                                Text("Clear Key", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
 
                     Surface(
-                        color = if (vaultSecretMask.isNotBlank()) {
+                        color = if (hasVaultKey) {
                             ZomatoEmerald.copy(alpha = 0.12f)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -436,30 +439,60 @@ private fun AdminGatewaySettingsPanel(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = if (vaultSecretMask.isNotBlank()) {
-                                "Active Vault Key: $vaultSecretMask • Stored locally in hardware Android Keystore (never uploaded to Firestore)."
-                            } else {
-                                "Optional for now — you can enter PAYMENT_VAULT_SECRET later after activating your payment gateway. Existing keys will automatically re-encrypt when you set it."
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (vaultSecretMask.isNotBlank()) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (hasVaultKey) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
+                                    contentDescription = if (hasVaultKey) "Vault Key Configured" else "Vault Key Not Set",
+                                    tint = if (hasVaultKey) ZomatoEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (hasVaultKey) {
+                                        "ACTIVE • Key $vaultSecretMask (Hardware Android Keystore)"
+                                    } else {
+                                        "NOT SET — Ready to configure after Play Store upload"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasVaultKey) ZomatoEmerald else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = when {
+                                    hasVaultKey && serverSyncActive ->
+                                        "Live server sync active: saved Razorpay & Paytm secrets are AES-256-GCM encrypted with your PAYMENT_VAULT_SECRET (never stored in plaintext in Firestore or the APK)."
+                                    hasVaultKey && hasKeystoreOnlyKeys ->
+                                        "Some saved gateway keys still use device-only encryption. Re-save or update your live vault key below to re-encrypt them for your payment server."
+                                    hasVaultKey ->
+                                        "Stored locally in hardware Android Keystore (never uploaded to Firestore). Razorpay & Paytm secrets saved below will encrypt with this key for your live payment server."
+                                    else ->
+                                        "No build-time secret required. After uploading to Google Play, generate or paste your live PAYMENT_VAULT_SECRET here anytime to activate live payment gateway encryption."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     OutlinedTextField(
                         value = newVaultSecret,
                         onValueChange = { newVaultSecret = it },
-                        label = { Text("PAYMENT_VAULT_SECRET") },
+                        label = { Text("Live PAYMENT_VAULT_SECRET") },
                         placeholder = {
                             Text(
-                                if (vaultSecretMask.isNotBlank()) "Enter new secret to rotate (min 8 chars)"
-                                else "Set anytime after gateway activation (min 8 chars)"
+                                if (hasVaultKey) "Enter or generate a new key to rotate (min 8 chars)"
+                                else "Generate or enter live key (min 8 chars)"
                             )
                         },
                         supportingText = {
-                            Text("Must match PAYMENT_VAULT_SECRET on your payment server so it can decrypt Razorpay & Paytm secrets. Leave blank to keep current.")
+                            Text("Set this exact same value as PAYMENT_VAULT_SECRET on your live payment server so it can decrypt Razorpay & Paytm keys.")
                         },
                         singleLine = true,
                         visualTransformation = if (showVaultSecret) VisualTransformation.None else PasswordVisualTransformation(),
@@ -473,6 +506,66 @@ private fun AdminGatewaySettingsPanel(
                         },
                         modifier = Modifier.fillMaxWidth().testTag("admin_gw_vault_secret_input")
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                newVaultSecret = PaymentCredentialCipher.generateStrongVaultSecret(32)
+                                showVaultSecret = true
+                                vm.showMessage("Generated strong 32-char live key. Copy it to your payment server, then tap Update Live Vault Key.")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_gw_generate_vault_key_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Generate Key", fontWeight = FontWeight.SemiBold)
+                        }
+                        if (newVaultSecret.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(newVaultSecret.trim()))
+                                    vm.showMessage("Copied PAYMENT_VAULT_SECRET — set the exact same value on your live payment server.")
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("admin_gw_copy_vault_key_button"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copy Key", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            vm.adminUpdatePaymentVaultSecret(newVaultSecret)
+                            newVaultSecret = ""
+                            showVaultSecret = false
+                        },
+                        enabled = newVaultSecret.trim().length >= 8,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_gw_save_vault_key_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (hasVaultKey) "Update & Rotate Live Vault Key" else "Save Live Vault Key",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -507,7 +600,6 @@ private fun AdminGatewaySettingsPanel(
                         Switch(
                             checked = rzpEnabled,
                             onCheckedChange = { rzpEnabled = it },
-                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.testTag("admin_razorpay_toggle")
                         )
                     }
@@ -600,7 +692,6 @@ private fun AdminGatewaySettingsPanel(
                         Switch(
                             checked = ptmEnabled,
                             onCheckedChange = { ptmEnabled = it },
-                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.testTag("admin_paytm_toggle")
                         )
                     }
@@ -716,6 +807,40 @@ private fun AdminGatewaySettingsPanel(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showClearVaultDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearVaultDialog = false },
+            icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text("Clear Live Vault Key?") },
+            text = {
+                Text(
+                    "This removes the stored PAYMENT_VAULT_SECRET from this device's Android Keystore. Already-encrypted keys in Firestore remain untouched, and you can enter a new live vault key anytime."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearVaultDialog = false
+                        newVaultSecret = ""
+                        showVaultSecret = false
+                        vm.adminClearPaymentVaultSecret()
+                    },
+                    modifier = Modifier.testTag("admin_gw_vault_secret_clear_confirm")
+                ) {
+                    Text("Clear Vault Key", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearVaultDialog = false },
+                    modifier = Modifier.testTag("admin_gw_vault_secret_clear_cancel")
+                ) {
+                    Text("Keep Key")
+                }
+            }
+        )
     }
 }
 

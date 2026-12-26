@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,10 +51,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,6 +79,7 @@ import com.example.model.CancellationFeePolicy
 import com.example.model.LedgerTransaction
 import com.example.model.LegalSettings
 import com.example.model.Order
+import com.example.model.OrderChatChannel
 import com.example.model.Rating
 import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
@@ -631,13 +632,15 @@ fun CustomerTrackOrdersTab(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { onOpenChat(order) },
-                                modifier = Modifier.weight(1f).testTag("open_chat_${order.id}")
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Free Chat")
+                            if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                                Button(
+                                    onClick = { onOpenChat(order) },
+                                    modifier = Modifier.weight(1f).testTag("open_chat_${order.id}")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Live Chat")
+                                }
                             }
                             if (OrderBillPdfGenerator.isBillDownloadAllowed(order)) {
                                 OutlinedButton(
@@ -849,7 +852,7 @@ private fun CancelOrderReasonDialog(
             }
         },
         confirmButton = {
-            Button(
+            OutlinedButton(
                 onClick = {
                     val finalReason = buildString {
                         append(selectedReason)
@@ -860,15 +863,14 @@ private fun CancelOrderReasonDialog(
                     }
                     onConfirmCancel(finalReason)
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
                 ),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("confirm_cancel_order_button")
             ) {
-                Text(if (feeEstimate.isFree) "Confirm Cancel" else "Cancel (${FormatUtils.inr(feeEstimate.feeAmount)} Fee)")
+                Text(if (feeEstimate.isFree) "Cancel Order" else "Cancel (${FormatUtils.inr(feeEstimate.feeAmount)} Fee)")
             }
         },
         dismissButton = {
@@ -983,13 +985,15 @@ fun CustomerHistoryAndRatingsTab(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = { onOpenChat(order) },
-                                modifier = Modifier.weight(1f).testTag("history_chat_${order.id}")
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = "Free Order Chat", modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Free Chat")
+                            if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                                OutlinedButton(
+                                    onClick = { onOpenChat(order) },
+                                    modifier = Modifier.weight(1f).testTag("history_chat_${order.id}")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = "Live Order Chat", modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Live Chat")
+                                }
                             }
                             OutlinedButton(
                                 onClick = { ratingTarget = order to existingRating },
@@ -1300,7 +1304,7 @@ fun CustomerProfileTab(
                     OutlinedButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Help & Support FAQ / Chat")
+                        Text("Help & Support FAQ / Ticket")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(onClick = { legalDialog = "Terms & Conditions" to legalSettings.termsAndConditions }) { Text("Terms") }
@@ -1317,9 +1321,9 @@ fun CustomerProfileTab(
                             Spacer(Modifier.width(6.dp))
                             Text("Logout")
                         }
-                        Button(
+                        OutlinedButton(
                             onClick = { confirmDelete = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             modifier = Modifier.weight(1f).testTag("delete_profile_request_button")
                         ) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1379,16 +1383,16 @@ fun CustomerProfileTab(
                 )
             },
             confirmButton = {
-                Button(
+                OutlinedButton(
                     onClick = {
                         confirmDelete = false
                         vm.requestDeleteProfile()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete Account") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmDelete = false }) { Text("Keep Account") }
             }
         )
     }

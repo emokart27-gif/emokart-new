@@ -941,6 +941,7 @@ class DemoAdminStore {
     }
 
     fun addDemoChatMessage(order: Order, text: String, channel: OrderChatChannel) {
+        if (!OrderChatChannel.isOrderEligibleForFreeChat(order)) return
         val msg = ChatMessage(
             id = nextId("msg"),
             orderId = order.id,

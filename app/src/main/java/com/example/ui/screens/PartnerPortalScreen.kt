@@ -51,7 +51,7 @@ import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,11 +62,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,6 +100,7 @@ import com.example.location.LocationTracker
 import com.example.model.Account
 import com.example.model.CommissionEngineSettings
 import com.example.model.Order
+import com.example.model.OrderChatChannel
 import com.example.notifications.OrderAlertRinger
 import com.example.ui.components.FlagDisputeDialog
 import com.example.ui.components.HelpSupportDialog
@@ -791,7 +792,6 @@ fun PartnerPortalScreen(
                                         order.status == "OUT_FOR_DELIVERY" -> {
                                             Button(
                                                 onClick = { requireMandatoryLiveGps { otpVerifyOrder = order } },
-                                                colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                                                 modifier = Modifier.weight(1.2f).testTag("partner_deliver_${order.id}")
                                             ) {
                                                 Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -814,20 +814,26 @@ fun PartnerPortalScreen(
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            chatOrder = order
-                                            vm.openOrderChat(order.id)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Free Chat")
+                                    if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                chatOrder = order
+                                                vm.openOrderChat(order.id)
+                                            },
+                                            modifier = Modifier.weight(1f).testTag("partner_chat_${order.id}")
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Live Chat")
+                                        }
                                     }
                                     OutlinedButton(
                                         onClick = { disputeTarget = order.id to null },
-                                        modifier = Modifier.testTag("partner_dispute_${order.id}")
+                                        modifier = if (OrderChatChannel.isOrderEligibleForFreeChat(order)) {
+                                            Modifier.testTag("partner_dispute_${order.id}")
+                                        } else {
+                                            Modifier.fillMaxWidth().testTag("partner_dispute_${order.id}")
+                                        }
                                     ) {
                                         Icon(Icons.Rounded.Flag, contentDescription = "Flag Payout Dispute", modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -1040,13 +1046,14 @@ fun PartnerPortalScreen(
         )
     }
 
-    chatOrder?.let { ord ->
+    chatOrder?.let { selectedOrd ->
+        val liveOrd = assignedOrders.firstOrNull { it.id == selectedOrd.id } ?: selectedOrd
         OrderChatDialog(
-            order = ord,
+            order = liveOrd,
             viewerRole = "PARTNER",
             messages = activeChatMessages,
             currentAuthUid = activeSessionUid,
-            onSendMessage = { channel, text -> vm.sendChatMessage(ord, channel, text) },
+            onSendMessage = { channel, text -> vm.sendChatMessage(liveOrd, channel, text) },
             onDismiss = {
                 chatOrder = null
                 vm.openOrderChat(null)

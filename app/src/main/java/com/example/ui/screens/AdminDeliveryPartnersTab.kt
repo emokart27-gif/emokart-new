@@ -30,17 +30,17 @@ import androidx.compose.material.icons.rounded.Pending
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -252,7 +252,7 @@ fun AdminDeliveryPartnersTab(
         AdminEditPartnerDialog(
             partner = partner,
             onDismiss = { editingPartner = null },
-            onSave = { fullName, phone, pin, vType, vNum, zonePin, shift, payout, comm, wallet, codFloat, rating, totalDeliv, approved, blocked, online, kycId, kycLic, kycBank ->
+            onSave = { fullName, phone, pin, vType, vNum, zonePin, shift, payout, comm, wallet, codFloat, rating, totalDeliv, approved, blocked, kycId, kycLic, kycBank ->
                 vm.adminUpdatePartnerFull(
                     partner = partner,
                     fullName = fullName,
@@ -270,7 +270,6 @@ fun AdminDeliveryPartnersTab(
                     totalDeliveries = totalDeliv,
                     approved = approved,
                     blocked = blocked,
-                    online = online,
                     kycIdVerified = kycId,
                     kycLicenseVerified = kycLic,
                     kycBankVerified = kycBank
@@ -380,7 +379,6 @@ private fun AdminEditPartnerDialog(
         totalDeliveries: Int,
         approved: Boolean,
         blocked: Boolean,
-        online: Boolean,
         kycIdVerified: Boolean,
         kycLicenseVerified: Boolean,
         kycBankVerified: Boolean
@@ -401,7 +399,6 @@ private fun AdminEditPartnerDialog(
     var totalDeliveries by remember(partner) { mutableStateOf(partner.totalDeliveries.toString()) }
     var approved by remember(partner) { mutableStateOf(partner.approved) }
     var blocked by remember(partner) { mutableStateOf(partner.blocked) }
-    var online by remember(partner) { mutableStateOf(partner.online == true) }
     var kycId by remember(partner) { mutableStateOf(partner.kycIdVerified) }
     var kycLicense by remember(partner) { mutableStateOf(partner.kycLicenseVerified) }
     var kycBank by remember(partner) { mutableStateOf(partner.kycBankVerified) }
@@ -456,10 +453,6 @@ private fun AdminEditPartnerDialog(
                     Switch(checked = approved, onCheckedChange = { approved = it })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Force Online")
-                    Switch(checked = online, onCheckedChange = { online = it })
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Blocked")
                     Switch(checked = blocked, onCheckedChange = { blocked = it })
                 }
@@ -484,7 +477,6 @@ private fun AdminEditPartnerDialog(
                         totalDeliveries.toIntOrNull() ?: partner.totalDeliveries,
                         approved,
                         blocked,
-                        online,
                         kycId,
                         kycLicense,
                         kycBank

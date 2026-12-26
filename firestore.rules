@@ -589,7 +589,8 @@ service cloud.firestore {
                'pinCode', 'servicePinCodes', 'locality', 'latitude', 'longitude', 'rating',
                'ratingCount', 'imageData', 'logoData', 'cuisineTags',
                'fssaiLicenseNumber', 'fssaiVerified', 'complianceNotes',
-               'operatingHours', 'deliveryRadiusKm', 'defaultPrepTimeMinutes',
+               'operatingHours', 'autoScheduleEnabled', 'openingTimeMinutes', 'closingTimeMinutes',
+               'openDaysOfWeek', 'deliveryRadiusKm', 'defaultPrepTimeMinutes',
                'ordersPaused', 'pauseReason', 'vendorStatus', 'rejectionReason',
                'adminStatusOverride', 'requireMenuApproval',
                'approved', 'active', 'blocked', 'commissionRate',
@@ -614,6 +615,11 @@ service cloud.firestore {
              data.active is bool &&
              data.blocked is bool &&
              data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 60 &&
+             (!('autoScheduleEnabled' in data) || data.autoScheduleEnabled is bool) &&
+             (!('openingTimeMinutes' in data) || (data.openingTimeMinutes is int && data.openingTimeMinutes >= 0 && data.openingTimeMinutes <= 1439)) &&
+             (!('closingTimeMinutes' in data) || (data.closingTimeMinutes is int && data.closingTimeMinutes >= 0 && data.closingTimeMinutes <= 1439)) &&
+             (!('openDaysOfWeek' in data) || (data.openDaysOfWeek is list && data.openDaysOfWeek.size() <= 7)) &&
+             (!('defaultPrepTimeMinutes' in data) || (data.defaultPrepTimeMinutes is int && data.defaultPrepTimeMinutes >= 5 && data.defaultPrepTimeMinutes <= 180)) &&
              (!('vendorStatus' in data) || data.vendorStatus == null || data.vendorStatus in ['', 'PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'REJECTED']) &&
              (!('adminStatusOverride' in data) || data.adminStatusOverride == null || data.adminStatusOverride in ['NONE', 'FORCE_OPEN', 'FORCE_CLOSED']) &&
              (!('fssaiVerified' in data) || data.fssaiVerified is bool) &&
@@ -880,6 +886,14 @@ service cloud.firestore {
             ])
           : false
       );
+    }
+
+    function isOrderActiveForLiveChat(orderId) {
+      return exists(/databases/$(database)/documents/orders/$(orderId)) &&
+             get(/databases/$(database)/documents/orders/$(orderId)).data.status in [
+               'PLACED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP',
+               'DRIVER_ASSIGNED', 'REACHED_SHOP', 'PICKED_UP', 'OUT_FOR_DELIVERY'
+             ];
     }
 
     function isValidChatChannelForRole(channel, senderRole) {
@@ -1271,13 +1285,11 @@ service cloud.firestore {
             incoming().approved == existing().approved &&
             incoming().blocked == existing().blocked &&
             incoming().commissionRate == existing().commissionRate &&
-            (!('active' in incoming().diff(existing()).affectedKeys()) ||
-              !('adminStatusOverride' in existing()) ||
-              existing().adminStatusOverride == 'NONE') &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'shopName', 'category', 'categories', 'dietaryType', 'pinCode', 'servicePinCodes',
               'locality', 'latitude', 'longitude', 'imageData', 'logoData', 'cuisineTags',
-              'fssaiLicenseNumber', 'operatingHours', 'deliveryRadiusKm', 'defaultPrepTimeMinutes',
+              'fssaiLicenseNumber', 'operatingHours', 'autoScheduleEnabled', 'openingTimeMinutes',
+              'closingTimeMinutes', 'openDaysOfWeek', 'deliveryRadiusKm', 'defaultPrepTimeMinutes',
               'ordersPaused', 'pauseReason', 'active',
               'minOrderAmount', 'packagingFee', 'payoutUpiOrBank', 'updatedAt'
             ])
@@ -1395,7 +1407,7 @@ service cloud.firestore {
           isAdmin() || !isSignedIn() || request.auth.uid in existing().participantAuthUids
         );
         allow create: if isValidId(orderId) && isValidId(messageId) &&
-          exists(/databases/$(database)/documents/orders/$(orderId)) &&
+          isOrderActiveForLiveChat(orderId) &&
           isValidChatMessage(incoming()) &&
           incoming().orderId == orderId &&
           (isAdmin() || matchesActorOrUnauth(incoming().senderAuthUid)) &&
@@ -1403,6 +1415,7 @@ service cloud.firestore {
           (!('channel' in incoming()) || isValidChatChannelForRole(incoming().channel, incoming().senderRole)) &&
           (incoming().senderAuthUid in incoming().participantAuthUids || isAdmin());
         allow update: if isValidId(orderId) && isValidId(messageId) &&
+          isOrderActiveForLiveChat(orderId) &&
           isValidChatMessage(incoming()) &&
           incoming().createdAt == existing().createdAt &&
           (isAdmin() ||

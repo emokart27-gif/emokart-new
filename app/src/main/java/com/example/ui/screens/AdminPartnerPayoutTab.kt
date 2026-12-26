@@ -30,7 +30,7 @@ import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VolunteerActivism
-import androidx.compose.material3.Button
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,7 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.example.ui.theme.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -554,7 +554,6 @@ fun AdminPartnerPayoutTab(
             Button(
                 onClick = { vm.adminSavePartnerPayoutSettings(draftSettings) },
                 enabled = validationError == null,
-                colors = ButtonDefaults.buttonColors(containerColor = ZomatoEmerald),
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("admin_save_partner_payout_button")
             ) {
                 Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))

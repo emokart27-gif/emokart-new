@@ -1381,7 +1381,8 @@ test("Strict Vendor vs Admin RBAC: storefront override lock, compliance verifica
     })
   );
 
-  // 5. Admin sets FORCE_CLOSED override -> Vendor CANNOT flip `active` while Admin override is active
+  // 5. Legacy adminStatusOverride field does NOT lock Vendor out of toggling `active`,
+  // while Vendor still CANNOT modify admin governance fields (`adminStatusOverride`, `approved`, `blocked`)
   await assertSucceeds(
     adminDb.collection("vendors").doc("v_rbac").update({
       adminStatusOverride: "FORCE_CLOSED",
@@ -1389,13 +1390,19 @@ test("Strict Vendor vs Admin RBAC: storefront override lock, compliance verifica
       updatedAt: pastDate(2500),
     })
   );
-  await assertFails(
+  await assertSucceeds(
     vendorDb.collection("vendors").doc("v_rbac").update({
       active: true,
       updatedAt: pastDate(2000),
     })
   );
-  // Vendor can still update non-active storefront fields (e.g., operatingHours) while locked
+  await assertFails(
+    vendorDb.collection("vendors").doc("v_rbac").update({
+      adminStatusOverride: "NONE",
+      updatedAt: pastDate(1950),
+    })
+  );
+  // Vendor can still update storefront fields (e.g., operatingHours)
   await assertSucceeds(
     vendorDb.collection("vendors").doc("v_rbac").update({
       operatingHours: "11:00 AM - 10:00 PM",
@@ -3321,6 +3328,207 @@ test("Google-signed-in Admin switching to Customer/Vendor/Partner account can pl
       createdAt: now,
       updatedAt: now,
     })
+  );
+});
+
+test("Vendor can update automatic store schedule, weekly open/close days, and order prep time within valid bounds", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const otherVendorDb = testEnv.authenticatedContext("other_vendor_999").firestore();
+  const now = pastDate();
+
+  await assertSucceeds(
+    adminDb.collection("vendors").doc("ven_sched_test").set({
+      ownerAuthUid: VENDOR_UID,
+      accountId: "acc_ven_sched",
+      shopName: "Aaharee Spice Kitchen",
+      category: "FOOD",
+      categories: ["FOOD"],
+      dietaryType: "BOTH",
+      pinCode: "400001",
+      servicePinCodes: ["400001"],
+      locality: "Fort, Mumbai",
+      latitude: 19.076,
+      longitude: 72.8777,
+      rating: 4.7,
+      ratingCount: 12,
+      approved: true,
+      active: true,
+      blocked: false,
+      vendorStatus: "ACTIVE",
+      adminStatusOverride: "NONE",
+      operatingHours: "09:00 AM - 11:00 PM",
+      autoScheduleEnabled: false,
+      openingTimeMinutes: 540,
+      closingTimeMinutes: 1380,
+      openDaysOfWeek: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+      deliveryRadiusKm: 8.0,
+      defaultPrepTimeMinutes: 20,
+      commissionRate: 12.0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    vendorDb.collection("vendors").doc("ven_sched_test").update({
+      autoScheduleEnabled: true,
+      openingTimeMinutes: 600,
+      closingTimeMinutes: 1320,
+      openDaysOfWeek: ["MON", "TUE", "WED", "THU", "FRI", "SAT"],
+      operatingHours: "10:00 AM - 10:00 PM • Closed Sun",
+      defaultPrepTimeMinutes: 30,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    vendorDb.collection("vendors").doc("ven_sched_test").update({
+      openingTimeMinutes: 1500,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    vendorDb.collection("vendors").doc("ven_sched_test").update({
+      defaultPrepTimeMinutes: 2,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    otherVendorDb.collection("vendors").doc("ven_sched_test").update({
+      autoScheduleEnabled: false,
+      defaultPrepTimeMinutes: 45,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Live chat allowed ONLY for active orders; denied before order, PAYMENT_PENDING, CANCELLED, DELIVERED, and REFUNDED", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const partnerDb = testEnv.authenticatedContext(PARTNER_UID).firestore();
+  const now = pastDate();
+
+  const makeOrder = (status) => ({
+    customerAuthUid: CUSTOMER_UID,
+    customerAccountId: "acc_c_chat_rule",
+    customerName: "Aarav",
+    customerPhone: "9820112233",
+    deliveryAddress: "14 Horniman Circle",
+    pinCode: "400001",
+    customerLat: 18.932,
+    customerLng: 72.834,
+    vendorId: "v_chat_rule",
+    vendorOwnerAuthUid: VENDOR_UID,
+    vendorName: "Spice Garden",
+    vendorLat: 18.938,
+    vendorLng: 72.835,
+    partnerAuthUid: PARTNER_UID,
+    partnerAccountId: "acc_p_chat_rule",
+    partnerName: "Vikram",
+    partnerLat: 18.935,
+    partnerLng: 72.834,
+    items: [{ productId: "p_1", name: "Biryani", qty: 1, price: 250.0 }],
+    subtotal: 250.0,
+    deliveryFee: 25.0,
+    tipAmount: 0.0,
+    discountAmount: 0.0,
+    totalAmount: 275.0,
+    commissionPercent: 12.0,
+    commissionAmount: 30.0,
+    vendorNetAmount: 220.0,
+    partnerPayoutAmount: 25.0,
+    status,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const makeMsg = (orderId, senderUid, role, channel) => ({
+    orderId,
+    channel,
+    participantAuthUids: [CUSTOMER_UID, VENDOR_UID, PARTNER_UID, ADMIN_UID],
+    senderAuthUid: senderUid,
+    senderName: role,
+    senderRole: role,
+    text: "Order chat ping",
+    createdAt: pastDate(500),
+  });
+
+  // 1. Before order exists -> DENIED
+  await assertFails(
+    custDb.collection("orders").doc("ord_nonexistent_chat").collection("messages").doc("m1")
+      .set(makeMsg("ord_nonexistent_chat", CUSTOMER_UID, "CUSTOMER", "CUSTOMER_VENDOR"))
+  );
+
+  // 2. PAYMENT_PENDING (unconfirmed payment / not yet active) -> DENIED
+  await assertSucceeds(adminDb.collection("orders").doc("ord_pay_pending").set(makeOrder("PAYMENT_PENDING")));
+  await assertFails(
+    custDb.collection("orders").doc("ord_pay_pending").collection("messages").doc("m1")
+      .set(makeMsg("ord_pay_pending", CUSTOMER_UID, "CUSTOMER", "CUSTOMER_VENDOR"))
+  );
+
+  // 3. Active order (PLACED -> OUT_FOR_DELIVERY) -> ALLOWED
+  await assertSucceeds(adminDb.collection("orders").doc("ord_active_chat").set(makeOrder("PLACED")));
+  await assertSucceeds(
+    custDb.collection("orders").doc("ord_active_chat").collection("messages").doc("m_placed")
+      .set(makeMsg("ord_active_chat", CUSTOMER_UID, "CUSTOMER", "CUSTOMER_VENDOR"))
+  );
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_active_chat").update({ status: "OUT_FOR_DELIVERY", updatedAt: pastDate(400) })
+  );
+  await assertSucceeds(
+    partnerDb.collection("orders").doc("ord_active_chat").collection("messages").doc("m_ofd")
+      .set(makeMsg("ord_active_chat", PARTNER_UID, "PARTNER", "CUSTOMER_PARTNER"))
+  );
+
+  // 4. Transition active order to DELIVERED (completed) -> DENIED for Customer, Vendor, Partner, and Admin
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_active_chat").update({ status: "DELIVERED", updatedAt: pastDate(300) })
+  );
+  await assertFails(
+    custDb.collection("orders").doc("ord_active_chat").collection("messages").doc("m_deliv_c")
+      .set(makeMsg("ord_active_chat", CUSTOMER_UID, "CUSTOMER", "CUSTOMER_VENDOR"))
+  );
+  await assertFails(
+    vendorDb.collection("orders").doc("ord_active_chat").collection("messages").doc("m_deliv_v")
+      .set(makeMsg("ord_active_chat", VENDOR_UID, "VENDOR", "CUSTOMER_VENDOR"))
+  );
+  await assertFails(
+    partnerDb.collection("orders").doc("ord_active_chat").collection("messages").doc("m_deliv_p")
+      .set(makeMsg("ord_active_chat", PARTNER_UID, "PARTNER", "CUSTOMER_PARTNER"))
+  );
+  await assertFails(
+    adminDb.collection("orders").doc("ord_active_chat").collection("messages").doc("m_deliv_a")
+      .set(makeMsg("ord_active_chat", ADMIN_UID, "ADMIN", "CUSTOMER_ADMIN"))
+  );
+
+  // 5. CANCELLED order -> DENIED for Customer and Admin
+  await assertSucceeds(adminDb.collection("orders").doc("ord_cancelled_chat").set(makeOrder("PLACED")));
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_cancelled_chat").update({ status: "CANCELLED", updatedAt: pastDate(250) })
+  );
+  await assertFails(
+    custDb.collection("orders").doc("ord_cancelled_chat").collection("messages").doc("m_cancel_c")
+      .set(makeMsg("ord_cancelled_chat", CUSTOMER_UID, "CUSTOMER", "CUSTOMER_VENDOR"))
+  );
+  await assertFails(
+    adminDb.collection("orders").doc("ord_cancelled_chat").collection("messages").doc("m_cancel_a")
+      .set(makeMsg("ord_cancelled_chat", ADMIN_UID, "ADMIN", "CUSTOMER_ADMIN"))
+  );
+
+  // 6. REFUNDED order -> DENIED
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_cancelled_chat").update({ status: "REFUNDED", updatedAt: pastDate(200) })
+  );
+  await assertFails(
+    custDb.collection("orders").doc("ord_cancelled_chat").collection("messages").doc("m_refund_c")
+      .set(makeMsg("ord_cancelled_chat", CUSTOMER_UID, "CUSTOMER", "CUSTOMER_ADMIN"))
   );
 });
 
