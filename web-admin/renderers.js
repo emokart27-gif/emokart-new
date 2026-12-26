@@ -17,6 +17,7 @@ import {
   showToast,
   switchTab,
 } from "./app.js";
+import { startEditProduct } from "./forms.js";
 
 function isAccountBlockedNow(acc) {
   if (acc.blocked) return true;
@@ -588,25 +589,46 @@ export function renderProducts() {
 
   filtered.forEach((p) => {
     const card = createEl("div", "item-card");
+    const topRow = createEl("div", "product-card-top");
+
+    if (typeof p.imageData === "string" && (p.imageData.startsWith("data:image/") || p.imageData.startsWith("https://"))) {
+      const thumb = createEl("img", "product-thumb");
+      thumb.src = p.imageData;
+      thumb.alt = p.name || "Product image";
+      topRow.appendChild(thumb);
+    }
+
+    const body = createEl("div", "product-card-body");
     const hdr = createEl("div", "item-header");
-    hdr.appendChild(createEl("span", "item-title", `${p.name} — ${formatInr(p.price)} / ${p.unit || "unit"}`));
+    const priceSuffix =
+      p.mrpPrice && Number(p.mrpPrice) > Number(p.price || 0)
+        ? ` (MRP ${formatInr(p.mrpPrice)}${p.discountPercent ? ` • ${p.discountPercent}% OFF` : ""})`
+        : "";
+    hdr.appendChild(createEl("span", "item-title", `${p.name} — ${formatInr(p.price)}${priceSuffix} / ${p.unit || "unit"}`));
     const badges = createEl("div", "badge-row");
     badges.appendChild(createEl("span", p.approved ? "badge badge-success" : "badge badge-warning", p.approved ? "APPROVED" : "PENDING"));
     if (p.pendingMenuReview) badges.appendChild(createEl("span", "badge badge-warning", "MENU EDIT REVIEW"));
+    if (p.offerTag) badges.appendChild(createEl("span", "badge badge-info", p.offerTag));
     badges.appendChild(createEl("span", p.available ? "badge badge-info" : "badge badge-danger", p.available ? "IN STOCK" : "OUT OF STOCK"));
     hdr.appendChild(badges);
-    card.appendChild(hdr);
+    body.appendChild(hdr);
 
-    card.appendChild(
+    const stockMeta = p.stockQty !== undefined && p.stockQty !== null ? ` • Stock: ${p.stockQty}` : "";
+    body.appendChild(
       createEl(
         "div",
         "item-meta",
-        `Store: ${p.vendorName || "-"} • Category: ${p.category || "-"}${p.subCategory ? ` / ${p.subCategory}` : ""} • Food Type: ${p.foodType || "-"} • Rating: ${Number(p.rating || 0).toFixed(1)}`
+        `Store: ${p.vendorName || "-"} • Category: ${p.category || "-"}${p.subCategory ? ` / ${p.subCategory}` : ""} • Food Type: ${p.foodType || "-"}${stockMeta} • Rating: ${Number(p.rating || 0).toFixed(1)}`
       )
     );
-    if (p.pendingChangeSummary) {
-      card.appendChild(createEl("div", "item-meta", `Pending Edit: ${p.pendingChangeSummary}`));
+    if (p.description) {
+      body.appendChild(createEl("div", "item-meta", p.description));
     }
+    if (p.pendingChangeSummary) {
+      body.appendChild(createEl("div", "item-meta", `Pending Edit: ${p.pendingChangeSummary}`));
+    }
+    topRow.appendChild(body);
+    card.appendChild(topRow);
 
     const actions = createEl("div", "actions-row");
     if (!p.approved || p.pendingMenuReview) {
@@ -630,6 +652,12 @@ export function renderProducts() {
         })
       );
     }
+
+    actions.appendChild(
+      makeActionBtn("Edit Product", "btn btn-outline btn-sm", () => {
+        startEditProduct(p);
+      })
+    );
 
     actions.appendChild(
       makeActionBtn(p.available ? "Mark Out of Stock" : "Mark In Stock", "btn btn-outline btn-sm", async () => {

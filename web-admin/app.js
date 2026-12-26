@@ -48,6 +48,7 @@ import {
   populateMapsConfigForm,
   populateLegalForm,
   populateAppReleaseForm,
+  populateProductFormOptions,
   renderAuthorizedReviewAdmins,
 } from "./forms.js";
 
@@ -347,6 +348,7 @@ function startRealtimeSubscriptions() {
     state.vendors = sortByCreatedDesc(rows);
     renderOverview();
     renderVendors();
+    populateProductFormOptions();
   });
 
   watchCollection("accounts", (rows) => {
@@ -371,11 +373,13 @@ function startRealtimeSubscriptions() {
   watchCollection("catalog_categories", (rows) => {
     state.categories = [...rows].sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
     renderCatalogAndBanners();
+    populateProductFormOptions();
   });
 
   watchCollection("catalog_subcategories", (rows) => {
     state.subCategories = [...rows].sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
     renderCatalogAndBanners();
+    populateProductFormOptions();
   });
 
   watchCollection("app_banners", (rows) => {
@@ -514,6 +518,7 @@ async function bootstrap() {
   initTabs();
   bindFilterInputs();
   bindAllForms();
+  populateProductFormOptions();
 
   try {
     const firebaseConfig = await loadFirebaseWebConfig();

@@ -1,11 +1,22 @@
 import {
   doc,
   setDoc,
+  updateDoc,
   deleteDoc,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 import { state, showToast, newDocId, clearElement, createEl, formatTs } from "./app.js";
+
+const DEFAULT_PRODUCT_CATEGORIES = [
+  { code: "FOOD", name: "Food & Dining" },
+  { code: "BAKERY", name: "Bakery & Desserts" },
+  { code: "GROCERY", name: "Grocery & Staples" },
+  { code: "VEGETABLES", name: "Fresh Vegetables & Fruits" },
+];
+
+let pendingProductImageData = null; // undefined/null means empty, string means data URI/URL
+let productImageCleared = false;
 
 function setVal(id, val) {
   const el = document.getElementById(id);
@@ -169,6 +180,253 @@ export function populateAppReleaseForm() {
   setVal("relMaintenanceTitle", r.maintenanceTitle || "Scheduled Maintenance");
   setVal("relMaintenanceMessage", r.maintenanceMessage || "Aaharee is undergoing brief maintenance to improve performance. Please check back shortly.");
   setVal("relNotes", r.releaseNotes || "");
+}
+
+function getMergedProductCategories() {
+  const map = new Map();
+  DEFAULT_PRODUCT_CATEGORIES.forEach((c) => map.set(c.code, c.name));
+  (state.categories || []).forEach((c) => {
+    const code = String(c.code || "").trim().toUpperCase();
+    if (code.length >= 2) {
+      map.set(code, String(c.name || code).trim());
+    }
+  });
+  return Array.from(map.entries()).map(([code, name]) => ({ code, name }));
+}
+
+function resolveVendorPinCodes(vendor) {
+  const pins = new Set();
+  const primary = String(vendor?.pinCode || "").trim();
+  if (/^[0-9]{6}$/.test(primary)) pins.add(primary);
+  if (Array.isArray(vendor?.servicePinCodes)) {
+    vendor.servicePinCodes.forEach((raw) => {
+      const clean = String(raw || "").trim();
+      if (/^[0-9]{6}$/.test(clean)) pins.add(clean);
+    });
+  }
+  if (pins.size > 0) return Array.from(pins).slice(0, 100);
+  return [primary || "000000"];
+}
+
+function isSafeImageSrc(src) {
+  if (typeof src !== "string") return false;
+  const trimmed = src.trim();
+  return trimmed.startsWith("data:image/") || trimmed.startsWith("https://");
+}
+
+function updateProductImagePreview(src) {
+  const preview = document.getElementById("prodImagePreview");
+  const clearBtn = document.getElementById("prodClearImageBtn");
+  if (!preview || !clearBtn) return;
+  if (isSafeImageSrc(src)) {
+    preview.src = src.trim();
+    preview.classList.remove("hidden");
+    clearBtn.classList.remove("hidden");
+  } else {
+    preview.removeAttribute("src");
+    preview.classList.add("hidden");
+    clearBtn.classList.add("hidden");
+  }
+}
+
+function compressProductImageFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type || !file.type.startsWith("image/")) {
+      reject(new Error("Please select a valid image file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read selected image."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Unsupported image format."));
+      img.onload = () => {
+        const maxDim = 640;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * scale));
+          height = Math.max(1, Math.round(height * scale));
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas image compression unavailable."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        let quality = 0.75;
+        let dataUrl = canvas.toDataURL("image/jpeg", quality);
+        while (dataUrl.length > 260000 && quality > 0.35) {
+          quality -= 0.1;
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+        if (dataUrl.length > 280000) {
+          reject(new Error("Image is too large even after compression. Please pick a smaller image."));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function populateProductSubCategoryOptions(preferredValue = null) {
+  const catSelect = document.getElementById("prodCategory");
+  const subSelect = document.getElementById("prodSubCategory");
+  if (!subSelect) return;
+
+  const selectedCat = String(catSelect?.value || "").trim().toUpperCase();
+  const prev = preferredValue !== null ? preferredValue : subSelect.value;
+  clearElement(subSelect);
+
+  const noneOpt = createEl("option", "", "None / General");
+  noneOpt.value = "";
+  subSelect.appendChild(noneOpt);
+
+  const matchingSubs = (state.subCategories || []).filter((s) => {
+    const code = String(s.categoryCode || "").trim().toUpperCase();
+    return !selectedCat || code === selectedCat;
+  });
+
+  let matchedPrev = prev === "";
+  matchingSubs.forEach((s) => {
+    const name = String(s.name || "").trim();
+    if (!name) return;
+    const opt = createEl("option", "", name);
+    opt.value = name;
+    if (name === prev) {
+      opt.selected = true;
+      matchedPrev = true;
+    }
+    subSelect.appendChild(opt);
+  });
+
+  if (prev && !matchedPrev) {
+    const customOpt = createEl("option", "", prev);
+    customOpt.value = prev;
+    customOpt.selected = true;
+    subSelect.appendChild(customOpt);
+  }
+}
+
+export function populateProductFormOptions() {
+  const vendorSelect = document.getElementById("prodVendorId");
+  if (vendorSelect) {
+    const prevVendor = vendorSelect.value;
+    clearElement(vendorSelect);
+    if (!state.vendors || state.vendors.length === 0) {
+      const opt = createEl("option", "", "No stores found yet — approve or create a store first");
+      opt.value = "";
+      vendorSelect.appendChild(opt);
+    } else {
+      state.vendors.forEach((v) => {
+        const statusTag = v.blocked ? " [Suspended]" : !v.approved ? " [Pending]" : "";
+        const label = `${v.shopName || v.id} (${v.pinCode || "No PIN"} • ${v.category || "GENERAL"})${statusTag}`;
+        const opt = createEl("option", "", label);
+        opt.value = v.id;
+        if (v.id === prevVendor) opt.selected = true;
+        vendorSelect.appendChild(opt);
+      });
+    }
+  }
+
+  const catSelect = document.getElementById("prodCategory");
+  if (catSelect) {
+    const prevCat = catSelect.value;
+    clearElement(catSelect);
+    const categories = getMergedProductCategories();
+    categories.forEach((c) => {
+      const opt = createEl("option", "", `${c.name} (${c.code})`);
+      opt.value = c.code;
+      if (c.code === prevCat) opt.selected = true;
+      catSelect.appendChild(opt);
+    });
+    if (prevCat && !categories.some((c) => c.code === prevCat)) {
+      const extra = createEl("option", "", prevCat);
+      extra.value = prevCat;
+      extra.selected = true;
+      catSelect.appendChild(extra);
+    }
+  }
+
+  populateProductSubCategoryOptions();
+}
+
+export function resetProductForm() {
+  const form = document.getElementById("addProductForm");
+  if (form) form.reset();
+  setVal("prodEditId", "");
+  setVal("prodUnit", "1 pack");
+  setVal("prodFoodType", "VEG");
+  setChk("prodAvailable", true);
+  setChk("prodApproved", true);
+  pendingProductImageData = null;
+  productImageCleared = false;
+  updateProductImagePreview(null);
+
+  const heading = document.getElementById("prodFormHeading");
+  const submitBtn = document.getElementById("prodSubmitBtn");
+  const cancelBtn = document.getElementById("prodCancelEditBtn");
+  if (heading) heading.textContent = "Add New Product";
+  if (submitBtn) submitBtn.textContent = "Add Product";
+  if (cancelBtn) cancelBtn.classList.add("hidden");
+
+  populateProductFormOptions();
+}
+
+export function startEditProduct(product) {
+  if (!product || !product.id) return;
+  populateProductFormOptions();
+
+  setVal("prodEditId", product.id);
+  setVal("prodVendorId", product.vendorId || "");
+  setVal("prodName", product.name || "");
+
+  const catCode = String(product.category || "FOOD").trim().toUpperCase();
+  const catSelect = document.getElementById("prodCategory");
+  if (catSelect) {
+    if (!Array.from(catSelect.options).some((o) => o.value === catCode)) {
+      const opt = createEl("option", "", catCode);
+      opt.value = catCode;
+      catSelect.appendChild(opt);
+    }
+    catSelect.value = catCode;
+  }
+  populateProductSubCategoryOptions(product.subCategory || "");
+
+  setVal("prodFoodType", product.foodType === "NON_VEG" ? "NON_VEG" : "VEG");
+  setVal("prodPrice", product.price ?? "");
+  setVal("prodMrpPrice", product.mrpPrice ?? "");
+  setVal("prodDiscountPct", product.discountPercent ?? "");
+  setVal("prodUnit", product.unit || "1 pack");
+  setVal("prodStockQty", product.stockQty ?? "");
+  setVal("prodOfferTag", product.offerTag || "");
+  setVal("prodDescription", product.description || "");
+  setChk("prodAvailable", product.available !== false);
+  setChk("prodApproved", product.approved === true);
+
+  const fileInput = document.getElementById("prodImageFile");
+  if (fileInput) fileInput.value = "";
+  pendingProductImageData = isSafeImageSrc(product.imageData) ? product.imageData : null;
+  productImageCleared = false;
+  updateProductImagePreview(pendingProductImageData);
+
+  const heading = document.getElementById("prodFormHeading");
+  const submitBtn = document.getElementById("prodSubmitBtn");
+  const cancelBtn = document.getElementById("prodCancelEditBtn");
+  if (heading) heading.textContent = `Edit Product: ${product.name || ""}`;
+  if (submitBtn) submitBtn.textContent = "Save Product Changes";
+  if (cancelBtn) cancelBtn.classList.remove("hidden");
+
+  const form = document.getElementById("addProductForm");
+  if (form && typeof form.scrollIntoView === "function") {
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 // --- FORM SUBMIT HANDLERS ---
@@ -391,6 +649,180 @@ export function bindAllForms() {
     });
     form.reset();
     showToast(`Created category ${name}.`);
+  });
+
+  // Add / Edit Product (live Firestore sync)
+  const prodCategoryEl = document.getElementById("prodCategory");
+  if (prodCategoryEl) {
+    prodCategoryEl.addEventListener("change", () => populateProductSubCategoryOptions(""));
+  }
+  const prodVendorEl = document.getElementById("prodVendorId");
+  if (prodVendorEl) {
+    prodVendorEl.addEventListener("change", () => {
+      if (getStr("prodEditId")) return;
+      const vendor = (state.vendors || []).find((v) => v.id === prodVendorEl.value);
+      const vCat = String(vendor?.category || "").trim().toUpperCase();
+      if (vCat && prodCategoryEl && Array.from(prodCategoryEl.options).some((o) => o.value === vCat)) {
+        prodCategoryEl.value = vCat;
+        populateProductSubCategoryOptions("");
+      }
+    });
+  }
+  const prodImageFileEl = document.getElementById("prodImageFile");
+  if (prodImageFileEl) {
+    prodImageFileEl.addEventListener("change", async () => {
+      const file = prodImageFileEl.files?.[0];
+      if (!file) return;
+      try {
+        const compressed = await compressProductImageFile(file);
+        pendingProductImageData = compressed;
+        productImageCleared = false;
+        updateProductImagePreview(compressed);
+        showToast("Product photo ready!");
+      } catch (err) {
+        prodImageFileEl.value = "";
+        showToast(err.message || "Could not process image.");
+      }
+    });
+  }
+  const prodClearImgBtn = document.getElementById("prodClearImageBtn");
+  if (prodClearImgBtn) {
+    prodClearImgBtn.addEventListener("click", () => {
+      pendingProductImageData = null;
+      productImageCleared = true;
+      if (prodImageFileEl) prodImageFileEl.value = "";
+      updateProductImagePreview(null);
+    });
+  }
+  const prodCancelEditBtn = document.getElementById("prodCancelEditBtn");
+  if (prodCancelEditBtn) {
+    prodCancelEditBtn.addEventListener("click", () => resetProductForm());
+  }
+
+  onForm("addProductForm", async () => {
+    const editId = getStr("prodEditId");
+    const vendorId = getStr("prodVendorId");
+    const vendor = (state.vendors || []).find((v) => v.id === vendorId);
+    if (!vendor) {
+      throw new Error("Please select a Store / Vendor first.");
+    }
+
+    const name = getStr("prodName");
+    if (name.length < 2 || name.length > 120) {
+      throw new Error("Product name must be between 2 and 120 characters.");
+    }
+
+    const category = getStr("prodCategory").toUpperCase().replace(/[^A-Z0-9_]/g, "");
+    if (category.length < 2 || category.length > 40) {
+      throw new Error("Please select a valid category.");
+    }
+
+    const price = getNum("prodPrice", 0);
+    if (!Number.isFinite(price) || price <= 0 || price > 500000) {
+      throw new Error("Selling price must be between ₹1 and ₹500,000.");
+    }
+
+    const rawMrp = getStr("prodMrpPrice");
+    const parsedMrp = rawMrp ? Number(rawMrp) : null;
+    const mrpPrice =
+      parsedMrp !== null && Number.isFinite(parsedMrp) && parsedMrp >= price && parsedMrp <= 500000
+        ? parsedMrp
+        : null;
+
+    const rawDisc = getStr("prodDiscountPct");
+    let discountPercent = null;
+    if (rawDisc !== "") {
+      const parsedDisc = Math.round(Number(rawDisc));
+      if (Number.isFinite(parsedDisc)) {
+        discountPercent = Math.max(0, Math.min(95, parsedDisc));
+      }
+    } else if (mrpPrice !== null && mrpPrice > price) {
+      discountPercent = Math.max(0, Math.min(95, Math.round(((mrpPrice - price) / mrpPrice) * 100)));
+    }
+
+    const rawStock = getStr("prodStockQty");
+    const parsedStock = rawStock !== "" ? Math.round(Number(rawStock)) : null;
+    const stockQty =
+      parsedStock !== null && Number.isFinite(parsedStock)
+        ? Math.max(0, Math.min(100000, parsedStock))
+        : null;
+
+    const unit = (getStr("prodUnit") || "1 pack").slice(0, 40);
+    const subCategory = getStr("prodSubCategory") || null;
+    const foodType = getStr("prodFoodType") === "NON_VEG" ? "NON_VEG" : "VEG";
+    const description = getStr("prodDescription").slice(0, 500) || null;
+    const offerTag = getStr("prodOfferTag").slice(0, 60) || null;
+    const available = getChk("prodAvailable");
+    const approved = getChk("prodApproved");
+    const pinCodes = resolveVendorPinCodes(vendor);
+
+    if (editId) {
+      const existing = (state.products || []).find((p) => p.id === editId);
+      const resolvedImage = productImageCleared
+        ? null
+        : pendingProductImageData || (isSafeImageSrc(existing?.imageData) ? existing.imageData : null);
+
+      await updateDoc(doc(state.db, "products", editId), {
+        vendorId: vendor.id,
+        vendorName: String(vendor.shopName || "Store").trim(),
+        name,
+        category,
+        subCategory,
+        foodType,
+        description,
+        price,
+        mrpPrice,
+        discountPercent,
+        offerTag,
+        stockQty,
+        unit,
+        imageData: resolvedImage,
+        approved,
+        available,
+        pendingMenuReview: !approved,
+        pendingName: null,
+        pendingPrice: null,
+        pendingChangeSummary: !approved ? "Updated by Admin (Pending approval)" : null,
+        pinCodes,
+        updatedAt: serverTimestamp(),
+      });
+      resetProductForm();
+      showToast(`Updated product "${name}"!`);
+      return;
+    }
+
+    const prodId = newDocId("prd");
+    const payload = {
+      vendorId: vendor.id,
+      vendorName: String(vendor.shopName || "Store").trim(),
+      ownerAuthUid: String(vendor.ownerAuthUid || state.auth?.currentUser?.uid || "admin").trim(),
+      name,
+      category,
+      foodType,
+      price,
+      unit,
+      addons: [],
+      pendingMenuReview: !approved,
+      approved,
+      available,
+      rating: 0,
+      ratingCount: 0,
+      pinCodes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (subCategory) payload.subCategory = subCategory;
+    if (description) payload.description = description;
+    if (mrpPrice !== null) payload.mrpPrice = mrpPrice;
+    if (discountPercent !== null) payload.discountPercent = discountPercent;
+    if (offerTag) payload.offerTag = offerTag;
+    if (stockQty !== null) payload.stockQty = stockQty;
+    if (isSafeImageSrc(pendingProductImageData)) payload.imageData = pendingProductImageData;
+    if (!approved) payload.pendingChangeSummary = "New menu item awaiting Admin approval";
+
+    await setDoc(doc(state.db, "products", prodId), payload);
+    resetProductForm();
+    showToast(`Added "${name}" to ${vendor.shopName || "Store"}!`);
   });
 
   // Add Sub-Category

@@ -616,3 +616,37 @@ body {
   z-index: 60;
   box-shadow: var(--shadow);
 }
+
+.image-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.image-upload-row .input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.product-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  flex-shrink: 0;
+}
+
+.product-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.product-card-body {
+  flex: 1;
+  min-width: 0;
+}
+

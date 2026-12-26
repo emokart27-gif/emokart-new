@@ -62,7 +62,7 @@
         <button type="button" class="tab-btn" data-tab="vendors">Vendors <span class="tab-count" data-count="vendors">0</span></button>
         <button type="button" class="tab-btn" data-tab="users">Users &amp; Approvals <span class="tab-count" data-count="users">0</span></button>
         <button type="button" class="tab-btn" data-tab="partners">Delivery Partners <span class="tab-count" data-count="partners">0</span></button>
-        <button type="button" class="tab-btn" data-tab="products">Product Queue <span class="tab-count" data-count="products">0</span></button>
+        <button type="button" class="tab-btn" data-tab="products">Products &amp; Add Item <span class="tab-count" data-count="products">0</span></button>
         <button type="button" class="tab-btn" data-tab="catalog">Categories &amp; Banners <span class="tab-count" data-count="catalog">0</span></button>
         <button type="button" class="tab-btn" data-tab="coupons">Coupons &amp; Offers <span class="tab-count" data-count="coupons">0</span></button>
         <button type="button" class="tab-btn" data-tab="flagged">Flagged Users <span class="tab-count" data-count="flagged">0</span></button>
@@ -175,10 +175,10 @@
           <div id="partnersList" class="stack-list"></div>
         </section>
 
-        <!-- 6. Product Queue & Catalog Tab -->
+        <!-- 6. Product Queue, Add & Edit Product Tab -->
         <section id="tab-products" class="tab-panel hidden">
           <div class="section-header">
-            <h2>Product Queue &amp; Menu Approvals</h2>
+            <h2>Products, Add Product &amp; Menu Approvals</h2>
             <div class="filter-bar">
               <input id="productSearchInput" type="search" class="input input-sm" placeholder="Search product, shop, category..." />
               <select id="productStatusFilter" class="input select-sm" aria-label="Filter products">
@@ -189,6 +189,103 @@
               </select>
             </div>
           </div>
+
+          <form id="addProductForm" class="card form-stack section-spacer">
+            <div class="section-header" style="margin-bottom: 4px;">
+              <h3 id="prodFormHeading" class="card-title" style="margin: 0;">Add New Product</h3>
+              <button id="prodCancelEditBtn" type="button" class="btn btn-outline btn-sm hidden">Cancel Edit</button>
+            </div>
+            <input id="prodEditId" type="hidden" value="" />
+
+            <div class="grid-2">
+              <label class="field">
+                <span>Store / Vendor *</span>
+                <select id="prodVendorId" class="input" required></select>
+              </label>
+              <label class="field">
+                <span>Product Name *</span>
+                <input id="prodName" type="text" class="input" placeholder="e.g. Hyderabadi Chicken Biryani" minlength="2" maxlength="120" required />
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Category *</span>
+                <select id="prodCategory" class="input" required></select>
+              </label>
+              <label class="field">
+                <span>Sub-Category (Optional)</span>
+                <select id="prodSubCategory" class="input">
+                  <option value="">None / General</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Dietary / Food Type</span>
+                <select id="prodFoodType" class="input">
+                  <option value="VEG">Veg</option>
+                  <option value="NON_VEG">Non-Veg</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Selling Price (₹) *</span>
+                <input id="prodPrice" type="number" step="0.5" min="1" max="500000" class="input" placeholder="199" required />
+              </label>
+              <label class="field">
+                <span>MRP Price (₹, Optional)</span>
+                <input id="prodMrpPrice" type="number" step="0.5" min="0" max="500000" class="input" placeholder="249" />
+              </label>
+              <label class="field">
+                <span>Discount % (Auto from MRP)</span>
+                <input id="prodDiscountPct" type="number" step="1" min="0" max="95" class="input" placeholder="Auto" />
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Unit / Pack Size *</span>
+                <input id="prodUnit" type="text" class="input" value="1 pack" placeholder="1 plate / 500g / 1 kg" maxlength="40" required />
+              </label>
+              <label class="field">
+                <span>Stock Quantity (Optional)</span>
+                <input id="prodStockQty" type="number" step="1" min="0" max="100000" class="input" placeholder="50" />
+              </label>
+              <label class="field">
+                <span>Offer Tag (Optional)</span>
+                <input id="prodOfferTag" type="text" class="input" placeholder="BESTSELLER / FRESH" maxlength="60" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Description (Optional)</span>
+              <textarea id="prodDescription" rows="2" class="input textarea" placeholder="Freshly prepared with authentic spices..." maxlength="500"></textarea>
+            </label>
+
+            <div class="field">
+              <span>Product Image (Optional — auto-compressed for fast loading)</span>
+              <div class="image-upload-row">
+                <input id="prodImageFile" type="file" accept="image/*" class="input" />
+                <img id="prodImagePreview" class="product-thumb hidden" alt="Product preview" />
+                <button id="prodClearImageBtn" type="button" class="btn btn-outline btn-sm hidden">Remove Photo</button>
+              </div>
+            </div>
+
+            <div class="checkbox-row">
+              <label class="checkbox-field">
+                <input id="prodAvailable" type="checkbox" checked />
+                <span>In Stock (Available to customers)</span>
+              </label>
+              <label class="checkbox-field">
+                <input id="prodApproved" type="checkbox" checked />
+                <span>Approved Immediately (Live in app)</span>
+              </label>
+            </div>
+
+            <button id="prodSubmitBtn" type="submit" class="btn btn-primary">Add Product</button>
+          </form>
+
           <div id="productsList" class="stack-list"></div>
         </section>
 
