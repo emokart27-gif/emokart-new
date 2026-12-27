@@ -111,6 +111,7 @@
         "requireOnRegistration": { "type": "boolean" },
         "apiMode": { "type": "string", "enum": ["SMART_OTP", "WHATSAPP_TEMPLATE", "META_CLOUD"] },
         "otpTemplateId": { "type": "string" },
+        "smartOtpVariablesValues": { "type": "string" },
         "whatsappMessageId": { "type": "string" },
         "whatsappPhoneNumberId": { "type": "string" },
         "metaTemplateName": { "type": "string" },

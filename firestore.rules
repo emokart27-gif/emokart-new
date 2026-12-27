@@ -381,6 +381,7 @@ service cloud.firestore {
                  ]) &&
                  data.keys().hasOnly([
                    'enabled', 'requireOnRegistration', 'apiMode', 'otpTemplateId',
+                   'smartOtpVariablesValues',
                    'whatsappMessageId', 'whatsappPhoneNumberId', 'metaTemplateName',
                    'metaLanguageCode', 'metaApiVersion', 'otpLength', 'otpExpiryMinutes',
                    'resendCooldownSeconds', 'backendProxyBaseUrl', 'updatedAt'
@@ -389,6 +390,7 @@ service cloud.firestore {
                  data.requireOnRegistration is bool &&
                  data.apiMode in ['SMART_OTP', 'WHATSAPP_TEMPLATE', 'META_CLOUD'] &&
                  data.otpTemplateId is string && data.otpTemplateId.size() <= 120 &&
+                 (!('smartOtpVariablesValues' in data) || (data.smartOtpVariablesValues is string && data.smartOtpVariablesValues.size() <= 200)) &&
                  data.whatsappMessageId is string && data.whatsappMessageId.size() <= 120 &&
                  data.whatsappPhoneNumberId is string && data.whatsappPhoneNumberId.size() <= 120 &&
                  data.metaTemplateName is string && data.metaTemplateName.size() <= 120 &&
@@ -1130,6 +1132,16 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidWhatsAppSecretVault(data) {
+      return data.keys().hasAll(['fast2smsApiKeyEnc', 'fast2smsApiKeyMask', 'encryptionVersion', 'updatedAt']) &&
+             data.keys().hasOnly(['fast2smsApiKeyEnc', 'fast2smsApiKeyMask', 'encryptionVersion', 'updatedAt']) &&
+             data.fast2smsApiKeyEnc is string && data.fast2smsApiKeyEnc.size() <= 2000 &&
+             (data.fast2smsApiKeyEnc == '' || data.fast2smsApiKeyEnc.matches('^(v1|ks1):.+')) &&
+             data.fast2smsApiKeyMask is string && data.fast2smsApiKeyMask.size() <= 40 &&
+             data.encryptionVersion is string && data.encryptionVersion.size() >= 2 && data.encryptionVersion.size() <= 60 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidPaymentLog(data) {
       return data.keys().hasAll([
                'orderId', 'customerAuthUid', 'customerName', 'vendorId', 'vendorName',
@@ -1208,8 +1220,11 @@ service cloud.firestore {
 
     match /admin_gateway_secrets/{docId} {
       allow get, list: if isPrimaryAdmin();
-      allow create, update: if isPrimaryAdmin() && docId == 'payment_gateways' && isValidGatewaySecretVault(incoming());
-      allow delete: if isPrimaryAdmin() && docId == 'payment_gateways';
+      allow create, update: if isPrimaryAdmin() && (
+        (docId == 'payment_gateways' && isValidGatewaySecretVault(incoming())) ||
+        (docId == 'whatsapp_auth' && isValidWhatsAppSecretVault(incoming()))
+      );
+      allow delete: if isPrimaryAdmin() && docId in ['payment_gateways', 'whatsapp_auth'];
     }
 
     match /accounts/{accountId} {

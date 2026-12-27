@@ -3598,14 +3598,15 @@ test("Admin can configure app_settings/whatsapp_auth_config (Fast2SMS) while non
     enabled: true,
     requireOnRegistration: false,
     apiMode: mode,
-    otpTemplateId: "abc1234567",
+    otpTemplateId: "7c5892e262",
+    smartOtpVariablesValues: "Aaharee|Login",
     whatsappMessageId: "msg_8812",
     whatsappPhoneNumberId: "1055599223344",
     metaTemplateName: "aaharee_login_otp",
     metaLanguageCode: "en_US",
     metaApiVersion: "v24.0",
     otpLength: 6,
-    otpExpiryMinutes: 5,
+    otpExpiryMinutes: 15,
     resendCooldownSeconds: 30,
     backendProxyBaseUrl: "",
     updatedAt: now,
@@ -3651,6 +3652,39 @@ test("Admin can configure app_settings/whatsapp_auth_config (Fast2SMS) while non
   // Customers cannot mutate whatsapp_auth_config
   await assertFails(
     custDb.collection("app_settings").doc("whatsapp_auth_config").set(validConfig("SMART_OTP"))
+  );
+
+  // Primary Admin can store AES-256-GCM encrypted Fast2SMS API key in admin_gateway_secrets/whatsapp_auth
+  await assertSucceeds(
+    adminDb.collection("admin_gateway_secrets").doc("whatsapp_auth").set({
+      fast2smsApiKeyEnc: "v1:c2FsdA==:aXYxMjM0NTY3ODkw:Y2lwaGVydGV4dA==",
+      fast2smsApiKeyMask: "••••••9xyz",
+      encryptionVersion: "AES256-GCM-PBKDF2-v1",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(adminDb.collection("admin_gateway_secrets").doc("whatsapp_auth").get());
+
+  // Plaintext API key in admin_gateway_secrets/whatsapp_auth is rejected even for Admin
+  await assertFails(
+    adminDb.collection("admin_gateway_secrets").doc("whatsapp_auth").set({
+      fast2smsApiKeyEnc: "plaintext_fast2sms_key_not_encrypted",
+      fast2smsApiKeyMask: "••••••pted",
+      encryptionVersion: "AES256-GCM-PBKDF2-v1",
+      updatedAt: now,
+    })
+  );
+
+  // Non-admins and unauthenticated users cannot read or write admin_gateway_secrets/whatsapp_auth
+  await assertFails(custDb.collection("admin_gateway_secrets").doc("whatsapp_auth").get());
+  await assertFails(unauthDb.collection("admin_gateway_secrets").doc("whatsapp_auth").get());
+  await assertFails(
+    custDb.collection("admin_gateway_secrets").doc("whatsapp_auth").set({
+      fast2smsApiKeyEnc: "v1:c2FsdA==:aXYxMjM0NTY3ODkw:Y2lwaGVydGV4dA==",
+      fast2smsApiKeyMask: "••••••9xyz",
+      encryptionVersion: "AES256-GCM-PBKDF2-v1",
+      updatedAt: now,
+    })
   );
 
   // Accounts can store and update whatsappVerified boolean

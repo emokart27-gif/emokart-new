@@ -2873,6 +2873,7 @@ class EmoKartRepository(
                 "requireOnRegistration" to config.requireOnRegistration,
                 "apiMode" to Fast2SmsAuthMode.fromCode(config.apiMode).code,
                 "otpTemplateId" to config.otpTemplateId.trim().take(120),
+                "smartOtpVariablesValues" to config.smartOtpVariablesValues.trim().take(200),
                 "whatsappMessageId" to config.whatsappMessageId.trim().take(120),
                 "whatsappPhoneNumberId" to config.whatsappPhoneNumberId.trim().take(120),
                 "metaTemplateName" to config.metaTemplateName.trim().take(120),
@@ -2891,6 +2892,36 @@ class EmoKartRepository(
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, "app_settings/whatsapp_auth_config")
         Result.failure(e)
+    }
+
+    suspend fun saveFast2SmsSecretVault(
+        encryptedApiKey: String,
+        maskedApiKey: String,
+        encryptionVersion: String
+    ): Result<Unit> = try {
+        requireAdminGoogleUid()
+        db.collection("admin_gateway_secrets").document("whatsapp_auth").set(
+            mapOf(
+                "fast2smsApiKeyEnc" to encryptedApiKey.trim().take(2000),
+                "fast2smsApiKeyMask" to maskedApiKey.trim().take(40),
+                "encryptionVersion" to encryptionVersion.trim().ifBlank { "AES256-GCM-v1" }.take(60),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "admin_gateway_secrets/whatsapp_auth")
+        Result.failure(e)
+    }
+
+    suspend fun loadFast2SmsSecretVaultMask(): String = try {
+        requireAdminGoogleUid()
+        val snap = db.collection("admin_gateway_secrets").document("whatsapp_auth").get().await()
+        if (snap.exists()) snap.getString("fast2smsApiKeyMask")?.trim().orEmpty() else ""
+    } catch (_: Exception) {
+        ""
     }
 
     // --- ADMIN COUPONS, OFFERS & LOCATION DISCOUNTS ---

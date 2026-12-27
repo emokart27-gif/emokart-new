@@ -136,8 +136,21 @@ class EmoKartViewModel(
     private val firebaseAuthUid: String = "",
     private val sessionStore: UserSessionStore? = null,
     private val demoAdminStore: DemoAdminStore = DemoAdminStore.shared,
-    private val whatsAppAuthService: Fast2SmsWhatsAppAuthService = Fast2SmsWhatsAppAuthService()
+    private val customWhatsAppAuthService: Fast2SmsWhatsAppAuthService? = null
 ) : ViewModel() {
+
+    private fun resolveActiveFast2SmsApiKey(): String {
+        val buildKey = com.example.BuildConfig.FAST2SMS_API_KEY.trim()
+        if (buildKey.isNotBlank() && buildKey != Fast2SmsWhatsAppAuthService.PLACEHOLDER_API_KEY) {
+            return buildKey
+        }
+        return sessionStore?.loadFast2SmsApiKey().orEmpty().trim()
+    }
+
+    private val whatsAppAuthService: Fast2SmsWhatsAppAuthService =
+        customWhatsAppAuthService ?: Fast2SmsWhatsAppAuthService(
+            apiKeyProvider = { resolveActiveFast2SmsApiKey() }
+        )
 
     private val _sessionUid = MutableStateFlow(firebaseAuthUid)
     val activeSessionUid: StateFlow<String> = _sessionUid.asStateFlow()
@@ -424,13 +437,47 @@ class EmoKartViewModel(
     private val _whatsAppOtpState = MutableStateFlow(WhatsAppOtpUiState())
     val whatsAppOtpState: StateFlow<WhatsAppOtpUiState> = _whatsAppOtpState.asStateFlow()
 
+    private fun resolveInitialFast2SmsKeyMask(): String {
+        val buildKey = com.example.BuildConfig.FAST2SMS_API_KEY.trim()
+        if (buildKey.isNotBlank() && buildKey != Fast2SmsWhatsAppAuthService.PLACEHOLDER_API_KEY) {
+            return PaymentCredentialCipher.maskSecret(buildKey)
+        }
+        return sessionStore?.loadFast2SmsApiKeyMask().orEmpty().trim()
+    }
+
+    private val _adminFast2SmsKeyMask = MutableStateFlow(resolveInitialFast2SmsKeyMask())
+    val adminFast2SmsKeyMask: StateFlow<String> = _adminFast2SmsKeyMask.asStateFlow()
+
     fun isWhatsAppClientKeyConfigured(): Boolean = whatsAppAuthService.isClientApiKeyConfigured()
+
+    fun isBuildFast2SmsKeyConfigured(): Boolean {
+        val buildKey = com.example.BuildConfig.FAST2SMS_API_KEY.trim()
+        return buildKey.isNotBlank() && buildKey != Fast2SmsWhatsAppAuthService.PLACEHOLDER_API_KEY
+    }
 
     fun whatsAppAuthStatusSummary(config: WhatsAppAuthConfig = whatsAppAuthConfig.value): String =
         whatsAppAuthService.configurationStatusSummary(config)
 
+    fun whatsAppUserStatusSummary(config: WhatsAppAuthConfig = whatsAppAuthConfig.value): String =
+        whatsAppAuthService.userFacingStatusMessage(config)
+
     fun isWhatsAppAuthReady(config: WhatsAppAuthConfig = whatsAppAuthConfig.value): Boolean =
         whatsAppAuthService.isReadyToSend(config)
+
+    fun refreshAdminFast2SmsKeyMask() {
+        val local = resolveInitialFast2SmsKeyMask()
+        if (local.isNotBlank()) {
+            _adminFast2SmsKeyMask.value = local
+            return
+        }
+        if (!_isAdminSession.value || _isDemoAdminMode.value) return
+        viewModelScope.launch {
+            val remoteMask = repository.loadFast2SmsSecretVaultMask()
+            if (remoteMask.isNotBlank()) {
+                _adminFast2SmsKeyMask.value = remoteMask
+            }
+        }
+    }
 
     fun resetWhatsAppOtpState(preserveVerifiedPhone: Boolean = false) {
         val current = _whatsAppOtpState.value
@@ -4708,15 +4755,23 @@ class EmoKartViewModel(
         }
     }
 
-    fun adminSaveWhatsAppAuthConfig(config: WhatsAppAuthConfig) {
+    fun adminSaveWhatsAppAuthConfig(
+        config: WhatsAppAuthConfig,
+        newFast2SmsApiKey: String = ""
+    ) {
         if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
         val cleanProxy = config.backendProxyBaseUrl.trim()
         if (cleanProxy.isNotEmpty() && !cleanProxy.startsWith("https://", ignoreCase = true)) {
             return showMessage("Backend Proxy URL must start with https:// (or leave blank).", true)
         }
+        val cleanNewKey = newFast2SmsApiKey.trim()
+        if (cleanNewKey.isNotEmpty() && cleanNewKey.length < 10) {
+            return showMessage("Please paste your full Fast2SMS API Key.", true)
+        }
         val normalized = config.copy(
             apiMode = Fast2SmsAuthMode.fromCode(config.apiMode).code,
-            otpTemplateId = config.otpTemplateId.trim().take(120),
+            otpTemplateId = config.otpTemplateId.trim().ifBlank { "7c5892e262" }.take(120),
+            smartOtpVariablesValues = config.smartOtpVariablesValues.trim().take(200),
             whatsappMessageId = config.whatsappMessageId.trim().take(120),
             whatsappPhoneNumberId = config.whatsappPhoneNumberId.trim().take(120),
             metaTemplateName = config.metaTemplateName.trim().take(120),
@@ -4727,15 +4782,85 @@ class EmoKartViewModel(
             resendCooldownSeconds = config.resendCooldownSeconds.coerceIn(15, 120),
             backendProxyBaseUrl = cleanProxy.take(300)
         )
+        if (cleanNewKey.isNotEmpty()) {
+            sessionStore?.saveFast2SmsApiKey(cleanNewKey)
+            _adminFast2SmsKeyMask.value = PaymentCredentialCipher.maskSecret(cleanNewKey)
+        }
         if (_isDemoAdminMode.value) {
             demoAdminStore.saveWhatsAppAuthConfig(normalized)
             showMessage("Fast2SMS WhatsApp Auth settings updated! (Live in App)")
             return
         }
         viewModelScope.launch {
-            repository.saveWhatsAppAuthConfig(normalized)
-                .onSuccess { showMessage("Fast2SMS WhatsApp Auth settings saved & synced live!") }
-                .onFailure { showMessage(it.localizedMessage ?: "Failed to save WhatsApp Auth settings", true) }
+            val cfgResult = repository.saveWhatsAppAuthConfig(normalized)
+            if (cfgResult.isFailure) {
+                showMessage(cfgResult.exceptionOrNull()?.localizedMessage ?: "Failed to save WhatsApp Auth settings", true)
+                return@launch
+            }
+            if (cleanNewKey.isNotEmpty()) {
+                val vaultSecret = resolveActivePaymentVaultSecret()
+                val encrypted = PaymentCredentialCipher.encrypt(cleanNewKey, vaultPassphrase = vaultSecret)
+                val mask = PaymentCredentialCipher.maskSecret(cleanNewKey)
+                val encVersion = if (vaultSecret.isNotBlank()) "AES256-GCM-PBKDF2-v1" else "AES256-GCM-Keystore-ks1"
+                repository.saveFast2SmsSecretVault(encrypted, mask, encVersion)
+                    .onSuccess {
+                        showMessage("Fast2SMS WhatsApp Auth settings & encrypted API key saved!")
+                    }
+                    .onFailure {
+                        showMessage("Settings saved locally; cloud secret vault update skipped: ${it.localizedMessage ?: "Primary Admin required"}", true)
+                    }
+            } else {
+                showMessage("Fast2SMS WhatsApp Auth settings saved & synced live!")
+            }
+        }
+    }
+
+    fun adminClearFast2SmsApiKey() {
+        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
+        sessionStore?.saveFast2SmsApiKey("")
+        _adminFast2SmsKeyMask.value = resolveInitialFast2SmsKeyMask()
+        if (_isDemoAdminMode.value) {
+            showMessage("Cleared saved Fast2SMS API Key.")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveFast2SmsSecretVault("", "", "AES256-GCM-v1")
+            showMessage("Cleared Admin Fast2SMS API Key from device & vault.")
+        }
+    }
+
+    fun adminSendTestWhatsAppOtp(
+        rawPhone: String,
+        config: WhatsAppAuthConfig,
+        onSent: (maskedPhone: String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (!_isAdminSession.value) return onError("Admin privilege required")
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) {
+            return onError("Enter a valid 10-digit Indian WhatsApp number (starts with 6–9).")
+        }
+        viewModelScope.launch {
+            whatsAppAuthService.sendOtp(normalized, WhatsAppOtpPurpose.LOGIN, config)
+                .onSuccess { res -> onSent(res.maskedPhone) }
+                .onFailure { err -> onError(err.localizedMessage ?: "Failed to send test OTP.") }
+        }
+    }
+
+    fun adminVerifyTestWhatsAppOtp(
+        rawPhone: String,
+        otpCode: String,
+        config: WhatsAppAuthConfig,
+        onVerified: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (!_isAdminSession.value) return onError("Admin privilege required")
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) return onError("Enter a valid 10-digit Indian WhatsApp number.")
+        viewModelScope.launch {
+            whatsAppAuthService.verifyOtp(normalized, otpCode, WhatsAppOtpPurpose.LOGIN, config)
+                .onSuccess { res -> onVerified(res.message) }
+                .onFailure { err -> onError(err.localizedMessage ?: "OTP verification failed.") }
         }
     }
 

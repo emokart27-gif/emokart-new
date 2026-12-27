@@ -639,6 +639,7 @@ class DemoAdminStore {
         whatsAppAuthConfig.value = config.copy(
             apiMode = Fast2SmsAuthMode.fromCode(config.apiMode).code,
             otpTemplateId = config.otpTemplateId.trim().take(120),
+            smartOtpVariablesValues = config.smartOtpVariablesValues.trim().take(200),
             whatsappMessageId = config.whatsappMessageId.trim().take(120),
             whatsappPhoneNumberId = config.whatsappPhoneNumberId.trim().take(120),
             metaTemplateName = config.metaTemplateName.trim().take(120),

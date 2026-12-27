@@ -107,10 +107,20 @@ class Fast2SmsWhatsAppAuthService(
 
     fun configurationStatusSummary(config: WhatsAppAuthConfig): String {
         if (!config.enabled) return "Disabled by Admin"
-        if (config.hasValidBackendProxy()) return "Ready via HTTPS Backend Proxy"
-        if (!isClientApiKeyConfigured()) return "Add FAST2SMS_API_KEY in AI Studio Secrets"
+        if (config.hasValidBackendProxy()) return "Live via Secure Backend Server"
+        if (!isClientApiKeyConfigured()) return "Paste your Fast2SMS API Key below to activate"
         config.missingModeFieldHint()?.let { return it }
-        return "Ready (${config.resolvedMode().label})"
+        return "Live & Ready (${config.resolvedMode().label})"
+    }
+
+    fun userFacingStatusMessage(config: WhatsAppAuthConfig): String {
+        if (!config.enabled) {
+            return "WhatsApp OTP login is currently turned off. Please sign in with your Username & Password."
+        }
+        if (isReadyToSend(config)) {
+            return "Instant ${config.effectiveOtpLength()}-digit verification code sent directly to your Indian WhatsApp."
+        }
+        return "WhatsApp OTP is being activated. Please sign in with your Username & Password for now."
     }
 
     fun remainingCooldownSeconds(
@@ -194,12 +204,12 @@ class Fast2SmsWhatsAppAuthService(
                 )
             }
 
-            // Option B: Direct Fast2SMS HTTPS API using BuildConfig.FAST2SMS_API_KEY
+            // Option B: Direct Fast2SMS HTTPS API using configured API key
             val apiKey = apiKeyProvider().trim()
             if (apiKey.isBlank() || apiKey == PLACEHOLDER_API_KEY) {
                 return@withContext Result.failure(
                     IllegalStateException(
-                        "Fast2SMS API key is not configured yet. Add FAST2SMS_API_KEY in AI Studio Secrets (or configure an HTTPS Backend Proxy in Admin → Settings)."
+                        "WhatsApp OTP is not activated yet. Please sign in with your Username & Password, or ask the store admin to enable WhatsApp OTP."
                     )
                 )
             }
@@ -217,7 +227,8 @@ class Fast2SmsWhatsAppAuthService(
                         mobile = normalized,
                         otpTemplateId = config.otpTemplateId.trim(),
                         otpLength = otpLength,
-                        otpExpiryMinutes = expiryMinutes
+                        otpExpiryMinutes = expiryMinutes,
+                        variablesValues = config.smartOtpVariablesValues.trim()
                     )
                     httpExecutor.execute(
                         method = "POST",
@@ -489,9 +500,12 @@ class Fast2SmsWhatsAppAuthService(
                 doInput = true
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 if (jsonBody != null && method in listOf("POST", "PUT", "PATCH")) {
+                    val bodyBytes = jsonBody.toByteArray(Charsets.UTF_8)
+                    setRequestProperty("Content-Length", bodyBytes.size.toString())
+                    setFixedLengthStreamingMode(bodyBytes.size)
                     doOutput = true
                     outputStream.use { out ->
-                        out.write(jsonBody.toByteArray(Charsets.UTF_8))
+                        out.write(bodyBytes)
                     }
                 }
             }
@@ -540,12 +554,16 @@ class Fast2SmsWhatsAppAuthService(
             mobile: String,
             otpTemplateId: String,
             otpLength: Int = 6,
-            otpExpiryMinutes: Int = 5
+            otpExpiryMinutes: Int = 15,
+            customOtp: String? = null,
+            variablesValues: String = ""
         ): String = JSONObject().apply {
             put("mobile", mobile.trim())
             put("otp_id", otpTemplateId.trim())
-            put("otp_length", otpLength.coerceIn(4, 8))
             put("otp_expiry", otpExpiryMinutes.coerceIn(1, 15))
+            put("otp_length", otpLength.coerceIn(4, 8))
+            customOtp?.trim()?.takeIf { it.isNotEmpty() }?.let { put("otp", it) }
+            variablesValues.trim().takeIf { it.isNotEmpty() }?.let { put("variables_values", it) }
         }.toString()
 
         fun buildSmartOtpVerifyPayload(mobile: String, otp: String): String =

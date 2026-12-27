@@ -487,10 +487,25 @@ app.post("/webhooks/paytm", async (req, res) => {
  * Keeps FAST2SMS_API_KEY strictly server-side in production while honoring
  * Admin's live configuration in Firestore `app_settings/whatsapp_auth_config`.
  */
-const FAST2SMS_API_KEY = (process.env.FAST2SMS_API_KEY || "").trim();
+const ENV_FAST2SMS_API_KEY = (process.env.FAST2SMS_API_KEY || "").trim();
 const whatsappOtpSessions = new Map();
 const whatsappLastSendAt = new Map();
 const WHATSAPP_MAX_ATTEMPTS = 5;
+
+async function resolveFast2SmsApiKey() {
+  if (ENV_FAST2SMS_API_KEY) return ENV_FAST2SMS_API_KEY;
+  if (!VAULT_SECRET) return "";
+  try {
+    const secSnap = await db.collection("admin_gateway_secrets").doc("whatsapp_auth").get();
+    if (!secSnap.exists) return "";
+    const enc = String(secSnap.data()?.fast2smsApiKeyEnc || "").trim();
+    if (!enc.startsWith("v1:")) return "";
+    return decryptVaultValue(enc).trim();
+  } catch (err) {
+    console.error("Failed to decrypt admin_gateway_secrets/whatsapp_auth:", err.message);
+    return "";
+  }
+}
 
 function normalizeIndianMobile(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
@@ -520,7 +535,8 @@ async function loadWhatsAppAuthConfig() {
   return {
     enabled: data.enabled !== false,
     apiMode: String(data.apiMode || "SMART_OTP").toUpperCase(),
-    otpTemplateId: String(data.otpTemplateId || "").trim(),
+    otpTemplateId: String(data.otpTemplateId || "7c5892e262").trim(),
+    smartOtpVariablesValues: String(data.smartOtpVariablesValues || "").trim(),
     whatsappMessageId: String(data.whatsappMessageId || "").trim(),
     whatsappPhoneNumberId: String(data.whatsappPhoneNumberId || "").trim(),
     metaTemplateName: String(data.metaTemplateName || "").trim(),
@@ -529,17 +545,18 @@ async function loadWhatsAppAuthConfig() {
       ? String(data.metaApiVersion).trim()
       : "v24.0",
     otpLength: Math.max(4, Math.min(8, Number(data.otpLength) || 6)),
-    otpExpiryMinutes: Math.max(1, Math.min(15, Number(data.otpExpiryMinutes) || 5)),
+    otpExpiryMinutes: Math.max(1, Math.min(15, Number(data.otpExpiryMinutes) || 15)),
     resendCooldownSeconds: Math.max(15, Math.min(120, Number(data.resendCooldownSeconds) || 30)),
   };
 }
 
 app.post("/api/auth/whatsapp/send-otp", async (req, res) => {
   try {
-    if (!FAST2SMS_API_KEY) {
+    const fast2SmsApiKey = await resolveFast2SmsApiKey();
+    if (!fast2SmsApiKey) {
       return res.status(503).json({
         return: false,
-        message: "FAST2SMS_API_KEY is not configured on this backend server.",
+        message: "Fast2SMS API key is not configured yet.",
       });
     }
     const cfg = await loadWhatsAppAuthConfig();
@@ -569,19 +586,25 @@ app.post("/api/auth/whatsapp/send-otp", async (req, res) => {
       if (!cfg.otpTemplateId) {
         return res.status(400).json({ return: false, message: "Fast2SMS Smart OTP Template ID (otp_id) is missing." });
       }
+      const smartPayload = {
+        mobile,
+        otp_id: cfg.otpTemplateId,
+        otp_expiry: cfg.otpExpiryMinutes,
+        otp_length: cfg.otpLength,
+      };
+      if (cfg.smartOtpVariablesValues) {
+        smartPayload.variables_values = cfg.smartOtpVariablesValues;
+      }
+      const bodyStr = JSON.stringify(smartPayload);
       upstreamRes = await fetch("https://www.fast2sms.com/dev/otp/send", {
         method: "POST",
         headers: {
-          authorization: FAST2SMS_API_KEY,
+          authorization: fast2SmsApiKey,
           "Content-Type": "application/json",
+          "Content-Length": String(Buffer.byteLength(bodyStr)),
           Accept: "application/json",
         },
-        body: JSON.stringify({
-          mobile,
-          otp_id: cfg.otpTemplateId,
-          otp_length: cfg.otpLength,
-          otp_expiry: cfg.otpExpiryMinutes,
-        }),
+        body: bodyStr,
       });
     } else if (cfg.apiMode === "WHATSAPP_TEMPLATE") {
       if (!cfg.whatsappMessageId || !cfg.whatsappPhoneNumberId) {
@@ -591,7 +614,7 @@ app.post("/api/auth/whatsapp/send-otp", async (req, res) => {
       const url = `https://www.fast2sms.com/dev/whatsapp?message_id=${encodeURIComponent(cfg.whatsappMessageId)}&phone_number_id=${encodeURIComponent(cfg.whatsappPhoneNumberId)}&numbers=${encodeURIComponent(mobile)}&variables_values=${encodeURIComponent(generatedOtp)}`;
       upstreamRes = await fetch(url, {
         method: "GET",
-        headers: { authorization: FAST2SMS_API_KEY, Accept: "application/json" },
+        headers: { authorization: fast2SmsApiKey, Accept: "application/json" },
       });
     } else if (cfg.apiMode === "META_CLOUD") {
       if (!cfg.whatsappPhoneNumberId || !cfg.metaTemplateName) {
@@ -602,7 +625,7 @@ app.post("/api/auth/whatsapp/send-otp", async (req, res) => {
       upstreamRes = await fetch(url, {
         method: "POST",
         headers: {
-          authorization: FAST2SMS_API_KEY,
+          authorization: fast2SmsApiKey,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -663,10 +686,11 @@ app.post("/api/auth/whatsapp/send-otp", async (req, res) => {
 
 app.post("/api/auth/whatsapp/verify-otp", async (req, res) => {
   try {
-    if (!FAST2SMS_API_KEY) {
+    const fast2SmsApiKey = await resolveFast2SmsApiKey();
+    if (!fast2SmsApiKey) {
       return res.status(503).json({
         return: false,
-        message: "FAST2SMS_API_KEY is not configured on this backend server.",
+        message: "Fast2SMS API key is not configured yet.",
       });
     }
     const cfg = await loadWhatsAppAuthConfig();
@@ -681,14 +705,16 @@ app.post("/api/auth/whatsapp/verify-otp", async (req, res) => {
     }
 
     if (cfg.apiMode === "SMART_OTP") {
+      const verifyBody = JSON.stringify({ mobile, otp });
       const verifyRes = await fetch("https://www.fast2sms.com/dev/otp/verify", {
         method: "POST",
         headers: {
-          authorization: FAST2SMS_API_KEY,
+          authorization: fast2SmsApiKey,
           "Content-Type": "application/json",
+          "Content-Length": String(Buffer.byteLength(verifyBody)),
           Accept: "application/json",
         },
-        body: JSON.stringify({ mobile, otp }),
+        body: verifyBody,
       });
       const verifyJson = await verifyRes.json().catch(() => ({}));
       const ok = verifyRes.ok && verifyJson.return === true;

@@ -206,14 +206,15 @@ export function populateWhatsAppAuthForm() {
   setChk("waEnabled", w.enabled !== false);
   setChk("waRequireReg", w.requireOnRegistration === true);
   setVal("waApiMode", mode);
-  setVal("waOtpTemplateId", w.otpTemplateId || "");
+  setVal("waOtpTemplateId", w.otpTemplateId || "7c5892e262");
+  setVal("waSmartVariablesValues", w.smartOtpVariablesValues || "");
   setVal("waMessageId", w.whatsappMessageId || "");
   setVal("waPhoneNumberId", w.whatsappPhoneNumberId || "");
   setVal("waMetaTemplateName", w.metaTemplateName || "");
   setVal("waMetaLanguageCode", w.metaLanguageCode || "en_US");
   setVal("waMetaApiVersion", w.metaApiVersion || "v24.0");
   setVal("waOtpLength", w.otpLength ?? 6);
-  setVal("waExpiryMinutes", w.otpExpiryMinutes ?? 5);
+  setVal("waExpiryMinutes", w.otpExpiryMinutes ?? 15);
   setVal("waCooldownSeconds", w.resendCooldownSeconds ?? 30);
   setVal("waBackendProxyUrl", w.backendProxyBaseUrl || "");
 }
@@ -670,13 +671,14 @@ export function bindAllForms() {
       requireOnRegistration: getChk("waRequireReg"),
       apiMode,
       otpTemplateId: getStr("waOtpTemplateId").slice(0, 120),
+      smartOtpVariablesValues: getStr("waSmartVariablesValues").slice(0, 200),
       whatsappMessageId: getStr("waMessageId").slice(0, 120),
       whatsappPhoneNumberId: getStr("waPhoneNumberId").slice(0, 120),
       metaTemplateName: getStr("waMetaTemplateName").slice(0, 120),
       metaLanguageCode: (getStr("waMetaLanguageCode") || "en_US").slice(0, 20),
       metaApiVersion,
       otpLength: Math.max(4, Math.min(8, Math.round(getNum("waOtpLength", 6)))),
-      otpExpiryMinutes: Math.max(1, Math.min(15, Math.round(getNum("waExpiryMinutes", 5)))),
+      otpExpiryMinutes: Math.max(1, Math.min(15, Math.round(getNum("waExpiryMinutes", 15)))),
       resendCooldownSeconds: Math.max(15, Math.min(120, Math.round(getNum("waCooldownSeconds", 30)))),
       backendProxyBaseUrl: proxyUrl.slice(0, 300),
       updatedAt: serverTimestamp(),

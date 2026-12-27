@@ -61,12 +61,13 @@ class Fast2SmsWhatsAppAuthTest {
             clockMillis = { nowMs },
             httpExecutor = fakeHttp
         )
-        val config = WhatsAppAuthConfig(
-            enabled = true,
-            apiMode = Fast2SmsAuthMode.SMART_OTP.code,
-            otpTemplateId = "smart12345",
-            otpLength = 6,
-            otpExpiryMinutes = 5,
+        val defaultConfig = WhatsAppAuthConfig()
+        assertEquals("7c5892e262", defaultConfig.otpTemplateId)
+        assertEquals(15, defaultConfig.otpExpiryMinutes)
+        assertEquals(6, defaultConfig.otpLength)
+
+        val config = defaultConfig.copy(
+            smartOtpVariablesValues = "value1|value2",
             resendCooldownSeconds = 30
         )
 
@@ -77,7 +78,7 @@ class Fast2SmsWhatsAppAuthTest {
         assertEquals("+91 98••••3210", sent.maskedPhone)
         assertEquals("req_f2s_101", sent.requestId)
 
-        // Verify Fast2SMS raw authorization header (NO "Bearer " prefix)
+        // Verify Fast2SMS raw authorization header (NO "Bearer " prefix) & exact JSON keys
         assertEquals(1, fakeHttp.calls.size)
         val sendCall = fakeHttp.calls[0]
         assertEquals("POST", sendCall.method)
@@ -85,9 +86,10 @@ class Fast2SmsWhatsAppAuthTest {
         assertEquals("test_fast2sms_key_abc", sendCall.headers["authorization"])
         val reqJson = JSONObject(sendCall.body.orEmpty())
         assertEquals("9876543210", reqJson.getString("mobile"))
-        assertEquals("smart12345", reqJson.getString("otp_id"))
+        assertEquals("7c5892e262", reqJson.getString("otp_id"))
         assertEquals(6, reqJson.getInt("otp_length"))
-        assertEquals(5, reqJson.getInt("otp_expiry"))
+        assertEquals(15, reqJson.getInt("otp_expiry"))
+        assertEquals("value1|value2", reqJson.getString("variables_values"))
 
         // Cooldown prevents immediate resend
         val rapidResend = service.sendOtp("9876543210", WhatsAppOtpPurpose.LOGIN, config)

@@ -140,6 +140,41 @@ class UserSessionStore(context: Context) {
     }
 
     /**
+     * Encrypts the Admin's Fast2SMS API key using hardware-backed Android Keystore (ks1:...)
+     * so it is never stored in plaintext locally and allows instant live OTP testing from Admin.
+     */
+    fun saveFast2SmsApiKey(rawKey: String) {
+        val clean = rawKey.trim()
+        if (clean.isBlank()) {
+            prefs.edit {
+                remove(KEY_FAST2SMS_API_KEY_ENC)
+                remove(KEY_FAST2SMS_API_KEY_MASK)
+            }
+            return
+        }
+        val wrapped = PaymentCredentialCipher.encrypt(clean, vaultPassphrase = "")
+        val mask = PaymentCredentialCipher.maskSecret(clean)
+        prefs.edit {
+            putString(KEY_FAST2SMS_API_KEY_ENC, wrapped)
+            putString(KEY_FAST2SMS_API_KEY_MASK, mask)
+        }
+    }
+
+    fun loadFast2SmsApiKey(): String {
+        val enc = prefs.getString(KEY_FAST2SMS_API_KEY_ENC, null)?.trim().orEmpty()
+        if (enc.isBlank()) return ""
+        return PaymentCredentialCipher.decrypt(enc, vaultPassphrase = "")
+    }
+
+    fun loadFast2SmsApiKeyMask(): String {
+        return prefs.getString(KEY_FAST2SMS_API_KEY_MASK, null)?.trim().orEmpty()
+    }
+
+    fun hasLocalFast2SmsApiKey(): Boolean {
+        return !prefs.getString(KEY_FAST2SMS_API_KEY_ENC, null).isNullOrBlank()
+    }
+
+    /**
      * Per-user persisted notification cursor & deduplication state.
      * Scoped strictly by [uid] so switching accounts or logging out never leaks seen state
      * or replays old notifications when a user signs back in.
@@ -216,6 +251,8 @@ class UserSessionStore(context: Context) {
         val savedLoc = loadSelectedLocation()
         val vaultEnc = prefs.getString(KEY_PAYMENT_VAULT_SECRET_ENC, null)
         val vaultMask = prefs.getString(KEY_PAYMENT_VAULT_SECRET_MASK, null)
+        val f2sEnc = prefs.getString(KEY_FAST2SMS_API_KEY_ENC, null)
+        val f2sMask = prefs.getString(KEY_FAST2SMS_API_KEY_MASK, null)
         prefs.edit {
             remove(KEY_ACCOUNT_ID)
             remove(KEY_SESSION_UID)
@@ -231,6 +268,8 @@ class UserSessionStore(context: Context) {
             }
             if (!vaultEnc.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_ENC, vaultEnc)
             if (!vaultMask.isNullOrBlank()) putString(KEY_PAYMENT_VAULT_SECRET_MASK, vaultMask)
+            if (!f2sEnc.isNullOrBlank()) putString(KEY_FAST2SMS_API_KEY_ENC, f2sEnc)
+            if (!f2sMask.isNullOrBlank()) putString(KEY_FAST2SMS_API_KEY_MASK, f2sMask)
         }
     }
 
@@ -248,6 +287,8 @@ class UserSessionStore(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_PAYMENT_VAULT_SECRET_ENC = "admin_payment_vault_secret_enc"
         private const val KEY_PAYMENT_VAULT_SECRET_MASK = "admin_payment_vault_secret_mask"
+        private const val KEY_FAST2SMS_API_KEY_ENC = "admin_fast2sms_api_key_enc"
+        private const val KEY_FAST2SMS_API_KEY_MASK = "admin_fast2sms_api_key_mask"
         private const val MAX_PERSISTED_SEEN_IDS = 250
         private const val MAX_PERSISTED_ORDER_STATUSES = 100
     }

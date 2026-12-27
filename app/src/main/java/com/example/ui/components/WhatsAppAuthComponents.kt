@@ -134,7 +134,7 @@ fun WhatsAppOtpLoginSection(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "WhatsApp OTP Authentication (Fast2SMS)",
+                        text = "WhatsApp OTP Login",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -369,7 +369,7 @@ fun WhatsAppRegistrationVerifyCard(
                             color = ZomatoEmerald
                         )
                         Text(
-                            text = "Verified via Fast2SMS WhatsApp OTP",
+                            text = "Verified via WhatsApp OTP",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -386,7 +386,7 @@ fun WhatsAppRegistrationVerifyCard(
                             text = if (config.requireOnRegistration && isReady) {
                                 "WhatsApp Verification (Required *)"
                             } else {
-                                "Verify WhatsApp via Fast2SMS OTP"
+                                "Verify WhatsApp Number"
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
