@@ -483,7 +483,256 @@ app.post("/webhooks/paytm", async (req, res) => {
 });
 
 /**
- * 6. Cross-device Web Admin Portal (/admin)
+ * 6. Fast2SMS WhatsApp OTP Authentication Proxy (/api/auth/whatsapp/*)
+ * Keeps FAST2SMS_API_KEY strictly server-side in production while honoring
+ * Admin's live configuration in Firestore `app_settings/whatsapp_auth_config`.
+ */
+const FAST2SMS_API_KEY = (process.env.FAST2SMS_API_KEY || "").trim();
+const whatsappOtpSessions = new Map();
+const whatsappLastSendAt = new Map();
+const WHATSAPP_MAX_ATTEMPTS = 5;
+
+function normalizeIndianMobile(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  let ten = "";
+  if (digits.length === 12 && digits.startsWith("91")) ten = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) ten = digits.slice(1);
+  else if (digits.length === 10) ten = digits;
+  return /^[6-9]\d{9}$/.test(ten) ? ten : "";
+}
+
+function generateSecureOtp(length) {
+  const len = Math.max(4, Math.min(8, Number(length) || 6));
+  let code = "";
+  for (let i = 0; i < len; i += 1) {
+    code += String(crypto.randomInt(0, 10));
+  }
+  return code;
+}
+
+function hashOtp(salt, mobile, otp) {
+  return crypto.createHash("sha256").update(`${salt}:${mobile}:${otp}`).digest("hex");
+}
+
+async function loadWhatsAppAuthConfig() {
+  const snap = await db.collection("app_settings").doc("whatsapp_auth_config").get();
+  const data = snap.exists ? snap.data() : {};
+  return {
+    enabled: data.enabled !== false,
+    apiMode: String(data.apiMode || "SMART_OTP").toUpperCase(),
+    otpTemplateId: String(data.otpTemplateId || "").trim(),
+    whatsappMessageId: String(data.whatsappMessageId || "").trim(),
+    whatsappPhoneNumberId: String(data.whatsappPhoneNumberId || "").trim(),
+    metaTemplateName: String(data.metaTemplateName || "").trim(),
+    metaLanguageCode: String(data.metaLanguageCode || "en_US").trim() || "en_US",
+    metaApiVersion: /^v\d{1,2}\.\d{1,2}$/.test(String(data.metaApiVersion || "").trim())
+      ? String(data.metaApiVersion).trim()
+      : "v24.0",
+    otpLength: Math.max(4, Math.min(8, Number(data.otpLength) || 6)),
+    otpExpiryMinutes: Math.max(1, Math.min(15, Number(data.otpExpiryMinutes) || 5)),
+    resendCooldownSeconds: Math.max(15, Math.min(120, Number(data.resendCooldownSeconds) || 30)),
+  };
+}
+
+app.post("/api/auth/whatsapp/send-otp", async (req, res) => {
+  try {
+    if (!FAST2SMS_API_KEY) {
+      return res.status(503).json({
+        return: false,
+        message: "FAST2SMS_API_KEY is not configured on this backend server.",
+      });
+    }
+    const cfg = await loadWhatsAppAuthConfig();
+    if (!cfg.enabled) {
+      return res.status(403).json({ return: false, message: "WhatsApp OTP authentication is disabled by Admin." });
+    }
+    const mobile = normalizeIndianMobile(req.body?.mobile);
+    const purpose = String(req.body?.purpose || "LOGIN").toUpperCase();
+    if (!mobile) {
+      return res.status(400).json({ return: false, message: "Enter a valid 10-digit Indian WhatsApp number." });
+    }
+    const sessionKey = `${purpose}:${mobile}`;
+    const now = Date.now();
+    const lastSent = whatsappLastSendAt.get(sessionKey) || 0;
+    const cooldownMs = cfg.resendCooldownSeconds * 1000;
+    if (now - lastSent < cooldownMs) {
+      const waitSec = Math.ceil((cooldownMs - (now - lastSent)) / 1000);
+      return res.status(429).json({
+        return: false,
+        message: `Please wait ${waitSec}s before requesting another WhatsApp OTP.`,
+      });
+    }
+
+    let upstreamRes;
+    let generatedOtp = "";
+    if (cfg.apiMode === "SMART_OTP") {
+      if (!cfg.otpTemplateId) {
+        return res.status(400).json({ return: false, message: "Fast2SMS Smart OTP Template ID (otp_id) is missing." });
+      }
+      upstreamRes = await fetch("https://www.fast2sms.com/dev/otp/send", {
+        method: "POST",
+        headers: {
+          authorization: FAST2SMS_API_KEY,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          mobile,
+          otp_id: cfg.otpTemplateId,
+          otp_length: cfg.otpLength,
+          otp_expiry: cfg.otpExpiryMinutes,
+        }),
+      });
+    } else if (cfg.apiMode === "WHATSAPP_TEMPLATE") {
+      if (!cfg.whatsappMessageId || !cfg.whatsappPhoneNumberId) {
+        return res.status(400).json({ return: false, message: "WhatsApp Message ID and Phone Number ID are required." });
+      }
+      generatedOtp = generateSecureOtp(cfg.otpLength);
+      const url = `https://www.fast2sms.com/dev/whatsapp?message_id=${encodeURIComponent(cfg.whatsappMessageId)}&phone_number_id=${encodeURIComponent(cfg.whatsappPhoneNumberId)}&numbers=${encodeURIComponent(mobile)}&variables_values=${encodeURIComponent(generatedOtp)}`;
+      upstreamRes = await fetch(url, {
+        method: "GET",
+        headers: { authorization: FAST2SMS_API_KEY, Accept: "application/json" },
+      });
+    } else if (cfg.apiMode === "META_CLOUD") {
+      if (!cfg.whatsappPhoneNumberId || !cfg.metaTemplateName) {
+        return res.status(400).json({ return: false, message: "WhatsApp Phone Number ID and Meta Template Name are required." });
+      }
+      generatedOtp = generateSecureOtp(cfg.otpLength);
+      const url = `https://www.fast2sms.com/dev/whatsapp/${cfg.metaApiVersion}/${encodeURIComponent(cfg.whatsappPhoneNumberId)}/messages`;
+      upstreamRes = await fetch(url, {
+        method: "POST",
+        headers: {
+          authorization: FAST2SMS_API_KEY,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: `91${mobile}`,
+          type: "template",
+          template: {
+            name: cfg.metaTemplateName,
+            language: { code: cfg.metaLanguageCode },
+            components: [
+              { type: "body", parameters: [{ type: "text", text: generatedOtp }] },
+              { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: generatedOtp }] },
+            ],
+          },
+        }),
+      });
+    } else {
+      return res.status(400).json({ return: false, message: "Unsupported Fast2SMS WhatsApp mode." });
+    }
+
+    const upstreamJson = await upstreamRes.json().catch(() => ({}));
+    const upstreamOk =
+      upstreamRes.ok &&
+      (upstreamJson.return === true ||
+        (Array.isArray(upstreamJson.messages) && upstreamJson.messages.length > 0));
+
+    if (!upstreamOk) {
+      const errMsg =
+        upstreamJson?.error?.message ||
+        (Array.isArray(upstreamJson.message) ? upstreamJson.message.join("; ") : upstreamJson.message) ||
+        `Fast2SMS error (HTTP ${upstreamRes.status})`;
+      return res.status(502).json({ return: false, message: String(errMsg) });
+    }
+
+    if (generatedOtp) {
+      const salt = crypto.randomBytes(16).toString("hex");
+      whatsappOtpSessions.set(sessionKey, {
+        salt,
+        hash: hashOtp(salt, mobile, generatedOtp),
+        expiresAt: now + cfg.otpExpiryMinutes * 60 * 1000,
+        attempts: 0,
+      });
+    }
+    whatsappLastSendAt.set(sessionKey, now);
+
+    return res.json({
+      return: true,
+      request_id: upstreamJson.request_id || upstreamJson?.messages?.[0]?.id || "",
+      message: "WhatsApp OTP sent successfully",
+    });
+  } catch (err) {
+    console.error("whatsapp send-otp error", err.message);
+    return res.status(500).json({ return: false, message: "Failed to send WhatsApp OTP." });
+  }
+});
+
+app.post("/api/auth/whatsapp/verify-otp", async (req, res) => {
+  try {
+    if (!FAST2SMS_API_KEY) {
+      return res.status(503).json({
+        return: false,
+        message: "FAST2SMS_API_KEY is not configured on this backend server.",
+      });
+    }
+    const cfg = await loadWhatsAppAuthConfig();
+    if (!cfg.enabled) {
+      return res.status(403).json({ return: false, message: "WhatsApp OTP authentication is disabled by Admin." });
+    }
+    const mobile = normalizeIndianMobile(req.body?.mobile);
+    const otp = String(req.body?.otp || "").replace(/\D/g, "");
+    const purpose = String(req.body?.purpose || "LOGIN").toUpperCase();
+    if (!mobile || otp.length !== cfg.otpLength) {
+      return res.status(400).json({ return: false, message: `Enter a valid number and ${cfg.otpLength}-digit OTP.` });
+    }
+
+    if (cfg.apiMode === "SMART_OTP") {
+      const verifyRes = await fetch("https://www.fast2sms.com/dev/otp/verify", {
+        method: "POST",
+        headers: {
+          authorization: FAST2SMS_API_KEY,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ mobile, otp }),
+      });
+      const verifyJson = await verifyRes.json().catch(() => ({}));
+      const ok = verifyRes.ok && verifyJson.return === true;
+      return res.status(ok ? 200 : 400).json({
+        return: ok,
+        verified: ok,
+        message: String(verifyJson.message || (ok ? "OTP verified successfully" : "Invalid or expired OTP")),
+      });
+    }
+
+    const sessionKey = `${purpose}:${mobile}`;
+    const session = whatsappOtpSessions.get(sessionKey);
+    if (!session) {
+      return res.status(400).json({ return: false, verified: false, message: "No active OTP session. Request a new OTP." });
+    }
+    if (Date.now() > session.expiresAt) {
+      whatsappOtpSessions.delete(sessionKey);
+      return res.status(400).json({ return: false, verified: false, message: "OTP has expired. Please request a new OTP." });
+    }
+    if (session.attempts >= WHATSAPP_MAX_ATTEMPTS) {
+      whatsappOtpSessions.delete(sessionKey);
+      return res.status(400).json({ return: false, verified: false, message: "Too many incorrect attempts. Request a new OTP." });
+    }
+
+    const candidateHash = hashOtp(session.salt, mobile, otp);
+    const valid = timingSafeHexEquals(candidateHash, session.hash);
+    if (!valid) {
+      session.attempts += 1;
+      if (session.attempts >= WHATSAPP_MAX_ATTEMPTS) {
+        whatsappOtpSessions.delete(sessionKey);
+      }
+      return res.status(400).json({ return: false, verified: false, message: "Incorrect OTP. Please try again." });
+    }
+
+    whatsappOtpSessions.delete(sessionKey);
+    return res.json({ return: true, verified: true, message: "WhatsApp OTP verified successfully" });
+  } catch (err) {
+    console.error("whatsapp verify-otp error", err.message);
+    return res.status(500).json({ return: false, verified: false, message: "Failed to verify WhatsApp OTP." });
+  }
+});
+
+/**
+ * 7. Cross-device Web Admin Portal (/admin)
  * Serves static web-admin files and public Firebase Web config from environment variables.
  */
 const webAdminDir = path.resolve(__dirname, "../../web-admin");
@@ -512,3 +761,4 @@ const port = process.env.PORT || 8080;
 app.listen(port, () => {
   console.log(`EmoKart Payment & Admin Web Server listening on port ${port}`);
 });
+

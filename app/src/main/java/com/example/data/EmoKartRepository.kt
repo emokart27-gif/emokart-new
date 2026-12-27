@@ -10,6 +10,8 @@ import com.example.model.AppReleaseConfig
 import com.example.model.AuthorizedReviewAdmin
 import com.example.model.BannerDisplaySettings
 import com.example.model.BannerScrollMode
+import com.example.model.Fast2SmsAuthMode
+import com.example.model.WhatsAppAuthConfig
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -715,6 +717,98 @@ class EmoKartRepository(
         Result.failure(e)
     }
 
+    suspend fun findAccountForWhatsAppLogin(
+        rawPhone: String,
+        selectedRole: String = "CUSTOMER"
+    ): Result<Account> = try {
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter a valid 10-digit Indian WhatsApp number (starts with 6–9)."))
+        }
+        val cleanRole = when (selectedRole.trim().uppercase()) {
+            "VENDOR" -> "VENDOR"
+            "PARTNER" -> "PARTNER"
+            else -> "CUSTOMER"
+        }
+        val matches = findAccountsByIdentifier(normalized)
+        if (matches.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException("No account registered with WhatsApp +91 $normalized. Please Register first.")
+            )
+        }
+        val match = matches.firstOrNull { it.role.equals(cleanRole, ignoreCase = true) }
+            ?: run {
+                val availableRoles = matches.map {
+                    when (it.role.uppercase()) {
+                        "VENDOR" -> "Vendor"
+                        "PARTNER" -> "Partner"
+                        else -> "Customer"
+                    }
+                }.distinct().joinToString(" / ")
+                return Result.failure(
+                    IllegalArgumentException("This WhatsApp number is registered as $availableRoles. Select '$availableRoles' above to continue.")
+                )
+            }
+        if (match.blocked) {
+            return Result.failure(IllegalStateException("Your account has been blocked by Admin."))
+        }
+        Result.success(match)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.LIST, "accounts")
+        Result.failure(e)
+    }
+
+    suspend fun loginAccountViaVerifiedWhatsApp(
+        rawPhone: String,
+        selectedRole: String = "CUSTOMER"
+    ): Result<Account> = try {
+        val found = findAccountForWhatsAppLogin(rawPhone, selectedRole).getOrElse { return Result.failure(it) }
+        if (!found.whatsappVerified) {
+            runCatching {
+                db.collection("accounts").document(found.id).update(
+                    mapOf(
+                        "whatsappVerified" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        }
+        activeSessionUid = found.authUid
+        Result.success(found.copy(whatsappVerified = true))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "accounts")
+        Result.failure(e)
+    }
+
+    suspend fun findAccountForWhatsAppPasswordReset(identifier: String): Result<Account> = try {
+        val cleanId = identifier.trim()
+        if (cleanId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter your registered Username or Indian WhatsApp Number."))
+        }
+        if (PasswordHasher.isDeveloperBypassUserId(cleanId)) {
+            return Result.failure(IllegalArgumentException("Built-in Developer Test account password cannot be modified."))
+        }
+        val match = findAccountByIdentifier(cleanId)
+            ?: return Result.failure(IllegalArgumentException("No registered account found for '$cleanId'."))
+        if (match.blocked) {
+            return Result.failure(IllegalStateException("This account is blocked by Admin. Contact support."))
+        }
+        val waNum = FormatUtils.normalizeIndianWhatsApp(match.whatsappNumber ?: match.phone)
+        if (waNum.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No valid Indian WhatsApp number is linked to this account."))
+        }
+        Result.success(match)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.LIST, "accounts")
+        Result.failure(e)
+    }
+
     suspend fun verifyAccountForPasswordReset(
         identifier: String,
         pinCode: String
@@ -787,7 +881,8 @@ class EmoKartRepository(
         vehicleType: String? = null,
         vehicleNumber: String? = null,
         preferredLanguage: String = "en",
-        adminPreApproved: Boolean = false
+        adminPreApproved: Boolean = false,
+        whatsappVerified: Boolean = false
     ): Result<Account> = try {
         val normalizedWhatsApp = FormatUtils.normalizeIndianWhatsApp(phone)
         if (normalizedWhatsApp.isEmpty()) {
@@ -824,6 +919,7 @@ class EmoKartRepository(
             "fullName" to fullName.trim(),
             "phone" to normalizedWhatsApp,
             "whatsappNumber" to normalizedWhatsApp,
+            "whatsappVerified" to whatsappVerified,
             "email" to email?.trim()?.takeIf { it.isNotBlank() },
             "passwordHash" to hash,
             "passwordSalt" to salt,
@@ -967,6 +1063,7 @@ class EmoKartRepository(
             fullName = fullName.trim(),
             phone = normalizedWhatsApp,
             whatsappNumber = normalizedWhatsApp,
+            whatsappVerified = whatsappVerified,
             email = email,
             passwordHash = hash,
             passwordSalt = salt,
@@ -2749,6 +2846,50 @@ class EmoKartRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, "app_settings/banner_settings")
+        Result.failure(e)
+    }
+
+    fun observeWhatsAppAuthConfig(): Flow<WhatsAppAuthConfig> =
+        db.collection("app_settings")
+            .document("whatsapp_auth_config")
+            .snapshots()
+            .map { snap ->
+                if (!snap.exists()) WhatsAppAuthConfig()
+                else snap.toObject(WhatsAppAuthConfig::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: WhatsAppAuthConfig()
+            }
+            .handleStreamErrors("whatsapp_auth_config")
+
+    suspend fun saveWhatsAppAuthConfig(config: WhatsAppAuthConfig): Result<Unit> = try {
+        requireAdminGoogleUid()
+        val cleanProxy = config.backendProxyBaseUrl.trim().take(300)
+        if (cleanProxy.isNotEmpty() && !cleanProxy.startsWith("https://", ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("Backend Proxy URL must start with https:// (or leave blank)."))
+        }
+        val cleanApiVersion = com.example.auth.Fast2SmsWhatsAppAuthService.sanitizeGraphVersion(config.metaApiVersion)
+        db.collection("app_settings").document("whatsapp_auth_config").set(
+            mapOf(
+                "enabled" to config.enabled,
+                "requireOnRegistration" to config.requireOnRegistration,
+                "apiMode" to Fast2SmsAuthMode.fromCode(config.apiMode).code,
+                "otpTemplateId" to config.otpTemplateId.trim().take(120),
+                "whatsappMessageId" to config.whatsappMessageId.trim().take(120),
+                "whatsappPhoneNumberId" to config.whatsappPhoneNumberId.trim().take(120),
+                "metaTemplateName" to config.metaTemplateName.trim().take(120),
+                "metaLanguageCode" to config.metaLanguageCode.trim().ifBlank { "en_US" }.take(20),
+                "metaApiVersion" to cleanApiVersion,
+                "otpLength" to config.otpLength.coerceIn(4, 8),
+                "otpExpiryMinutes" to config.otpExpiryMinutes.coerceIn(1, 15),
+                "resendCooldownSeconds" to config.resendCooldownSeconds.coerceIn(15, 120),
+                "backendProxyBaseUrl" to cleanProxy,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "app_settings/whatsapp_auth_config")
         Result.failure(e)
     }
 

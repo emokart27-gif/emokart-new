@@ -93,6 +93,9 @@ import com.example.ui.components.ServiceableAreaCard
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.ThemeToggleIconButton
 import com.example.ui.components.VendorMultiPinDeliverySection
+import com.example.ui.components.WhatsAppEnhancedForgotPasswordDialog
+import com.example.ui.components.WhatsAppOtpLoginSection
+import com.example.ui.components.WhatsAppRegistrationVerifyCard
 import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
 import com.example.util.IndianLanguage
@@ -116,6 +119,10 @@ fun LandingPortalScreen(
     val tracker = remember(context) { LocationTracker(context) }
 
     val mapsConfig by vm.mapsConfigSettings.collectAsStateWithLifecycle()
+    val whatsAppAuthConfig by vm.whatsAppAuthConfig.collectAsStateWithLifecycle()
+    val whatsAppOtpState by vm.whatsAppOtpState.collectAsStateWithLifecycle()
+    val isWhatsAppAuthReady = vm.isWhatsAppAuthReady(whatsAppAuthConfig)
+    val whatsAppStatusSummary = vm.whatsAppAuthStatusSummary(whatsAppAuthConfig)
     val liveGpsEnabled by vm.liveGpsTrackingEnabled.collectAsStateWithLifecycle()
     val currentFullAddress by vm.selectedFullAddress.collectAsStateWithLifecycle()
     val dynamicCategories by vm.activeCategories.collectAsStateWithLifecycle()
@@ -134,8 +141,11 @@ fun LandingPortalScreen(
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
     var showLocationPicker by remember { mutableStateOf(false) }
 
-    // Login state
+    // Login state (supports both Fast2SMS WhatsApp OTP & Username/Password)
     var loginRole by remember { mutableStateOf("CUSTOMER") }
+    var loginWithWhatsAppOtp by remember { mutableStateOf(false) }
+    var loginWhatsAppPhone by remember { mutableStateOf("") }
+    var loginWhatsAppOtpCode by remember { mutableStateOf("") }
     var loginUsername by remember { mutableStateOf("") }
     var loginPassword by remember { mutableStateOf("") }
     var showLoginPass by remember { mutableStateOf(false) }
@@ -427,68 +437,120 @@ fun LandingPortalScreen(
                                     }
                                 }
 
-                                OutlinedTextField(
-                                    value = loginUsername,
-                                    onValueChange = { loginUsername = it },
-                                    label = { Text("Username or Indian WhatsApp Number") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("login_username_input")
-                                )
-                                OutlinedTextField(
-                                    value = loginPassword,
-                                    onValueChange = { loginPassword = it },
-                                    label = { Text("Password") },
-                                    singleLine = true,
-                                    visualTransformation = if (showLoginPass) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = {
-                                        IconButton(onClick = { showLoginPass = !showLoginPass }) {
-                                            Icon(
-                                                if (showLoginPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = "Toggle password"
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth().testTag("login_password_input")
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    TextButton(
-                                        onClick = { showForgotPasswordDialog = true },
-                                        modifier = Modifier.testTag("forgot_password_button")
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.LockReset,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
+                                if (whatsAppAuthConfig.enabled) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = !loginWithWhatsAppOtp,
+                                            onClick = { loginWithWhatsAppOtp = false },
+                                            label = { Text("Password Login") },
+                                            modifier = Modifier.testTag("login_method_password")
                                         )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Forgot Password?")
+                                        FilterChip(
+                                            selected = loginWithWhatsAppOtp,
+                                            onClick = {
+                                                loginWithWhatsAppOtp = true
+                                                if (loginWhatsAppPhone.isBlank() && FormatUtils.isValidIndianWhatsApp(loginUsername)) {
+                                                    loginWhatsAppPhone = FormatUtils.normalizeIndianWhatsApp(loginUsername)
+                                                }
+                                            },
+                                            label = { Text("WhatsApp OTP") },
+                                            modifier = Modifier.testTag("login_method_whatsapp_otp")
+                                        )
                                     }
                                 }
 
-                                Button(
-                                    onClick = { vm.loginWithUsernamePassword(loginUsername, loginPassword, loginRole) },
-                                    enabled = !authBusy,
-                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("login_submit_button")
-                                ) {
-                                    if (authBusy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Signing in...")
-                                    } else {
-                                        val roleTitle = when (loginRole) {
-                                            "VENDOR" -> "Vendor"
-                                            "PARTNER" -> "Partner"
-                                            else -> "Customer"
+                                if (loginWithWhatsAppOtp && whatsAppAuthConfig.enabled) {
+                                    WhatsAppOtpLoginSection(
+                                        role = loginRole,
+                                        phone = loginWhatsAppPhone,
+                                        onPhoneChange = {
+                                            loginWhatsAppPhone = it
+                                            loginWhatsAppOtpCode = ""
+                                            vm.resetWhatsAppOtpState(preserveVerifiedPhone = true)
+                                        },
+                                        otpCode = loginWhatsAppOtpCode,
+                                        onOtpCodeChange = { loginWhatsAppOtpCode = it },
+                                        config = whatsAppAuthConfig,
+                                        otpState = whatsAppOtpState,
+                                        statusSummary = whatsAppStatusSummary,
+                                        isReady = isWhatsAppAuthReady,
+                                        authBusy = authBusy,
+                                        onSendOtp = {
+                                            loginWhatsAppOtpCode = ""
+                                            vm.sendWhatsAppLoginOtp(loginWhatsAppPhone, loginRole)
+                                        },
+                                        onVerifyAndLogin = {
+                                            vm.verifyWhatsAppLoginOtp(loginWhatsAppPhone, loginRole, loginWhatsAppOtpCode)
+                                        },
+                                        onChangeNumber = {
+                                            loginWhatsAppOtpCode = ""
+                                            vm.resetWhatsAppOtpState(preserveVerifiedPhone = true)
                                         }
-                                        Text("${strings.login} as $roleTitle")
+                                    )
+                                } else {
+                                    OutlinedTextField(
+                                        value = loginUsername,
+                                        onValueChange = { loginUsername = it },
+                                        label = { Text("Username or Indian WhatsApp Number") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("login_username_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = loginPassword,
+                                        onValueChange = { loginPassword = it },
+                                        label = { Text("Password") },
+                                        singleLine = true,
+                                        visualTransformation = if (showLoginPass) VisualTransformation.None else PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            IconButton(onClick = { showLoginPass = !showLoginPass }) {
+                                                Icon(
+                                                    if (showLoginPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = "Toggle password"
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().testTag("login_password_input")
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(
+                                            onClick = { showForgotPasswordDialog = true },
+                                            modifier = Modifier.testTag("forgot_password_button")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.LockReset,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Forgot Password?")
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = { vm.loginWithUsernamePassword(loginUsername, loginPassword, loginRole) },
+                                        enabled = !authBusy,
+                                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("login_submit_button")
+                                    ) {
+                                        if (authBusy) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Signing in...")
+                                        } else {
+                                            val roleTitle = when (loginRole) {
+                                                "VENDOR" -> "Vendor"
+                                                "PARTNER" -> "Partner"
+                                                else -> "Customer"
+                                            }
+                                            Text("${strings.login} as $roleTitle")
+                                        }
                                     }
                                 }
 
@@ -631,6 +693,15 @@ fun LandingPortalScreen(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth().testTag("reg_whatsapp_input")
+                                )
+                                WhatsAppRegistrationVerifyCard(
+                                    rawPhone = regWhatsApp,
+                                    config = whatsAppAuthConfig,
+                                    otpState = whatsAppOtpState,
+                                    isReady = isWhatsAppAuthReady,
+                                    statusSummary = whatsAppStatusSummary,
+                                    onSendOtp = { vm.sendWhatsAppRegistrationOtp(regWhatsApp) },
+                                    onVerifyOtp = { code -> vm.verifyWhatsAppRegistrationOtp(regWhatsApp, code) }
                                 )
                                 OutlinedTextField(
                                     value = regEmail,
@@ -893,11 +964,19 @@ fun LandingPortalScreen(
     }
 
     if (showForgotPasswordDialog) {
-        ForgotPasswordDialog(
-            initialIdentifier = loginUsername,
+        WhatsAppEnhancedForgotPasswordDialog(
+            initialIdentifier = loginUsername.ifBlank { loginWhatsAppPhone },
             busy = authBusy,
-            onVerify = { id, pin, onOk, onErr ->
+            whatsAppAuthConfig = whatsAppAuthConfig,
+            isWhatsAppReady = isWhatsAppAuthReady,
+            onVerifyByPin = { id, pin, onOk, onErr ->
                 vm.verifyAccountForPasswordReset(id, pin, onOk, onErr)
+            },
+            onSendResetWhatsAppOtp = { id, onSent, onErr ->
+                vm.sendWhatsAppPasswordResetOtp(id, onSent, onErr)
+            },
+            onVerifyResetWhatsAppOtp = { acc, otp, onOk, onErr ->
+                vm.verifyWhatsAppPasswordResetOtp(acc, otp, onOk, onErr)
             },
             onReset = { accountId, newPass, confirmPass, onOk, onErr ->
                 vm.resetAccountPassword(accountId, newPass, confirmPass, onOk, onErr)
@@ -953,178 +1032,6 @@ fun LandingPortalScreen(
     activeLegalModal?.let { (title, body) ->
         LegalDocumentDialog(title = title, body = body, onDismiss = { activeLegalModal = null })
     }
-}
-
-@Composable
-private fun ForgotPasswordDialog(
-    initialIdentifier: String,
-    busy: Boolean,
-    onVerify: (identifier: String, pinCode: String, onOk: (Account) -> Unit, onErr: (String) -> Unit) -> Unit,
-    onReset: (accountId: String, newPassword: String, confirmPassword: String, onOk: () -> Unit, onErr: (String) -> Unit) -> Unit,
-    onDismiss: () -> Unit,
-    onPasswordResetComplete: (username: String) -> Unit
-) {
-    var identifier by remember { mutableStateOf(initialIdentifier) }
-    var pinCode by remember { mutableStateOf("") }
-    var verifiedAccount by remember { mutableStateOf<Account?>(null) }
-    var newPassword by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
-    var showNewPass by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                Icons.Rounded.LockReset,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(if (verifiedAccount == null) "Forgot Password" else "Set New Password")
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val acc = verifiedAccount
-                if (acc == null) {
-                    Text(
-                        "Enter your registered Username or Indian WhatsApp Number along with your registered 6-digit PIN code to verify your account.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = identifier,
-                        onValueChange = {
-                            identifier = it
-                            errorMessage = null
-                        },
-                        label = { Text("Username or Indian WhatsApp Number") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("forgot_identifier_input")
-                    )
-                    OutlinedTextField(
-                        value = pinCode,
-                        onValueChange = {
-                            if (it.length <= 6 && it.all(Char::isDigit)) {
-                                pinCode = it
-                                errorMessage = null
-                            }
-                        },
-                        label = { Text("Registered 6-Digit PIN Code") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("forgot_pin_input")
-                    )
-                } else {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                "Verified: ${acc.fullName} (@${acc.username})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "${acc.role} • WhatsApp ${FormatUtils.formatIndianWhatsAppDisplay(acc.whatsappNumber ?: acc.phone)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = newPassword,
-                        onValueChange = {
-                            newPassword = it
-                            errorMessage = null
-                        },
-                        label = { Text("New Password (min 6 chars)") },
-                        singleLine = true,
-                        visualTransformation = if (showNewPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showNewPass = !showNewPass }) {
-                                Icon(
-                                    if (showNewPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle password"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("forgot_new_password_input")
-                    )
-                    OutlinedTextField(
-                        value = confirmPassword,
-                        onValueChange = {
-                            confirmPassword = it
-                            errorMessage = null
-                        },
-                        label = { Text("Confirm New Password") },
-                        singleLine = true,
-                        visualTransformation = if (showNewPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth().testTag("forgot_confirm_password_input")
-                    )
-                }
-
-                if (!errorMessage.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            val acc = verifiedAccount
-            if (acc == null) {
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        onVerify(
-                            identifier,
-                            pinCode,
-                            { matched -> verifiedAccount = matched },
-                            { err -> errorMessage = err }
-                        )
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.testTag("forgot_verify_button")
-                ) {
-                    Text(if (busy) "Verifying..." else "Verify Account")
-                }
-            } else {
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        onReset(
-                            acc.id,
-                            newPassword,
-                            confirmPassword,
-                            { onPasswordResetComplete(acc.username) },
-                            { err -> errorMessage = err }
-                        )
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.testTag("forgot_reset_submit_button")
-                ) {
-                    Text(if (busy) "Updating..." else "Update Password")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
 }
 
 @Composable

@@ -14,8 +14,12 @@ import com.example.model.AppBanner
 import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
 import com.example.model.AuthorizedReviewAdmin
+import com.example.auth.Fast2SmsWhatsAppAuthService
+import com.example.auth.WhatsAppOtpPurpose
 import com.example.model.BannerDisplaySettings
 import com.example.model.BannerScrollMode
+import com.example.model.Fast2SmsAuthMode
+import com.example.model.WhatsAppAuthConfig
 import com.example.model.CancellationAbuseEngine
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
@@ -110,12 +114,29 @@ data class PortalUiBanner(
     val isError: Boolean = false
 )
 
+data class WhatsAppOtpUiState(
+    val purpose: WhatsAppOtpPurpose? = null,
+    val normalizedPhone: String = "",
+    val maskedPhone: String = "",
+    val role: String = "CUSTOMER",
+    val otpSent: Boolean = false,
+    val verifiedPhone: String = "",
+    val sending: Boolean = false,
+    val verifying: Boolean = false,
+    val cooldownUntilMillis: Long = 0L,
+    val expiryMinutes: Int = 5,
+    val deliveryLabel: String = "",
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class EmoKartViewModel(
     private val repository: EmoKartRepository,
     private val firebaseAuthUid: String = "",
     private val sessionStore: UserSessionStore? = null,
-    private val demoAdminStore: DemoAdminStore = DemoAdminStore.shared
+    private val demoAdminStore: DemoAdminStore = DemoAdminStore.shared,
+    private val whatsAppAuthService: Fast2SmsWhatsAppAuthService = Fast2SmsWhatsAppAuthService()
 ) : ViewModel() {
 
     private val _sessionUid = MutableStateFlow(firebaseAuthUid)
@@ -390,6 +411,35 @@ class EmoKartViewModel(
                 if (edited) demoAdminStore.bannerDisplaySettings
                 else repository.observeBannerDisplaySettings()
             }.safeStateIn(BannerDisplaySettings(), "banner_settings")
+
+    val whatsAppAuthConfig: StateFlow<WhatsAppAuthConfig> =
+        demoAdminStore.editedScopes
+            .map { DemoAdminStore.SCOPE_WHATSAPP_AUTH in it }
+            .distinctUntilChanged()
+            .flatMapLatest { edited ->
+                if (edited) demoAdminStore.whatsAppAuthConfig
+                else repository.observeWhatsAppAuthConfig()
+            }.safeStateIn(WhatsAppAuthConfig(), "whatsapp_auth_config")
+
+    private val _whatsAppOtpState = MutableStateFlow(WhatsAppOtpUiState())
+    val whatsAppOtpState: StateFlow<WhatsAppOtpUiState> = _whatsAppOtpState.asStateFlow()
+
+    fun isWhatsAppClientKeyConfigured(): Boolean = whatsAppAuthService.isClientApiKeyConfigured()
+
+    fun whatsAppAuthStatusSummary(config: WhatsAppAuthConfig = whatsAppAuthConfig.value): String =
+        whatsAppAuthService.configurationStatusSummary(config)
+
+    fun isWhatsAppAuthReady(config: WhatsAppAuthConfig = whatsAppAuthConfig.value): Boolean =
+        whatsAppAuthService.isReadyToSend(config)
+
+    fun resetWhatsAppOtpState(preserveVerifiedPhone: Boolean = false) {
+        val current = _whatsAppOtpState.value
+        _whatsAppOtpState.value = if (preserveVerifiedPhone) {
+            WhatsAppOtpUiState(verifiedPhone = current.verifiedPhone)
+        } else {
+            WhatsAppOtpUiState()
+        }
+    }
 
     val activeCoupons: StateFlow<List<CouponOffer>> =
         demoAdminStore.editedScopes
@@ -1801,12 +1851,19 @@ class EmoKartViewModel(
         servicePinCodes: List<String> = emptyList(),
         vehicleType: String? = null,
         vehicleNumber: String? = null,
-        preferredLanguage: String = _preferredLanguage.value
+        preferredLanguage: String = _preferredLanguage.value,
+        whatsappVerified: Boolean = false
     ) {
         if (username.trim().length < 3) return showMessage("Username must be at least 3 characters", true)
         if (fullName.trim().length < 2) return showMessage("Enter your full name", true)
-        if (!FormatUtils.isValidIndianWhatsApp(phone)) {
+        val normalizedPhone = FormatUtils.normalizeIndianWhatsApp(phone)
+        if (normalizedPhone.isEmpty()) {
             return showMessage("Enter a valid mandatory 10-digit Indian WhatsApp number (starts with 6-9)", true)
+        }
+        val waCfg = whatsAppAuthConfig.value
+        val verifiedForThisPhone = whatsappVerified || _whatsAppOtpState.value.verifiedPhone == normalizedPhone
+        if (waCfg.enabled && waCfg.requireOnRegistration && whatsAppAuthService.isReadyToSend(waCfg) && !verifiedForThisPhone) {
+            return showMessage("Please verify your WhatsApp number via Fast2SMS OTP before registering.", true)
         }
         if (password.length < 6) return showMessage("Password must be at least 6 characters", true)
         if (password != confirmPassword) return showMessage("Passwords do not match", true)
@@ -1846,9 +1903,11 @@ class EmoKartViewModel(
                     servicePinCodes = resolvedServicePins,
                     vehicleType = vehicleType,
                     vehicleNumber = vehicleNumber,
-                    preferredLanguage = preferredLanguage
+                    preferredLanguage = preferredLanguage,
+                    whatsappVerified = verifiedForThisPhone
                 )
                 res.onSuccess { created ->
+                    resetWhatsAppOtpState()
                     activateUserSession(created)
                     val note = if (created.approved) "Welcome to Aaharee, ${created.fullName}!"
                     else "Registered! Pending Admin approval before going live."
@@ -1902,6 +1961,228 @@ class EmoKartViewModel(
                 }.onFailure { err ->
                     showMessage(err.localizedMessage ?: "Developer test login failed", true)
                 }
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun sendWhatsAppLoginOtp(rawPhone: String, role: String = "CUSTOMER") {
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) {
+            _whatsAppOtpState.update {
+                it.copy(errorMessage = "Enter a valid 10-digit Indian WhatsApp number (starts with 6–9).", statusMessage = null)
+            }
+            return
+        }
+        viewModelScope.launch {
+            _whatsAppOtpState.update {
+                it.copy(
+                    purpose = WhatsAppOtpPurpose.LOGIN,
+                    normalizedPhone = normalized,
+                    role = role,
+                    sending = true,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            }
+            try {
+                // Verify account exists for this role & is not blocked before spending a Fast2SMS OTP credit
+                repository.findAccountForWhatsAppLogin(normalized, role).onFailure { err ->
+                    val msg = err.localizedMessage ?: "No matching account found."
+                    _whatsAppOtpState.update { it.copy(sending = false, errorMessage = msg) }
+                    showMessage(msg, true)
+                    return@launch
+                }
+
+                val cfg = whatsAppAuthConfig.value
+                whatsAppAuthService.sendOtp(normalized, WhatsAppOtpPurpose.LOGIN, cfg)
+                    .onSuccess { sent ->
+                        _whatsAppOtpState.value = WhatsAppOtpUiState(
+                            purpose = WhatsAppOtpPurpose.LOGIN,
+                            normalizedPhone = sent.normalizedPhone,
+                            maskedPhone = sent.maskedPhone,
+                            role = role,
+                            otpSent = true,
+                            sending = false,
+                            cooldownUntilMillis = System.currentTimeMillis() + sent.cooldownSeconds * 1000L,
+                            expiryMinutes = sent.expiryMinutes,
+                            deliveryLabel = sent.deliveryChannelLabel,
+                            statusMessage = "OTP sent on WhatsApp to ${sent.maskedPhone} (valid ${sent.expiryMinutes} min)"
+                        )
+                        showMessage("WhatsApp OTP sent to ${sent.maskedPhone}")
+                    }
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "Failed to send WhatsApp OTP"
+                        _whatsAppOtpState.update { it.copy(sending = false, errorMessage = msg) }
+                        showMessage(msg, true)
+                    }
+            } finally {
+                _whatsAppOtpState.update { it.copy(sending = false) }
+            }
+        }
+    }
+
+    fun verifyWhatsAppLoginOtp(rawPhone: String, role: String = "CUSTOMER", otpCode: String) {
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) {
+            _whatsAppOtpState.update { it.copy(errorMessage = "Enter a valid 10-digit Indian WhatsApp number.") }
+            return
+        }
+        viewModelScope.launch {
+            _whatsAppOtpState.update { it.copy(verifying = true, errorMessage = null) }
+            _authBusy.value = true
+            try {
+                val cfg = whatsAppAuthConfig.value
+                whatsAppAuthService.verifyOtp(normalized, otpCode, WhatsAppOtpPurpose.LOGIN, cfg)
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "Invalid or expired OTP"
+                        _whatsAppOtpState.update { it.copy(verifying = false, errorMessage = msg) }
+                        showMessage(msg, true)
+                        return@launch
+                    }
+                repository.loginAccountViaVerifiedWhatsApp(normalized, role)
+                    .onSuccess { account ->
+                        resetWhatsAppOtpState()
+                        activateUserSession(account)
+                        showMessage("WhatsApp verified! Signed in as ${account.fullName} (${account.role})")
+                    }
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "WhatsApp login failed"
+                        _whatsAppOtpState.update { it.copy(verifying = false, errorMessage = msg) }
+                        showMessage(msg, true)
+                    }
+            } finally {
+                _whatsAppOtpState.update { it.copy(verifying = false) }
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun sendWhatsAppRegistrationOtp(rawPhone: String) {
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) {
+            _whatsAppOtpState.update {
+                it.copy(errorMessage = "Enter a valid 10-digit Indian WhatsApp number first.", statusMessage = null)
+            }
+            return
+        }
+        viewModelScope.launch {
+            _whatsAppOtpState.update {
+                it.copy(
+                    purpose = WhatsAppOtpPurpose.REGISTER,
+                    normalizedPhone = normalized,
+                    sending = true,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            }
+            try {
+                val cfg = whatsAppAuthConfig.value
+                whatsAppAuthService.sendOtp(normalized, WhatsAppOtpPurpose.REGISTER, cfg)
+                    .onSuccess { sent ->
+                        _whatsAppOtpState.value = WhatsAppOtpUiState(
+                            purpose = WhatsAppOtpPurpose.REGISTER,
+                            normalizedPhone = sent.normalizedPhone,
+                            maskedPhone = sent.maskedPhone,
+                            otpSent = true,
+                            sending = false,
+                            cooldownUntilMillis = System.currentTimeMillis() + sent.cooldownSeconds * 1000L,
+                            expiryMinutes = sent.expiryMinutes,
+                            deliveryLabel = sent.deliveryChannelLabel,
+                            statusMessage = "OTP sent on WhatsApp to ${sent.maskedPhone}"
+                        )
+                        showMessage("Verification OTP sent to WhatsApp ${sent.maskedPhone}")
+                    }
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "Could not send verification OTP"
+                        _whatsAppOtpState.update { it.copy(sending = false, errorMessage = msg) }
+                        showMessage(msg, true)
+                    }
+            } finally {
+                _whatsAppOtpState.update { it.copy(sending = false) }
+            }
+        }
+    }
+
+    fun verifyWhatsAppRegistrationOtp(rawPhone: String, otpCode: String) {
+        val normalized = FormatUtils.normalizeIndianWhatsApp(rawPhone)
+        if (normalized.isEmpty()) {
+            _whatsAppOtpState.update { it.copy(errorMessage = "Enter a valid 10-digit Indian WhatsApp number.") }
+            return
+        }
+        viewModelScope.launch {
+            _whatsAppOtpState.update { it.copy(verifying = true, errorMessage = null) }
+            try {
+                val cfg = whatsAppAuthConfig.value
+                whatsAppAuthService.verifyOtp(normalized, otpCode, WhatsAppOtpPurpose.REGISTER, cfg)
+                    .onSuccess {
+                        _whatsAppOtpState.value = WhatsAppOtpUiState(
+                            purpose = WhatsAppOtpPurpose.REGISTER,
+                            normalizedPhone = normalized,
+                            maskedPhone = Fast2SmsWhatsAppAuthService.maskIndianPhone(normalized),
+                            otpSent = false,
+                            verifiedPhone = normalized,
+                            statusMessage = "WhatsApp +91 $normalized verified!"
+                        )
+                        showMessage("WhatsApp number verified via Fast2SMS!")
+                    }
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "OTP verification failed"
+                        _whatsAppOtpState.update { it.copy(verifying = false, errorMessage = msg) }
+                        showMessage(msg, true)
+                    }
+            } finally {
+                _whatsAppOtpState.update { it.copy(verifying = false) }
+            }
+        }
+    }
+
+    fun sendWhatsAppPasswordResetOtp(
+        identifier: String,
+        onOtpSent: (account: Account, maskedPhone: String, cooldownSec: Int) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _authBusy.value = true
+            try {
+                val account = repository.findAccountForWhatsAppPasswordReset(identifier).getOrElse { err ->
+                    onError(err.localizedMessage ?: "Account not found")
+                    return@launch
+                }
+                val waNum = FormatUtils.normalizeIndianWhatsApp(account.whatsappNumber ?: account.phone)
+                val cfg = whatsAppAuthConfig.value
+                whatsAppAuthService.sendOtp(waNum, WhatsAppOtpPurpose.PASSWORD_RESET, cfg)
+                    .onSuccess { sent ->
+                        onOtpSent(account, sent.maskedPhone, sent.cooldownSeconds)
+                    }
+                    .onFailure { err ->
+                        onError(err.localizedMessage ?: "Could not send WhatsApp OTP")
+                    }
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun verifyWhatsAppPasswordResetOtp(
+        account: Account,
+        otpCode: String,
+        onVerified: (Account) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val waNum = FormatUtils.normalizeIndianWhatsApp(account.whatsappNumber ?: account.phone)
+        if (waNum.isEmpty()) {
+            onError("No valid WhatsApp number found for this account.")
+            return
+        }
+        viewModelScope.launch {
+            _authBusy.value = true
+            try {
+                val cfg = whatsAppAuthConfig.value
+                whatsAppAuthService.verifyOtp(waNum, otpCode, WhatsAppOtpPurpose.PASSWORD_RESET, cfg)
+                    .onSuccess { onVerified(account) }
+                    .onFailure { err -> onError(err.localizedMessage ?: "Invalid or expired OTP") }
             } finally {
                 _authBusy.value = false
             }
@@ -4424,6 +4705,37 @@ class EmoKartViewModel(
             repository.saveBannerDisplaySettings(next)
                 .onSuccess { showMessage("Banner running style updated to ${scrollMode.label}!") }
                 .onFailure { showMessage(it.localizedMessage ?: "Failed to save banner settings", true) }
+        }
+    }
+
+    fun adminSaveWhatsAppAuthConfig(config: WhatsAppAuthConfig) {
+        if (!_isAdminSession.value) return showMessage("Admin privilege required", true)
+        val cleanProxy = config.backendProxyBaseUrl.trim()
+        if (cleanProxy.isNotEmpty() && !cleanProxy.startsWith("https://", ignoreCase = true)) {
+            return showMessage("Backend Proxy URL must start with https:// (or leave blank).", true)
+        }
+        val normalized = config.copy(
+            apiMode = Fast2SmsAuthMode.fromCode(config.apiMode).code,
+            otpTemplateId = config.otpTemplateId.trim().take(120),
+            whatsappMessageId = config.whatsappMessageId.trim().take(120),
+            whatsappPhoneNumberId = config.whatsappPhoneNumberId.trim().take(120),
+            metaTemplateName = config.metaTemplateName.trim().take(120),
+            metaLanguageCode = config.metaLanguageCode.trim().ifBlank { "en_US" }.take(20),
+            metaApiVersion = Fast2SmsWhatsAppAuthService.sanitizeGraphVersion(config.metaApiVersion),
+            otpLength = config.otpLength.coerceIn(4, 8),
+            otpExpiryMinutes = config.otpExpiryMinutes.coerceIn(1, 15),
+            resendCooldownSeconds = config.resendCooldownSeconds.coerceIn(15, 120),
+            backendProxyBaseUrl = cleanProxy.take(300)
+        )
+        if (_isDemoAdminMode.value) {
+            demoAdminStore.saveWhatsAppAuthConfig(normalized)
+            showMessage("Fast2SMS WhatsApp Auth settings updated! (Live in App)")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveWhatsAppAuthConfig(normalized)
+                .onSuccess { showMessage("Fast2SMS WhatsApp Auth settings saved & synced live!") }
+                .onFailure { showMessage(it.localizedMessage ?: "Failed to save WhatsApp Auth settings", true) }
         }
     }
 

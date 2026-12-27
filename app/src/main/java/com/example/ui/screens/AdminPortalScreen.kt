@@ -132,6 +132,7 @@ fun AdminPortalScreen(
     val legalSettings by vm.legalSettings.collectAsStateWithLifecycle()
     val referSettings by vm.referEarnSettings.collectAsStateWithLifecycle()
     val mapsConfig by vm.mapsConfigSettings.collectAsStateWithLifecycle()
+    val whatsAppAuthConfig by vm.whatsAppAuthConfig.collectAsStateWithLifecycle()
     val deliverySettings by vm.deliverySettings.collectAsStateWithLifecycle()
     val paymentGatewayConfig by vm.paymentGatewayConfig.collectAsStateWithLifecycle()
     val paymentGatewaySecrets by vm.adminPaymentGatewaySecrets.collectAsStateWithLifecycle()
@@ -416,7 +417,11 @@ fun AdminPortalScreen(
                     }
                 )
                 17 -> AdminReferEarnTab(vm = vm, settings = referSettings, referrals = referrals)
-                18 -> AdminMapsAndSecurityTab(vm = vm, mapsConfig = mapsConfig)
+                18 -> AdminMapsAndSecurityTab(
+                    vm = vm,
+                    mapsConfig = mapsConfig,
+                    whatsAppAuthConfig = whatsAppAuthConfig
+                )
                 19 -> AdminLegalPoliciesTab(vm = vm, legal = legalSettings)
                 20 -> AdminAppReleaseAndSyncTab(
                     releaseConfig = appReleaseConfig,

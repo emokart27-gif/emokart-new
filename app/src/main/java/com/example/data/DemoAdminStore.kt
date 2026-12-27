@@ -7,6 +7,8 @@ import com.example.model.AppNotification
 import com.example.model.AppReleaseConfig
 import com.example.model.BannerDisplaySettings
 import com.example.model.BannerScrollMode
+import com.example.model.Fast2SmsAuthMode
+import com.example.model.WhatsAppAuthConfig
 import com.example.model.CancellationFeePolicy
 import com.example.model.CancellationLog
 import com.example.model.CatalogCategory
@@ -69,6 +71,7 @@ class DemoAdminStore {
         const val SCOPE_LEGAL = "legal"
         const val SCOPE_REFER_EARN = "refer_earn"
         const val SCOPE_MAPS_CONFIG = "maps_config"
+        const val SCOPE_WHATSAPP_AUTH = "whatsapp_auth_config"
         const val SCOPE_CANCELLATION_POLICY = "cancellation_policy"
         const val SCOPE_APP_RELEASE = "app_release"
         const val SCOPE_GOOGLE_PAY = "google_pay_config"
@@ -127,6 +130,7 @@ class DemoAdminStore {
     val legalSettings = MutableStateFlow(LegalSettings())
     val referEarnSettings = MutableStateFlow(ReferEarnSettings())
     val mapsConfigSettings = MutableStateFlow(MapsConfigSettings(googleMapsApiKey = "", defaultCommissionPercent = 12.0))
+    val whatsAppAuthConfig = MutableStateFlow(WhatsAppAuthConfig())
     val deliverySettings = MutableStateFlow(DeliverySettings())
     val googlePayConfigSettings = MutableStateFlow(GooglePayConfigSettings())
     val commissionEngineSettings = MutableStateFlow(CommissionEngineSettings())
@@ -228,6 +232,7 @@ class DemoAdminStore {
         subCategories.value = seedSubCategories()
         banners.value = seedBanners()
         bannerDisplaySettings.value = BannerDisplaySettings()
+        whatsAppAuthConfig.value = WhatsAppAuthConfig()
         coupons.value = seedCoupons()
         commissionAuditLogs.value = seedCommissionAuditLogs()
         adminAuditLogs.value = seedAdminAuditLogs()
@@ -628,6 +633,24 @@ class DemoAdminStore {
             updatedAt = Timestamp.now()
         )
         markScopeEdited(SCOPE_BANNERS)
+    }
+
+    fun saveWhatsAppAuthConfig(config: WhatsAppAuthConfig) {
+        whatsAppAuthConfig.value = config.copy(
+            apiMode = Fast2SmsAuthMode.fromCode(config.apiMode).code,
+            otpTemplateId = config.otpTemplateId.trim().take(120),
+            whatsappMessageId = config.whatsappMessageId.trim().take(120),
+            whatsappPhoneNumberId = config.whatsappPhoneNumberId.trim().take(120),
+            metaTemplateName = config.metaTemplateName.trim().take(120),
+            metaLanguageCode = config.metaLanguageCode.trim().ifBlank { "en_US" }.take(20),
+            metaApiVersion = config.metaApiVersion.trim().ifBlank { "v24.0" }.take(12),
+            otpLength = config.otpLength.coerceIn(4, 8),
+            otpExpiryMinutes = config.otpExpiryMinutes.coerceIn(1, 15),
+            resendCooldownSeconds = config.resendCooldownSeconds.coerceIn(15, 120),
+            backendProxyBaseUrl = config.backendProxyBaseUrl.trim().take(300),
+            updatedAt = Timestamp.now()
+        )
+        markScopeEdited(SCOPE_WHATSAPP_AUTH)
     }
 
     fun updateWithdrawal(withdrawalId: String, status: String, note: String, payoutReference: String?, batchId: String?) {

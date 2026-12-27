@@ -958,6 +958,78 @@
             </div>
           </div>
 
+          <form id="whatsappAuthForm" class="card form-stack section-spacer">
+            <h3 class="card-title">WhatsApp OTP Authentication (Fast2SMS)</h3>
+            <p class="muted">Configure Fast2SMS WhatsApp OTP for Customer, Vendor &amp; Partner login, registration verification, and password reset. Keep <code>FAST2SMS_API_KEY</code> strictly in AI Studio Secrets or on your HTTPS backend server (never in Firestore).</p>
+            <div class="grid-2">
+              <label class="check-row">
+                <input id="waEnabled" type="checkbox" checked />
+                <span>Enable WhatsApp OTP Auth</span>
+              </label>
+              <label class="check-row">
+                <input id="waRequireReg" type="checkbox" />
+                <span>Require OTP on New Signups</span>
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Fast2SMS API Mode</span>
+                <select id="waApiMode" class="input">
+                  <option value="SMART_OTP">SMART_OTP (Fast2SMS /dev/otp/send &amp; verify — Recommended)</option>
+                  <option value="WHATSAPP_TEMPLATE">WHATSAPP_TEMPLATE (Fast2SMS /dev/whatsapp)</option>
+                  <option value="META_CLOUD">META_CLOUD (Fast2SMS Meta Cloud Auth Template)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Smart OTP Template ID (otp_id)</span>
+                <input id="waOtpTemplateId" type="text" maxlength="120" class="input" placeholder="10-char Fast2SMS Smart OTP ID" />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>WhatsApp Message ID (message_id)</span>
+                <input id="waMessageId" type="text" maxlength="120" class="input" placeholder="For WHATSAPP_TEMPLATE mode" />
+              </label>
+              <label class="field">
+                <span>WhatsApp Phone Number ID</span>
+                <input id="waPhoneNumberId" type="text" maxlength="120" class="input" placeholder="For WHATSAPP_TEMPLATE / META_CLOUD" />
+              </label>
+            </div>
+            <div class="grid-3">
+              <label class="field">
+                <span>Meta Template Name</span>
+                <input id="waMetaTemplateName" type="text" maxlength="120" class="input" placeholder="aaharee_login_otp" />
+              </label>
+              <label class="field">
+                <span>Meta Language Code</span>
+                <input id="waMetaLanguageCode" type="text" maxlength="20" class="input" value="en_US" />
+              </label>
+              <label class="field">
+                <span>Meta API Version</span>
+                <input id="waMetaApiVersion" type="text" maxlength="12" class="input" value="v24.0" />
+              </label>
+            </div>
+            <div class="grid-3">
+              <label class="field">
+                <span>OTP Digits (4–8)</span>
+                <input id="waOtpLength" type="number" min="4" max="8" class="input" value="6" required />
+              </label>
+              <label class="field">
+                <span>OTP Expiry (minutes)</span>
+                <input id="waExpiryMinutes" type="number" min="1" max="15" class="input" value="5" required />
+              </label>
+              <label class="field">
+                <span>Resend Cooldown (sec)</span>
+                <input id="waCooldownSeconds" type="number" min="15" max="120" class="input" value="30" required />
+              </label>
+            </div>
+            <label class="field">
+              <span>Optional HTTPS Backend Proxy URL (recommended for Play Store production)</span>
+              <input id="waBackendProxyUrl" type="url" maxlength="300" class="input" placeholder="https://your-backend.example.com" />
+            </label>
+            <button type="submit" class="btn btn-primary">Save Fast2SMS WhatsApp Auth Settings</button>
+          </form>
+
           <div class="card section-spacer">
             <h3 class="card-title">Referral History</h3>
             <div id="referralsList" class="stack-list"></div>

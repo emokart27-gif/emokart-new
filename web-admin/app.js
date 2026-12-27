@@ -49,6 +49,7 @@ import {
   populateLegalForm,
   populateAppReleaseForm,
   populateBannerSettingsForm,
+  populateWhatsAppAuthForm,
   populateProductFormOptions,
   renderAuthorizedReviewAdmins,
 } from "./forms.js";
@@ -85,6 +86,7 @@ export const state = {
   legal: null,
   appRelease: null,
   bannerSettings: null,
+  whatsAppAuthConfig: null,
   authorizedReviewAdmins: [],
   isPrimaryAdmin: false,
   syncErrors: {},
@@ -479,6 +481,10 @@ function startRealtimeSubscriptions() {
   watchSettingDoc("banner_settings", (data) => {
     state.bannerSettings = data;
     populateBannerSettingsForm();
+  });
+  watchSettingDoc("whatsapp_auth_config", (data) => {
+    state.whatsAppAuthConfig = data;
+    populateWhatsAppAuthForm();
   });
 
   if (state.isPrimaryAdmin) {

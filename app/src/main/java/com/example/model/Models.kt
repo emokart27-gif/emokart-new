@@ -105,6 +105,7 @@ data class Account(
     val fullName: String = "",
     val phone: String = "",
     val whatsappNumber: String? = null,
+    val whatsappVerified: Boolean = false,
     val email: String? = null,
     val passwordHash: String = "",
     val passwordSalt: String = "",
@@ -511,6 +512,85 @@ data class BannerDisplaySettings(
 
     fun isAutoRunning(): Boolean =
         autoPlayEnabled && resolvedScrollMode() != BannerScrollMode.MANUAL_ONLY
+}
+
+enum class Fast2SmsAuthMode(
+    val code: String,
+    val label: String,
+    val description: String
+) {
+    SMART_OTP(
+        code = "SMART_OTP",
+        label = "Fast2SMS Smart OTP",
+        description = "Recommended — Fast2SMS generates & verifies WhatsApp OTP via /dev/otp/send & /dev/otp/verify"
+    ),
+    WHATSAPP_TEMPLATE(
+        code = "WHATSAPP_TEMPLATE",
+        label = "WhatsApp Template API",
+        description = "Sends 6-digit OTP via Fast2SMS /dev/whatsapp using your approved Message ID & Phone Number ID"
+    ),
+    META_CLOUD(
+        code = "META_CLOUD",
+        label = "Meta Cloud Pass-Through",
+        description = "Uses Fast2SMS Meta Graph API pass-through for approved WhatsApp Authentication templates"
+    );
+
+    companion object {
+        val allowedCodes: Set<String> = entries.map { it.code }.toSet()
+
+        fun fromCode(raw: String?): Fast2SmsAuthMode =
+            entries.firstOrNull { it.code.equals(raw?.trim(), ignoreCase = true) } ?: SMART_OTP
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class WhatsAppAuthConfig(
+    val enabled: Boolean = true,
+    val requireOnRegistration: Boolean = false,
+    val apiMode: String = Fast2SmsAuthMode.SMART_OTP.code,
+    val otpTemplateId: String = "",
+    val whatsappMessageId: String = "",
+    val whatsappPhoneNumberId: String = "",
+    val metaTemplateName: String = "",
+    val metaLanguageCode: String = "en_US",
+    val metaApiVersion: String = "v24.0",
+    val otpLength: Int = 6,
+    val otpExpiryMinutes: Int = 5,
+    val resendCooldownSeconds: Int = 30,
+    val backendProxyBaseUrl: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedMode(): Fast2SmsAuthMode = Fast2SmsAuthMode.fromCode(apiMode)
+
+    fun effectiveOtpLength(): Int = otpLength.coerceIn(4, 8)
+
+    fun effectiveExpiryMinutes(): Int = otpExpiryMinutes.coerceIn(1, 15)
+
+    fun effectiveCooldownSeconds(): Int = resendCooldownSeconds.coerceIn(15, 120)
+
+    fun hasValidBackendProxy(): Boolean {
+        val trimmed = backendProxyBaseUrl.trim()
+        return trimmed.startsWith("https://", ignoreCase = true) && trimmed.length > 10
+    }
+
+    fun missingModeFieldHint(): String? = when (resolvedMode()) {
+        Fast2SmsAuthMode.SMART_OTP ->
+            if (otpTemplateId.trim().isBlank()) "Fast2SMS Smart OTP Template ID (otp_id) is required in Admin → Settings."
+            else null
+        Fast2SmsAuthMode.WHATSAPP_TEMPLATE ->
+            when {
+                whatsappMessageId.trim().isBlank() -> "Fast2SMS WhatsApp Message ID (message_id) is required in Admin → Settings."
+                whatsappPhoneNumberId.trim().isBlank() -> "WhatsApp Phone Number ID (phone_number_id) is required in Admin → Settings."
+                else -> null
+            }
+        Fast2SmsAuthMode.META_CLOUD ->
+            when {
+                whatsappPhoneNumberId.trim().isBlank() -> "WhatsApp Phone Number ID is required in Admin → Settings."
+                metaTemplateName.trim().isBlank() -> "Meta Authentication Template Name is required in Admin → Settings."
+                else -> null
+            }
+    }
 }
 
 data class CartItem(

@@ -101,7 +101,7 @@ service cloud.firestore {
     }
 
     function isValidAppSetting(settingId, data) {
-      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release', 'banner_settings', 'admin_credentials'] &&
+      return settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release', 'banner_settings', 'whatsapp_auth_config', 'admin_credentials'] &&
              data.keys().hasAll(['updatedAt']) &&
              isValidTimestamp(data.updatedAt) &&
              (
@@ -372,6 +372,34 @@ service cloud.firestore {
                  data.scrollMode in ['AUTO_SLIDE', 'CONTINUOUS_MARQUEE', 'FADE_TRANSITION', 'VERTICAL_SLIDE', 'MANUAL_ONLY'] &&
                  data.autoPlayEnabled is bool &&
                  data.intervalSeconds is int && data.intervalSeconds >= 2 && data.intervalSeconds <= 15) ||
+               (settingId == 'whatsapp_auth_config' &&
+                 data.keys().hasAll([
+                   'enabled', 'requireOnRegistration', 'apiMode', 'otpTemplateId',
+                   'whatsappMessageId', 'whatsappPhoneNumberId', 'metaTemplateName',
+                   'metaLanguageCode', 'metaApiVersion', 'otpLength', 'otpExpiryMinutes',
+                   'resendCooldownSeconds', 'backendProxyBaseUrl', 'updatedAt'
+                 ]) &&
+                 data.keys().hasOnly([
+                   'enabled', 'requireOnRegistration', 'apiMode', 'otpTemplateId',
+                   'whatsappMessageId', 'whatsappPhoneNumberId', 'metaTemplateName',
+                   'metaLanguageCode', 'metaApiVersion', 'otpLength', 'otpExpiryMinutes',
+                   'resendCooldownSeconds', 'backendProxyBaseUrl', 'updatedAt'
+                 ]) &&
+                 data.enabled is bool &&
+                 data.requireOnRegistration is bool &&
+                 data.apiMode in ['SMART_OTP', 'WHATSAPP_TEMPLATE', 'META_CLOUD'] &&
+                 data.otpTemplateId is string && data.otpTemplateId.size() <= 120 &&
+                 data.whatsappMessageId is string && data.whatsappMessageId.size() <= 120 &&
+                 data.whatsappPhoneNumberId is string && data.whatsappPhoneNumberId.size() <= 120 &&
+                 data.metaTemplateName is string && data.metaTemplateName.size() <= 120 &&
+                 data.metaLanguageCode is string && data.metaLanguageCode.size() >= 2 && data.metaLanguageCode.size() <= 20 &&
+                 data.metaApiVersion is string && data.metaApiVersion.size() >= 4 && data.metaApiVersion.size() <= 12 &&
+                 data.metaApiVersion.matches('^v[0-9]{1,2}\\.[0-9]{1,2}$') &&
+                 data.otpLength is int && data.otpLength >= 4 && data.otpLength <= 8 &&
+                 data.otpExpiryMinutes is int && data.otpExpiryMinutes >= 1 && data.otpExpiryMinutes <= 15 &&
+                 data.resendCooldownSeconds is int && data.resendCooldownSeconds >= 15 && data.resendCooldownSeconds <= 120 &&
+                 data.backendProxyBaseUrl is string && data.backendProxyBaseUrl.size() <= 300 &&
+                 (data.backendProxyBaseUrl == '' || data.backendProxyBaseUrl.matches('^https://.+'))) ||
                (settingId == 'admin_credentials' &&
                  data.keys().hasAll(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
                  data.keys().hasOnly(['adminUsername', 'passwordHash', 'passwordSalt', 'updatedAt']) &&
@@ -387,6 +415,7 @@ service cloud.firestore {
              data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
              data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
              (!('whatsappNumber' in data) || data.whatsappNumber == null || (data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20)) &&
+             (!('whatsappVerified' in data) || data.whatsappVerified is bool) &&
              (!('preferredLanguage' in data) || data.preferredLanguage == null || (data.preferredLanguage is string && data.preferredLanguage.size() >= 2 && data.preferredLanguage.size() <= 12)) &&
              data.role in ['CUSTOMER', 'VENDOR', 'PARTNER'] &&
              data.pinCode is string && data.pinCode.matches('^[0-9]{6}$') &&
@@ -418,7 +447,7 @@ service cloud.firestore {
                'referralCode', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'authUid', 'username', 'fullName', 'phone', 'whatsappNumber', 'email', 'passwordHash', 'passwordSalt',
+               'authUid', 'username', 'fullName', 'phone', 'whatsappNumber', 'whatsappVerified', 'email', 'passwordHash', 'passwordSalt',
                'role', 'pinCode', 'address', 'latitude', 'longitude', 'approved', 'blocked',
                'online', 'deletionRequested', 'acceptedLegal', 'walletBalance', 'referralCode',
                'referredBy', 'vehicleType', 'vehicleNumber', 'partnerCommissionRate', 'codFloatBalance',
@@ -537,7 +566,7 @@ service cloud.firestore {
                  inc.blockedUntil <= request.time + duration.value(25, 'h')))
             ) : (
               changed.hasOnly([
-                'fullName', 'phone', 'whatsappNumber', 'email', 'pinCode', 'address', 'latitude', 'longitude',
+                'fullName', 'phone', 'whatsappNumber', 'whatsappVerified', 'email', 'pinCode', 'address', 'latitude', 'longitude',
                 'online', 'deletionRequested', 'vehicleType', 'vehicleNumber',
                 'codFloatBalance', 'photoData', 'payoutUpiOrBank', 'preferredZonePin',
                 'shiftPreference', 'preferredNavApp', 'notificationsEnabled', 'emergencyContact',
@@ -1149,7 +1178,7 @@ service cloud.firestore {
 
     match /app_settings/{settingId} {
       allow get: if isValidId(settingId) && (
-        settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release', 'banner_settings'] ||
+        settingId in ['legal', 'refer_earn', 'maps_config', 'delivery_settings', 'commission_engine', 'partner_payout_config', 'vendor_commission_config', 'upi_config', 'google_pay_config', 'customer_filters', 'payment_gateways_public', 'cancellation_policy', 'app_release', 'banner_settings', 'whatsapp_auth_config'] ||
         (settingId == 'admin_credentials' && isPrimaryAdmin())
       );
       allow list: if isPrimaryAdmin();

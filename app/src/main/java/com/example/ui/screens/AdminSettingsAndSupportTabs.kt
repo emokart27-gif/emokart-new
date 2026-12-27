@@ -56,6 +56,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.FilterChip
+import com.example.model.Fast2SmsAuthMode
 import com.example.model.LedgerTransaction
 import com.example.model.LegalSettings
 import com.example.model.MapsConfigSettings
@@ -64,7 +66,9 @@ import com.example.model.OrderChatChannel
 import com.example.model.ReferEarnSettings
 import com.example.model.ReferralRecord
 import com.example.model.SupportTicket
+import com.example.model.WhatsAppAuthConfig
 import com.example.model.WithdrawalRequest
+import com.example.ui.theme.ZomatoEmerald
 import com.example.util.FormatUtils
 import com.example.viewmodel.EmoKartViewModel
 
@@ -326,8 +330,13 @@ private fun isValidHttpsWebUrl(raw: String): Boolean {
     return parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings) {
+fun AdminMapsAndSecurityTab(
+    vm: EmoKartViewModel,
+    mapsConfig: MapsConfigSettings,
+    whatsAppAuthConfig: WhatsAppAuthConfig = WhatsAppAuthConfig()
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val prefs = remember(context) { context.getSharedPreferences(WEB_ADMIN_PREFS, Context.MODE_PRIVATE) }
@@ -337,12 +346,44 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
     }
     var webUrlError by remember { mutableStateOf<String?>(null) }
 
+    var waEnabled by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.enabled) }
+    var waRequireReg by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.requireOnRegistration) }
+    var waMode by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.resolvedMode()) }
+    var waOtpTemplateId by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.otpTemplateId) }
+    var waMessageId by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.whatsappMessageId) }
+    var waPhoneNumberId by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.whatsappPhoneNumberId) }
+    var waMetaTemplateName by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.metaTemplateName) }
+    var waMetaLang by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.metaLanguageCode) }
+    var waMetaVersion by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.metaApiVersion) }
+    var waOtpLength by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.effectiveOtpLength().toString()) }
+    var waExpiryMin by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.effectiveExpiryMinutes().toString()) }
+    var waCooldownSec by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.effectiveCooldownSeconds().toString()) }
+    var waProxyUrl by remember(whatsAppAuthConfig) { mutableStateOf(whatsAppAuthConfig.backendProxyBaseUrl) }
+
     var apiKey by remember(mapsConfig) { mutableStateOf(mapsConfig.googleMapsApiKey) }
     var defaultCommission by remember(mapsConfig) { mutableStateOf(mapsConfig.defaultCommissionPercent.toString()) }
 
     var oldPass by remember { mutableStateOf("") }
     var newPass1 by remember { mutableStateOf("") }
     var newPass2 by remember { mutableStateOf("") }
+
+    val draftWaConfig = WhatsAppAuthConfig(
+        enabled = waEnabled,
+        requireOnRegistration = waRequireReg,
+        apiMode = waMode.code,
+        otpTemplateId = waOtpTemplateId,
+        whatsappMessageId = waMessageId,
+        whatsappPhoneNumberId = waPhoneNumberId,
+        metaTemplateName = waMetaTemplateName,
+        metaLanguageCode = waMetaLang,
+        metaApiVersion = waMetaVersion,
+        otpLength = waOtpLength.toIntOrNull() ?: 6,
+        otpExpiryMinutes = waExpiryMin.toIntOrNull() ?: 5,
+        resendCooldownSeconds = waCooldownSec.toIntOrNull() ?: 30,
+        backendProxyBaseUrl = waProxyUrl
+    )
+    val waReady = vm.isWhatsAppAuthReady(draftWaConfig)
+    val waStatusText = vm.whatsAppAuthStatusSummary(draftWaConfig)
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -431,6 +472,193 @@ fun AdminMapsAndSecurityTab(vm: EmoKartViewModel, mapsConfig: MapsConfigSettings
                             Text("Open")
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, tint = ZomatoEmerald)
+                        Text("WhatsApp OTP Auth (Fast2SMS)", style = MaterialTheme.typography.headlineSmall)
+                    }
+                    Surface(
+                        color = if (waReady) ZomatoEmerald.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (waReady) ZomatoEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Status: $waStatusText",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (waReady) ZomatoEmerald else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (vm.isWhatsAppClientKeyConfigured()) {
+                                    "FAST2SMS_API_KEY is detected from AI Studio Secrets. For Play Store production, you can also set an HTTPS Backend Proxy URL below."
+                                } else {
+                                    "Keep your Fast2SMS API Key secure: set FAST2SMS_API_KEY in the AI Studio Secrets panel (or on your HTTPS backend server). Never store secret keys in Firestore."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable WhatsApp OTP Login & Reset", style = MaterialTheme.typography.titleSmall)
+                            Text("Allow Customers, Vendors & Partners to sign in via fast2sms.com WhatsApp OTP", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(checked = waEnabled, onCheckedChange = { waEnabled = it })
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Require WhatsApp OTP on Signup", style = MaterialTheme.typography.titleSmall)
+                            Text("Enforce OTP verification before creating new accounts (active when configured)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(checked = waRequireReg, onCheckedChange = { waRequireReg = it })
+                    }
+
+                    Text("Fast2SMS Delivery Mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Fast2SmsAuthMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = waMode == mode,
+                                onClick = { waMode = mode },
+                                label = { Text(mode.label) },
+                                modifier = Modifier.testTag("admin_wa_mode_${mode.code}")
+                            )
+                        }
+                    }
+                    Text(
+                        waMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    when (waMode) {
+                        Fast2SmsAuthMode.SMART_OTP -> {
+                            OutlinedTextField(
+                                value = waOtpTemplateId,
+                                onValueChange = { waOtpTemplateId = it },
+                                label = { Text("Fast2SMS Smart OTP Template ID (otp_id)") },
+                                supportingText = { Text("10-character Template ID from Fast2SMS Smart OTP Dashboard") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_wa_otp_template_id_input")
+                            )
+                        }
+                        Fast2SmsAuthMode.WHATSAPP_TEMPLATE -> {
+                            OutlinedTextField(
+                                value = waMessageId,
+                                onValueChange = { waMessageId = it },
+                                label = { Text("Fast2SMS WhatsApp Message ID (message_id)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_wa_message_id_input")
+                            )
+                            OutlinedTextField(
+                                value = waPhoneNumberId,
+                                onValueChange = { waPhoneNumberId = it },
+                                label = { Text("WhatsApp Phone Number ID (phone_number_id)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_wa_phone_number_id_input")
+                            )
+                        }
+                        Fast2SmsAuthMode.META_CLOUD -> {
+                            OutlinedTextField(
+                                value = waPhoneNumberId,
+                                onValueChange = { waPhoneNumberId = it },
+                                label = { Text("WhatsApp Phone Number ID") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_wa_meta_phone_id_input")
+                            )
+                            OutlinedTextField(
+                                value = waMetaTemplateName,
+                                onValueChange = { waMetaTemplateName = it },
+                                label = { Text("Approved Meta Auth Template Name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_wa_meta_template_input")
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = waMetaLang,
+                                    onValueChange = { waMetaLang = it },
+                                    label = { Text("Language") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = waMetaVersion,
+                                    onValueChange = { waMetaVersion = it },
+                                    label = { Text("API Version") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = waOtpLength,
+                            onValueChange = { waOtpLength = it.filter(Char::isDigit).take(1) },
+                            label = { Text("Digits (4–8)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = waExpiryMin,
+                            onValueChange = { waExpiryMin = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Expiry (min)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = waCooldownSec,
+                            onValueChange = { waCooldownSec = it.filter(Char::isDigit).take(3) },
+                            label = { Text("Resend (s)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = waProxyUrl,
+                        onValueChange = { waProxyUrl = it },
+                        label = { Text("Optional HTTPS Backend Proxy URL") },
+                        supportingText = { Text("Recommended for Play Store production — routes OTP via /api/auth/whatsapp/* so FAST2SMS_API_KEY stays off-device") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_wa_proxy_url_input")
+                    )
+
+                    Button(
+                        onClick = { vm.adminSaveWhatsAppAuthConfig(draftWaConfig) },
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_whatsapp_auth_button")
+                    ) { Text("Save Fast2SMS WhatsApp Auth Settings") }
                 }
             }
         }

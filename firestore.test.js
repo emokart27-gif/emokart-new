@@ -3585,6 +3585,104 @@ test("Admin can configure app_settings/banner_settings while customers can read 
   );
 });
 
+test("Admin can configure app_settings/whatsapp_auth_config (Fast2SMS) while non-admins can read only and accounts support whatsappVerified", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastDate();
+
+  const validConfig = (mode) => ({
+    enabled: true,
+    requireOnRegistration: false,
+    apiMode: mode,
+    otpTemplateId: "abc1234567",
+    whatsappMessageId: "msg_8812",
+    whatsappPhoneNumberId: "1055599223344",
+    metaTemplateName: "aaharee_login_otp",
+    metaLanguageCode: "en_US",
+    metaApiVersion: "v24.0",
+    otpLength: 6,
+    otpExpiryMinutes: 5,
+    resendCooldownSeconds: 30,
+    backendProxyBaseUrl: "",
+    updatedAt: now,
+  });
+
+  for (const mode of ["SMART_OTP", "WHATSAPP_TEMPLATE", "META_CLOUD"]) {
+    await assertSucceeds(
+      adminDb.collection("app_settings").doc("whatsapp_auth_config").set(validConfig(mode))
+    );
+  }
+
+  // Valid HTTPS backend proxy URL succeeds
+  await assertSucceeds(
+    adminDb.collection("app_settings").doc("whatsapp_auth_config").set({
+      ...validConfig("SMART_OTP"),
+      backendProxyBaseUrl: "https://api.aaharee.example.com",
+    })
+  );
+
+  // Customers & guests can read non-secret Fast2SMS auth settings
+  await assertSucceeds(custDb.collection("app_settings").doc("whatsapp_auth_config").get());
+  await assertSucceeds(unauthDb.collection("app_settings").doc("whatsapp_auth_config").get());
+
+  // Non-HTTPS proxy URL, invalid apiMode, or injected secret field rejected even for Admin
+  await assertFails(
+    adminDb.collection("app_settings").doc("whatsapp_auth_config").set({
+      ...validConfig("SMART_OTP"),
+      backendProxyBaseUrl: "http://insecure.example.com",
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_settings").doc("whatsapp_auth_config").set({
+      ...validConfig("INVALID_MODE"),
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_settings").doc("whatsapp_auth_config").set({
+      ...validConfig("SMART_OTP"),
+      apiKey: "secret_should_never_be_stored_in_public_settings",
+    })
+  );
+
+  // Customers cannot mutate whatsapp_auth_config
+  await assertFails(
+    custDb.collection("app_settings").doc("whatsapp_auth_config").set(validConfig("SMART_OTP"))
+  );
+
+  // Accounts can store and update whatsappVerified boolean
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_wa_test").set({
+      authUid: CUSTOMER_UID,
+      username: "wa_verified_user",
+      fullName: "Meera Nair",
+      phone: "9876501234",
+      whatsappNumber: "9876501234",
+      whatsappVerified: true,
+      passwordHash: "a".repeat(64),
+      passwordSalt: "salt12345678",
+      role: "CUSTOMER",
+      pinCode: "400001",
+      approved: true,
+      blocked: false,
+      acceptedLegal: true,
+      walletBalance: 0,
+      referralCode: "EMOWA01",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    custDb.collection("accounts").doc("acc_wa_test").update({
+      whatsappVerified: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+});
+
 
 
 

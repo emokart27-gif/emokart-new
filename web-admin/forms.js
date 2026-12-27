@@ -198,6 +198,26 @@ export function populateBannerSettingsForm() {
   setChk("bannerAutoPlay", b.autoPlayEnabled !== false && mode !== "MANUAL_ONLY");
 }
 
+const ALLOWED_FAST2SMS_MODES = ["SMART_OTP", "WHATSAPP_TEMPLATE", "META_CLOUD"];
+
+export function populateWhatsAppAuthForm() {
+  const w = state.whatsAppAuthConfig || {};
+  const mode = ALLOWED_FAST2SMS_MODES.includes(w.apiMode) ? w.apiMode : "SMART_OTP";
+  setChk("waEnabled", w.enabled !== false);
+  setChk("waRequireReg", w.requireOnRegistration === true);
+  setVal("waApiMode", mode);
+  setVal("waOtpTemplateId", w.otpTemplateId || "");
+  setVal("waMessageId", w.whatsappMessageId || "");
+  setVal("waPhoneNumberId", w.whatsappPhoneNumberId || "");
+  setVal("waMetaTemplateName", w.metaTemplateName || "");
+  setVal("waMetaLanguageCode", w.metaLanguageCode || "en_US");
+  setVal("waMetaApiVersion", w.metaApiVersion || "v24.0");
+  setVal("waOtpLength", w.otpLength ?? 6);
+  setVal("waExpiryMinutes", w.otpExpiryMinutes ?? 5);
+  setVal("waCooldownSeconds", w.resendCooldownSeconds ?? 30);
+  setVal("waBackendProxyUrl", w.backendProxyBaseUrl || "");
+}
+
 function getMergedProductCategories() {
   const map = new Map();
   DEFAULT_PRODUCT_CATEGORIES.forEach((c) => map.set(c.code, c.name));
@@ -633,6 +653,35 @@ export function bindAllForms() {
       updatedAt: serverTimestamp(),
     });
     showToast("Maps & default commission saved!");
+  });
+
+  // Fast2SMS WhatsApp OTP Auth Config
+  onForm("whatsappAuthForm", async () => {
+    const rawMode = getStr("waApiMode") || "SMART_OTP";
+    const apiMode = ALLOWED_FAST2SMS_MODES.includes(rawMode) ? rawMode : "SMART_OTP";
+    const proxyUrl = getStr("waBackendProxyUrl").trim();
+    if (proxyUrl && !proxyUrl.toLowerCase().startsWith("https://")) {
+      throw new Error("Backend Proxy URL must start with https:// (or leave blank).");
+    }
+    const rawVer = getStr("waMetaApiVersion").trim() || "v24.0";
+    const metaApiVersion = /^v\d{1,2}\.\d{1,2}$/.test(rawVer) ? rawVer : "v24.0";
+    await setDoc(doc(state.db, "app_settings", "whatsapp_auth_config"), {
+      enabled: getChk("waEnabled"),
+      requireOnRegistration: getChk("waRequireReg"),
+      apiMode,
+      otpTemplateId: getStr("waOtpTemplateId").slice(0, 120),
+      whatsappMessageId: getStr("waMessageId").slice(0, 120),
+      whatsappPhoneNumberId: getStr("waPhoneNumberId").slice(0, 120),
+      metaTemplateName: getStr("waMetaTemplateName").slice(0, 120),
+      metaLanguageCode: (getStr("waMetaLanguageCode") || "en_US").slice(0, 20),
+      metaApiVersion,
+      otpLength: Math.max(4, Math.min(8, Math.round(getNum("waOtpLength", 6)))),
+      otpExpiryMinutes: Math.max(1, Math.min(15, Math.round(getNum("waExpiryMinutes", 5)))),
+      resendCooldownSeconds: Math.max(15, Math.min(120, Math.round(getNum("waCooldownSeconds", 30)))),
+      backendProxyBaseUrl: proxyUrl.slice(0, 300),
+      updatedAt: serverTimestamp(),
+    });
+    showToast("Fast2SMS WhatsApp Auth settings saved!");
   });
 
   // Legal Policies
