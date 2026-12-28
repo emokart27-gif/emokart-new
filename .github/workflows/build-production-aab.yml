@@ -51,6 +51,37 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Restore Firebase google-services.json
+        id: firebase_config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -f "app/google-services.json" ]; then
+            echo "Found app/google-services.json in repository."
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            FIRST_CHAR="$(printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | cut -c1)"
+            if [ "$FIRST_CHAR" = "{" ]; then
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 --decode > app/google-services.json
+            fi
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 --decode > app/google-services.json
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Missing app/google-services.json. Add a GitHub Repository Secret named GOOGLE_SERVICES_JSON containing the contents of app/google-services.json (from AI Studio or Firebase Console), then re-run this workflow."
+            exit 1
+          fi
+          python3 -c '
+          import json
+          data = json.load(open("app/google-services.json"))
+          assert data.get("client") and data.get("project_info", {}).get("project_id"), "Invalid google-services.json"
+          print("Validated Firebase project:", data["project_info"]["project_id"])
+          '
+
       - name: Resolve & validate release version
         id: version
         env:
@@ -175,3 +206,6 @@ jobs:
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/aaharee-upload.jks" my-upload-key.jks
+          if [ "${{ steps.firebase_config.outputs.restored }}" = "true" ]; then
+            rm -f app/google-services.json
+          fi
