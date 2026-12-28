@@ -3,11 +3,9 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="emokart_user_session.xml" />
         <exclude domain="sharedpref" path="com.google.firebase.auth.api.Store.xml" />
-        <exclude domain="no_backup" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="emokart_user_session.xml" />
         <exclude domain="sharedpref" path="com.google.firebase.auth.api.Store.xml" />
-        <exclude domain="no_backup" path="." />
     </device-transfer>
 </data-extraction-rules>
