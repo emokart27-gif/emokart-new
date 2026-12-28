@@ -697,7 +697,11 @@ private fun VendorEarningsTab(
                                     putExtra(Intent.EXTRA_SUBJECT, "Aaharee Statement - ${vendor?.shopName ?: account.fullName}")
                                     putExtra(Intent.EXTRA_TEXT, csv)
                                 }
-                                ctx.startActivity(Intent.createChooser(sendIntent, "Export Payout Statement (CSV)"))
+                                runCatching {
+                                    ctx.startActivity(Intent.createChooser(sendIntent, "Export Payout Statement (CSV)"))
+                                }.onFailure {
+                                    vm.showMessage("No export app found. Use Copy CSV instead.", true)
+                                }
                             },
                             modifier = Modifier.weight(1f).testTag("vendor_export_statement_button")
                         ) {

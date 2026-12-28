@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.payment.ActiveGatewayCheckoutSession
 import com.example.payment.GatewayEnvironmentMode
 import com.example.payment.GatewayPaymentCallbackResult
@@ -172,21 +173,43 @@ fun GatewayCheckoutWebViewDialog(
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+                    var webViewUnavailable by remember { mutableStateOf(false) }
 
                     DisposableEffect(Unit) {
                         onDispose {
-                            webViewRef?.apply {
-                                removeJavascriptInterface("EmoKartPayBridge")
-                                stopLoading()
-                                destroy()
+                            runCatching {
+                                webViewRef?.apply {
+                                    removeJavascriptInterface("EmoKartPayBridge")
+                                    stopLoading()
+                                    destroy()
+                                }
                             }
                             webViewRef = null
                         }
                     }
 
+                    if (webViewUnavailable) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Android System WebView is unavailable or currently updating on this device. Please update WebView from Google Play or choose Cash on Delivery.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    } else {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
+                            runCatching {
+                            WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
                             WebView(ctx).apply {
                                 webViewRef = this
                                 settings.apply {
@@ -299,8 +322,14 @@ fun GatewayCheckoutWebViewDialog(
 
                                 loadDataWithBaseURL(baseOrigin, htmlPayload, "text/html", "UTF-8", null)
                             }
+                            }.getOrElse {
+                                isLoadingPage = false
+                                webViewUnavailable = true
+                                android.view.View(ctx)
+                            }
                         }
                     )
+                    }
 
                     if (isLoadingPage) {
                         Box(
@@ -326,7 +355,7 @@ fun GatewayCheckoutWebViewDialog(
 }
 
 private fun buildRazorpayCheckoutHtml(session: ActiveGatewayCheckoutSession): String {
-    val init = session.initResponse!!
+    val init = session.initResponse ?: return ""
     val methodFlags = JSONObject().apply {
         put("upi", true)
         put("card", true)
@@ -405,7 +434,7 @@ private fun buildRazorpayCheckoutHtml(session: ActiveGatewayCheckoutSession): St
 }
 
 private fun buildPaytmCheckoutHtml(session: ActiveGatewayCheckoutSession): String {
-    val init = session.initResponse!!
+    val init = session.initResponse ?: return ""
     val host = if (init.mode == GatewayEnvironmentMode.LIVE) {
         "https://securegw.paytm.in"
     } else {
@@ -421,7 +450,7 @@ private fun buildPaytmCheckoutHtml(session: ActiveGatewayCheckoutSession): Strin
                 put("orderId", init.gatewayOrderId)
                 put("token", init.txnToken)
                 put("tokenType", "TXN_TOKEN")
-                put("amount", "%.2f".format(init.amountInr))
+                put("amount", String.format(java.util.Locale.US, "%.2f", init.amountInr))
             }
         )
         put(

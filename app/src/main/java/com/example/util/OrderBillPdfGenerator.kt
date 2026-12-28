@@ -65,7 +65,7 @@ object OrderBillPdfGenerator {
             "UPI_DIRECT", "UPI" -> "UPI"
             "ONLINE", "ONLINE_PAYMENT" -> "Online Payment"
             "" -> ""
-            else -> raw!!.trim().replace("_", " ")
+            else -> raw.orEmpty().trim().replace("_", " ")
                 .lowercase(Locale.US)
                 .replaceFirstChar { it.titlecase(Locale.US) }
         }
@@ -79,7 +79,7 @@ object OrderBillPdfGenerator {
             "WALLET" -> "Wallet"
             "ONLINE", "CARD_NETBANKING" -> "Card / NetBanking / Wallet / UPI"
             "COD", "" -> ""
-            else -> raw!!.trim().replace("_", " ")
+            else -> raw.orEmpty().trim().replace("_", " ")
                 .lowercase(Locale.US)
                 .replaceFirstChar { it.titlecase(Locale.US) }
         }

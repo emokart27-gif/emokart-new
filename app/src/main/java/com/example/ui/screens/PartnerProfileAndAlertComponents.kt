@@ -491,8 +491,8 @@ fun OtpVerificationDialog(
                         modifier = Modifier.fillMaxWidth().testTag("partner_wait_minutes_input")
                     )
                 }
-                if (!localError.isNullOrBlank()) {
-                    Text(localError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                localError?.takeIf { it.isNotBlank() }?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

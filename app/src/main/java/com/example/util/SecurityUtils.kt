@@ -101,10 +101,37 @@ object PasswordHasher {
 }
 
 object ImageUtils {
+    private fun calculateInSampleSize(srcWidth: Int, srcHeight: Int, reqSize: Int): Int {
+        var inSampleSize = 1
+        if (srcHeight > reqSize || srcWidth > reqSize) {
+            val halfHeight = srcHeight / 2
+            val halfWidth = srcWidth / 2
+            while ((halfHeight / inSampleSize) >= reqSize && (halfWidth / inSampleSize) >= reqSize) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize.coerceAtLeast(1)
+    }
+
     fun encodeUriToBase64(context: Context, uri: Uri, maxDim: Int = 420): String? {
         return try {
-            val input = context.contentResolver.openInputStream(uri) ?: return null
-            val original = input.use { BitmapFactory.decodeStream(it) } ?: return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            } ?: return null
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+                } else {
+                    1
+                }
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val original = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
+
             val scale = minOf(
                 maxDim.toFloat() / original.width.coerceAtLeast(1),
                 maxDim.toFloat() / original.height.coerceAtLeast(1),
@@ -112,17 +139,25 @@ object ImageUtils {
             )
             val targetW = (original.width * scale).roundToInt().coerceAtLeast(1)
             val targetH = (original.height * scale).roundToInt().coerceAtLeast(1)
-            val resized = original.scale(targetW, targetH)
+            val resized = if (targetW == original.width && targetH == original.height) {
+                original
+            } else {
+                original.scale(targetW, targetH)
+            }
             val out = ByteArrayOutputStream()
             resized.compress(Bitmap.CompressFormat.JPEG, 72, out)
+            if (resized !== original) {
+                resized.recycle()
+            }
+            original.recycle()
             val bytes = out.toByteArray()
             Base64.encodeToString(bytes, Base64.NO_WRAP)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
 
-    private val decodedBitmapCache = LruCache<String, ImageBitmap>(64)
+    private val decodedBitmapCache = LruCache<String, ImageBitmap>(48)
 
     fun decodeBase64ToImageBitmap(base64: String?): ImageBitmap? {
         if (base64.isNullOrBlank()) return null
@@ -131,12 +166,20 @@ object ImageUtils {
         return try {
             val clean = base64.substringAfter("base64,", base64)
             val bytes = Base64.decode(clean, Base64.DEFAULT)
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            if (bytes.isEmpty()) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val decodeOpts = BitmapFactory.Options().apply {
+                if (bounds.outWidth > 1024 || bounds.outHeight > 1024) {
+                    inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1024)
+                }
+            }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
             if (bitmap != null) {
                 decodedBitmapCache.put(cacheKey, bitmap)
             }
             bitmap
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -160,15 +203,23 @@ object GeoUtils {
 }
 
 object FormatUtils {
-    private val indianLocale = Locale.forLanguageTag("en-IN")
-    private val inrFormat = NumberFormat.getCurrencyInstance(indianLocale)
-    private val dateFormat = SimpleDateFormat("dd MMM, hh:mm a", indianLocale)
+    private val indianLocale: Locale = Locale.Builder().setLanguage("en").setRegion("IN").build()
+    private val inrFormatLocal = object : ThreadLocal<NumberFormat>() {
+        override fun initialValue(): NumberFormat = NumberFormat.getCurrencyInstance(indianLocale)
+    }
+    private val dateFormatLocal = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM, hh:mm a", indianLocale)
+    }
 
-    fun inr(amount: Double): String = inrFormat.format(amount)
+    fun inr(amount: Double): String {
+        val safeAmount = if (amount.isFinite()) amount else 0.0
+        return runCatching { inrFormatLocal.get()?.format(safeAmount) }.getOrNull()
+            ?: "₹${String.format(Locale.US, "%.2f", safeAmount)}"
+    }
 
     fun dateTime(ts: Timestamp?): String {
         val d = ts?.toDate() ?: return "Just now"
-        return dateFormat.format(d)
+        return runCatching { dateFormatLocal.get()?.format(d) }.getOrNull() ?: "Just now"
     }
 
     fun isValidIndianPin(pin: String): Boolean =

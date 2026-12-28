@@ -15,8 +15,14 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pepk
+*service-account*.json
 debug.keystore
 my-upload-key.jks
 .keystore-export/
 *-debug.log
-

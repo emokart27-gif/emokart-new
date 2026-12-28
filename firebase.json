@@ -30,6 +30,16 @@
         "type": 302
       }
     ],
+    "rewrites": [
+      {
+        "source": "/privacy-policy",
+        "destination": "/privacy-policy.html"
+      },
+      {
+        "source": "/delete-account",
+        "destination": "/delete-account.html"
+      }
+    ],
     "headers": [
       {
         "source": "**",

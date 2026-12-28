@@ -690,9 +690,9 @@ private fun AdminFilterOptionEditorDialog(
                     Switch(checked = pinned, onCheckedChange = { pinned = it })
                 }
 
-                if (!errorText.isNullOrBlank()) {
+                errorText?.takeIf { it.isNotBlank() }?.let { err ->
                     Text(
-                        errorText!!,
+                        err,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )

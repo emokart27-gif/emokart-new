@@ -151,7 +151,7 @@ fun AdminPartnerPayoutTab(
             threshold == null || threshold < 0.0 -> "Enter a valid non-negative Base Distance Threshold (km)."
             perKm == null || perKm < 0.0 -> "Enter a valid non-negative Per-Kilometer Rate."
             commissionEnabled && (commVal == null || commVal < 0.0) -> "Enter a valid Commission value."
-            commissionEnabled && commissionType == "PERCENTAGE" && commVal!! > 60.0 -> "Percentage commission cannot exceed 60%."
+            commissionEnabled && commissionType == "PERCENTAGE" && (commVal ?: 0.0) > 60.0 -> "Percentage commission cannot exceed 60%."
             surgeEnabled && (surge == null || surge < 1.0) -> "Surge multiplier must be at least 1.0x."
             tipPct == null || tipPct !in 0.0..100.0 -> "Tip pass-through must be between 0% and 100%."
             else -> null

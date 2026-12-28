@@ -1,0 +1,170 @@
+name: Build Production Signed AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Positive integer Play Store versionCode (must be strictly < 2100000000, default uses run number)"
+        required: false
+        default: ""
+        type: string
+      version_name:
+        description: "Semantic versionName shown on Google Play (e.g. 1.0.1)"
+        required: false
+        default: "1.0.0"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-production-aab:
+    name: Build & Sign Google Play Production AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (AGP 9 / Gradle 9 compatible)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Resolve & validate release version
+        id: version
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            VERSION_CODE="$GITHUB_RUN_NUMBER"
+          fi
+
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || [ "$VERSION_CODE" -lt 1 ] || [ "$VERSION_CODE" -ge 2100000000 ]; then
+            echo "::error::Invalid versionCode '$VERSION_CODE'. Google Play requires an integer between 1 and 2099999999."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION_NAME" ]; then
+            VERSION_NAME="$INPUT_VERSION_NAME"
+          else
+            VERSION_NAME="1.0.${VERSION_CODE}"
+          fi
+
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Decode upload keystore into temporary runner directory
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          LEGACY_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          LEGACY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          LEGACY_KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          B64="${ANDROID_KEYSTORE_BASE64:-$LEGACY_KEYSTORE_BASE64}"
+          STORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-$LEGACY_STORE_PASSWORD}"
+          KEY_PASS="${ANDROID_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
+          KEY_ALIAS="${ANDROID_KEY_ALIAS:-${LEGACY_KEY_ALIAS:-upload}}"
+
+          if [ -z "$B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing required signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          TEMP_KEYSTORE="$RUNNER_TEMP/aaharee-upload.jks"
+          printf '%s' "$B64" | tr -d '\n\r ' | base64 --decode > "$TEMP_KEYSTORE"
+          chmod 600 "$TEMP_KEYSTORE"
+
+          # Align custom alias to 'upload' inside the ephemeral runner copy so Gradle signingConfigs stays untouched
+          if [ "$KEY_ALIAS" != "upload" ]; then
+            keytool -changealias \
+              -keystore "$TEMP_KEYSTORE" \
+              -alias "$KEY_ALIAS" \
+              -destalias upload \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS"
+          fi
+
+          # Verify alias exists before invoking Gradle
+          keytool -list -keystore "$TEMP_KEYSTORE" -alias upload -storepass "$STORE_PASS" >/dev/null
+
+      - name: Run unit tests before production bundle
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build Signed Production AAB (R8 Minified & Resource Shrunk)
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/aaharee-upload.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:bundleRelease \
+            -PAPP_VERSION_CODE="${{ steps.version.outputs.version_code }}" \
+            -PAPP_VERSION_NAME="${{ steps.version.outputs.version_name }}" \
+            --no-daemon
+
+      - name: Verify AAB signature & record Play Console fingerprints
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/aaharee-upload.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+        run: |
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB_PATH"
+          jarsigner -verify "$AAB_PATH"
+          {
+            echo "## Aaharee Production AAB Ready for Google Play Console"
+            echo "- **Version Name:** \`${{ steps.version.outputs.version_name }}\`"
+            echo "- **Version Code:** \`${{ steps.version.outputs.version_code }}\`"
+            echo "- **Bundle Path:** \`${AAB_PATH}\`"
+            echo ""
+            echo "### Upload Key Public Fingerprints"
+            echo '```'
+            keytool -list -v -keystore "$KEYSTORE_PATH" -alias upload -storepass "$STORE_PASSWORD" | grep -E 'SHA1:|SHA256:'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Signed Production AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aaharee-production-aab-v${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload R8 ProGuard Deobfuscation Mapping Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aaharee-r8-mapping-v${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Securely delete temporary keystore files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/aaharee-upload.jks" my-upload-key.jks

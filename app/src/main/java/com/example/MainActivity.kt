@@ -64,6 +64,9 @@ import com.example.ui.components.AahareeSplashOverlay
 import com.example.ui.components.FlexibleUpdateBanner
 import com.example.ui.components.MaintenanceBlockingScreen
 import com.example.ui.components.MandatoryUpdateBlockingScreen
+import com.example.ui.components.OfflineStatusBanner
+import com.example.ui.components.isDeviceNetworkOnline
+import com.example.ui.components.rememberNetworkOnlineState
 import com.example.ui.screens.AdminPortalScreen
 import com.example.ui.screens.CustomerPortalScreen
 import com.example.ui.screens.LandingPortalScreen
@@ -188,13 +191,13 @@ private fun AppContent(
         val factory = remember(keyId) {
             viewModelFactory {
                 initializer {
-                    val app = this[APPLICATION_KEY]!!
-                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val appContext = this[APPLICATION_KEY] ?: context.applicationContext
+                    val databaseId = appContext.getString(R.string.firestore_database_id)
                     val db = FirebaseFirestore.getInstance(databaseId)
                     EmoKartViewModel(
                         repository = EmoKartRepository(db),
                         firebaseAuthUid = adminGoogleUid,
-                        sessionStore = UserSessionStore(app)
+                        sessionStore = UserSessionStore(appContext)
                     )
                 }
             }
@@ -397,6 +400,7 @@ private fun AppContent(
         val approvedVendors by vm.approvedVendors.collectAsStateWithLifecycle()
         val legalSettings by vm.legalSettings.collectAsStateWithLifecycle()
         val preferredLanguage by vm.preferredLanguage.collectAsStateWithLifecycle()
+        val isNetworkOnline by rememberNetworkOnlineState()
 
         var adminPreviewMode by remember(isAdminSession) { mutableStateOf("NONE") }
 
@@ -466,36 +470,37 @@ private fun AppContent(
                             }
                         )
                     }
-                    else -> {
-                        when {
-                            isAdminSession -> AdminPortalScreen(
-                                vm = vm,
-                                updateUiState = updateUiState,
-                                onCheckLivePlayUpdate = {
-                                    updateCoordinator.refreshFromPlayStore()
-                                    vm.syncLiveReleaseFromCloud()
-                                },
-                                onLaunchPlayUpdate = { forceImmediate ->
-                                    updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = forceImmediate)
-                                },
-                                onCompleteFlexibleUpdate = { updateCoordinator.completeFlexibleUpdate() },
-                                onOpenPlayStoreListing = { pkg ->
-                                    PlayAppUpdateCoordinator.openOfficialPlayStoreListing(context, pkg)
-                                },
-                                onPreviewUpdateOverlay = { mode ->
-                                    adminPreviewMode = mode
-                                },
-                                onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
-                                onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
-                            )
-                            activeAccount?.role == "CUSTOMER" -> CustomerPortalScreen(
-                                vm = vm,
-                                account = activeAccount,
-                                onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
-                                onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
-                            )
-                            activeAccount?.role == "VENDOR" -> VendorPortalScreen(vm = vm, account = activeAccount!!)
-                            activeAccount?.role == "PARTNER" -> PartnerPortalScreen(vm = vm, account = activeAccount!!)
+                            else -> {
+                                val currentAccount = activeAccount
+                                when {
+                                    isAdminSession -> AdminPortalScreen(
+                                        vm = vm,
+                                        updateUiState = updateUiState,
+                                        onCheckLivePlayUpdate = {
+                                            updateCoordinator.refreshFromPlayStore()
+                                            vm.syncLiveReleaseFromCloud()
+                                        },
+                                        onLaunchPlayUpdate = { forceImmediate ->
+                                            updateCoordinator.launchUpdateFlow(playUpdateLauncher, forceImmediate = forceImmediate)
+                                        },
+                                        onCompleteFlexibleUpdate = { updateCoordinator.completeFlexibleUpdate() },
+                                        onOpenPlayStoreListing = { pkg ->
+                                            PlayAppUpdateCoordinator.openOfficialPlayStoreListing(context, pkg)
+                                        },
+                                        onPreviewUpdateOverlay = { mode ->
+                                            adminPreviewMode = mode
+                                        },
+                                        onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
+                                        onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
+                                    )
+                                    currentAccount?.role == "CUSTOMER" -> CustomerPortalScreen(
+                                        vm = vm,
+                                        account = currentAccount,
+                                        onGoogleAdminSignInStarted = { pendingGoogleAdminUnlock = true },
+                                        onGoogleAdminSignInCancelled = { pendingGoogleAdminUnlock = false }
+                                    )
+                                    currentAccount?.role == "VENDOR" -> VendorPortalScreen(vm = vm, account = currentAccount)
+                                    currentAccount?.role == "PARTNER" -> PartnerPortalScreen(vm = vm, account = currentAccount)
                             showAuthPortal -> {
                                 BackHandler { vm.openAuthPortal(false) }
                                 LandingPortalScreen(
@@ -546,6 +551,20 @@ private fun AppContent(
                                     adminPreviewMode = "NONE"
                                 } else {
                                     updateCoordinator.dismissFlexiblePromptForSession()
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .safeDrawingPadding()
+                        )
+
+                        OfflineStatusBanner(
+                            isOffline = !isNetworkOnline,
+                            onRetry = {
+                                if (isDeviceNetworkOnline(context)) {
+                                    vm.syncLiveReleaseFromCloud()
+                                } else {
+                                    vm.showMessage("Still offline. Check your internet connection and try again.", true)
                                 }
                             },
                             modifier = Modifier

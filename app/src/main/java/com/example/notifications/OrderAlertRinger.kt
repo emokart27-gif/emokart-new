@@ -35,6 +35,7 @@ object OrderAlertRinger {
     private val lock = Any()
     private var mediaPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
+    private var activeToneGenerator: ToneGenerator? = null
     private var activeVibrator: Vibrator? = null
 
     private val _ringingAlertKey = MutableStateFlow<String?>(null)
@@ -85,19 +86,22 @@ object OrderAlertRinger {
     private fun startCustomMediaPlayerLocked(context: Context): Boolean {
         return runCatching {
             val afd = context.resources.openRawResourceFd(R.raw.order_alert_ring) ?: return false
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                isLooping = true
-                setVolume(1.0f, 1.0f)
-                prepare()
-                start()
+            val player = try {
+                MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    isLooping = true
+                    setVolume(1.0f, 1.0f)
+                    prepare()
+                    start()
+                }
+            } finally {
+                runCatching { afd.close() }
             }
             mediaPlayer = player
             true
@@ -127,7 +131,9 @@ object OrderAlertRinger {
 
         if (!startedRingtone) {
             runCatching {
+                activeToneGenerator?.release()
                 val tone = ToneGenerator(AudioManager.STREAM_RING, 100)
+                activeToneGenerator = tone
                 tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 800)
             }
         }
@@ -176,6 +182,12 @@ object OrderAlertRinger {
             }
         }
         fallbackRingtone = null
+
+        runCatching {
+            activeToneGenerator?.stopTone()
+            activeToneGenerator?.release()
+        }
+        activeToneGenerator = null
 
         runCatching {
             activeVibrator?.cancel()

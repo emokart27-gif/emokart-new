@@ -987,36 +987,71 @@ class LocationTracker(private val context: Context) {
 
     @Suppress("DEPRECATION")
     private suspend fun reverseGeocodeRaw(lat: Double, lng: Double, maxResults: Int): List<Address> {
+        if (!Geocoder.isPresent()) return emptyList()
         val geocoder = Geocoder(context.applicationContext, Locale.Builder().setLanguage("en").setRegion("IN").build())
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                suspendCancellableCoroutine { cont ->
-                    geocoder.getFromLocation(lat, lng, maxResults) { list ->
-                        cont.resume(list)
+                kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                    suspendCancellableCoroutine { cont ->
+                        try {
+                            geocoder.getFromLocation(
+                                lat,
+                                lng,
+                                maxResults,
+                                object : Geocoder.GeocodeListener {
+                                    override fun onGeocode(addresses: MutableList<Address>) {
+                                        if (cont.isActive) cont.resume(addresses)
+                                    }
+
+                                    override fun onError(errorMessage: String?) {
+                                        if (cont.isActive) cont.resume(emptyList())
+                                    }
+                                }
+                            )
+                        } catch (_: Throwable) {
+                            if (cont.isActive) cont.resume(emptyList())
+                        }
                     }
-                }
+                } ?: emptyList()
             } else {
                 geocoder.getFromLocation(lat, lng, maxResults) ?: emptyList()
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptyList()
         }
     }
 
     @Suppress("DEPRECATION")
     private suspend fun geocodeName(locationName: String, maxResults: Int): List<Address> {
+        if (!Geocoder.isPresent()) return emptyList()
         val geocoder = Geocoder(context.applicationContext, Locale.Builder().setLanguage("en").setRegion("IN").build())
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                suspendCancellableCoroutine { cont ->
-                    geocoder.getFromLocationName(locationName, maxResults) { list ->
-                        cont.resume(list)
+                kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                    suspendCancellableCoroutine { cont ->
+                        try {
+                            geocoder.getFromLocationName(
+                                locationName,
+                                maxResults,
+                                object : Geocoder.GeocodeListener {
+                                    override fun onGeocode(addresses: MutableList<Address>) {
+                                        if (cont.isActive) cont.resume(addresses)
+                                    }
+
+                                    override fun onError(errorMessage: String?) {
+                                        if (cont.isActive) cont.resume(emptyList())
+                                    }
+                                }
+                            )
+                        } catch (_: Throwable) {
+                            if (cont.isActive) cont.resume(emptyList())
+                        }
                     }
-                }
+                } ?: emptyList()
             } else {
                 geocoder.getFromLocationName(locationName, maxResults) ?: emptyList()
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             emptyList()
         }
     }

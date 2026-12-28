@@ -155,7 +155,12 @@ private fun rememberOrderBillDownloader(
                 }
             } else {
                 pendingLegacyOrder = order
-                createPdfLauncher.launch(OrderBillPdfGenerator.suggestedFileName(order))
+                runCatching {
+                    createPdfLauncher.launch(OrderBillPdfGenerator.suggestedFileName(order))
+                }.onFailure {
+                    pendingLegacyOrder = null
+                    onMessage("No file save app available on this device.", true)
+                }
             }
         }
     }

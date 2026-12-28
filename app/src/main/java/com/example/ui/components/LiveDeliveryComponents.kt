@@ -2,9 +2,12 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.net.Uri
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.net.toUri
+import com.example.BuildConfig
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -246,25 +249,60 @@ fun LiveDeliveryTrackerCard(
                 )
             }
 
-            if (googleMapsApiKey.isNotBlank()) {
-                val mapHtml = remember(order.partnerLat, order.partnerLng, googleMapsApiKey) {
+            var webViewInitFailed by remember(googleMapsApiKey) { mutableStateOf(false) }
+            if (googleMapsApiKey.isNotBlank() && !webViewInitFailed) {
+                val safeApiKey = remember(googleMapsApiKey) { Uri.encode(googleMapsApiKey.trim()) }
+                val mapHtml = remember(order.partnerLat, order.partnerLng, safeApiKey) {
                     """
                     <!DOCTYPE html><html><body style="margin:0;padding:0;">
                     <iframe width="100%" height="180" style="border:0" loading="lazy"
-                      src="https://www.google.com/maps/embed/v1/directions?key=${googleMapsApiKey}&origin=${order.partnerLat},${order.partnerLng}&destination=${order.customerLat},${order.customerLng}&mode=driving">
+                      src="https://www.google.com/maps/embed/v1/directions?key=${safeApiKey}&origin=${order.partnerLat},${order.partnerLng}&destination=${order.customerLat},${order.customerLng}&mode=driving">
                     </iframe></body></html>
                     """.trimIndent()
                 }
+                var mapWebViewRef by remember { mutableStateOf<WebView?>(null) }
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onDispose {
+                        runCatching {
+                            mapWebViewRef?.apply {
+                                stopLoading()
+                                destroy()
+                            }
+                        }
+                        mapWebViewRef = null
+                    }
+                }
                 AndroidView(
                     factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            webViewClient = WebViewClient()
-                            loadDataWithBaseURL("https://maps.google.com", mapHtml, "text/html", "UTF-8", null)
+                        runCatching {
+                            WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+                            WebView(ctx).apply {
+                                mapWebViewRef = this
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    allowFileAccess = false
+                                    allowContentAccess = false
+                                    @Suppress("DEPRECATION")
+                                    allowFileAccessFromFileURLs = false
+                                    @Suppress("DEPRECATION")
+                                    allowUniversalAccessFromFileURLs = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                    setSupportMultipleWindows(false)
+                                }
+                                webViewClient = WebViewClient()
+                                loadDataWithBaseURL("https://maps.google.com", mapHtml, "text/html", "UTF-8", null)
+                            }
+                        }.getOrElse {
+                            webViewInitFailed = true
+                            android.view.View(ctx)
                         }
                     },
-                    update = { webView ->
-                        webView.loadDataWithBaseURL("https://maps.google.com", mapHtml, "text/html", "UTF-8", null)
+                    update = { view ->
+                        if (view is WebView) {
+                            runCatching {
+                                view.loadDataWithBaseURL("https://maps.google.com", mapHtml, "text/html", "UTF-8", null)
+                            }
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()

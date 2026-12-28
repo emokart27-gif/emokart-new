@@ -781,6 +781,14 @@ app.get("/admin/firebase-config.json", (_req, res) => {
   });
 });
 
+app.get("/privacy-policy", (_req, res) => {
+  res.sendFile(path.join(webAdminDir, "privacy-policy.html"));
+});
+
+app.get("/delete-account", (_req, res) => {
+  res.sendFile(path.join(webAdminDir, "delete-account.html"));
+});
+
 app.use("/admin", express.static(webAdminDir, { index: "index.html" }));
 
 const port = process.env.PORT || 8080;

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -1061,7 +1062,10 @@ fun AdminAppReleaseAndSyncTab(
                 }
             }
         } else {
-            items(recentSyncEvents.take(20), key = { it.id.ifBlank { it.idempotencyKey } }) { evt ->
+            itemsIndexed(
+                recentSyncEvents.take(20),
+                key = { idx, evt -> "${evt.id.ifBlank { evt.idempotencyKey }}_$idx" }
+            ) { _, evt ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

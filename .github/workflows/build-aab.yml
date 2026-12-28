@@ -105,3 +105,9 @@ jobs:
             .keystore-export/KEYSTORE_BASE64.txt
           retention-days: 1
           if-no-files-found: error
+
+      - name: Clean up temporary keystore files
+        if: always()
+        run: |
+          rm -rf my-upload-key.jks .keystore-export
+

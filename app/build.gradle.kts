@@ -16,8 +16,17 @@ android {
     applicationId = "com.aistudio.emokart.xkqtzm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = providers.gradleProperty("APP_VERSION_CODE").orNull
+      ?.trim()
+      ?.toIntOrNull()
+      ?.coerceIn(1, 2099999999)
+      ?: 1
+    val ciVersionName = providers.gradleProperty("APP_VERSION_NAME").orNull
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?: "1.0"
+    versionCode = ciVersionCode
+    versionName = ciVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -42,8 +51,10 @@ android {
 
   buildTypes {
     release {
+      isDebuggable = false
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -64,6 +75,15 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  packaging {
+    jniLibs {
+      // Required for Android 15/16 16 KB memory page size compatibility on Play Store
+      useLegacyPackaging = false
+    }
+    resources {
+      excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

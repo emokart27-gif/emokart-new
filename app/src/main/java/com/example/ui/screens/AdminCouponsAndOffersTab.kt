@@ -659,8 +659,8 @@ private fun AdminCouponEditorDialog(
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
 
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                errorMsg?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

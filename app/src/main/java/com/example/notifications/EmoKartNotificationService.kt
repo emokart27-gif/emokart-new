@@ -34,34 +34,36 @@ object EmoKartNotificationService {
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Real-time notifications for order preparation, delivery tracking, and completion"
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            runCatching {
+                if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        CHANNEL_ID,
+                        CHANNEL_NAME,
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = "Real-time notifications for order preparation, delivery tracking, and completion"
+                    }
+                    manager.createNotificationChannel(channel)
                 }
-                manager.createNotificationChannel(channel)
-            }
-            if (manager.getNotificationChannel(URGENT_ORDER_RING_CHANNEL_ID) == null) {
-                val ringAttrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                val urgentChannel = NotificationChannel(
-                    URGENT_ORDER_RING_CHANNEL_ID,
-                    context.getString(R.string.urgent_order_channel_name),
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = context.getString(R.string.urgent_order_channel_desc)
-                    setSound(OrderAlertRinger.soundUri(context), ringAttrs)
-                    enableVibration(true)
-                    vibrationPattern = OrderAlertRinger.URGENT_VIBRATION_PATTERN
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                if (manager.getNotificationChannel(URGENT_ORDER_RING_CHANNEL_ID) == null) {
+                    val ringAttrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    val urgentChannel = NotificationChannel(
+                        URGENT_ORDER_RING_CHANNEL_ID,
+                        context.getString(R.string.urgent_order_channel_name),
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = context.getString(R.string.urgent_order_channel_desc)
+                        setSound(OrderAlertRinger.soundUri(context), ringAttrs)
+                        enableVibration(true)
+                        vibrationPattern = OrderAlertRinger.URGENT_VIBRATION_PATTERN
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    }
+                    manager.createNotificationChannel(urgentChannel)
                 }
-                manager.createNotificationChannel(urgentChannel)
             }
         }
     }
@@ -134,11 +136,13 @@ object EmoKartNotificationService {
             notification.flags = notification.flags or Notification.FLAG_INSISTENT
         }
 
-        NotificationManagerCompat.from(context).notify(
-            alert.osNotificationTag,
-            alert.osNotificationId,
-            notification
-        )
+        runCatching {
+            NotificationManagerCompat.from(context).notify(
+                alert.osNotificationTag,
+                alert.osNotificationId,
+                notification
+            )
+        }
     }
 
     /**

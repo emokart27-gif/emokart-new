@@ -32,6 +32,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -106,7 +107,9 @@ fun attemptAutoSignIn(
         } catch (e: CancellationException) {
             throw e
         } catch (e: NoCredentialException) {
-            Log.d("Auth", "No saved Google credentials for auto sign-in: ${e.message}")
+            if (BuildConfig.DEBUG) {
+                Log.d("Auth", "No saved Google credentials for auto sign-in: ${e.message}")
+            }
             onUnauthenticated()
         } catch (_: Exception) {
             onUnauthenticated()

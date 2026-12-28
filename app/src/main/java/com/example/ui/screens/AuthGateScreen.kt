@@ -157,9 +157,9 @@ fun AuthGateScreen(onAuthSuccess: () -> Unit) {
                         },
                         onAuthError = { errorMsg = it }
                     )
-                    if (!errorMsg.isNullOrBlank()) {
+                    errorMsg?.takeIf { it.isNotBlank() }?.let { err ->
                         Text(
-                            errorMsg!!,
+                            err,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )

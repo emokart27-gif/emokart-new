@@ -1,0 +1,137 @@
+name: Release Signed Production AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Positive integer Play Store versionCode (strictly < 2100000000)"
+        required: false
+        default: ""
+        type: string
+      version_name:
+        description: "Release versionName (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release-aab:
+    name: Clean Build & Sign Release AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Resolve release version properties
+        id: version
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION_CODE="${INPUT_VERSION_CODE:-$GITHUB_RUN_NUMBER}"
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || [ "$VERSION_CODE" -lt 1 ] || [ "$VERSION_CODE" -ge 2100000000 ]; then
+            echo "::error::Invalid versionCode '$VERSION_CODE' (must be 1..2099999999)."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="${INPUT_VERSION_NAME:-1.0.$VERSION_CODE}"
+          fi
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Decode upload keystore to temporary file
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          LEGACY_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          LEGACY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          B64="${ANDROID_KEYSTORE_BASE64:-$LEGACY_KEYSTORE_BASE64}"
+          STORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-$LEGACY_STORE_PASSWORD}"
+          KEY_PASS="${ANDROID_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
+          KEY_ALIAS="${ANDROID_KEY_ALIAS:-${ANDROID_KEYSTORE_ALIAS:-upload}}"
+
+          if [ -z "$B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            exit 1
+          fi
+
+          TEMP_KEYSTORE="$RUNNER_TEMP/release-upload.jks"
+          printf '%s' "$B64" | tr -d '\n\r ' | base64 --decode > "$TEMP_KEYSTORE"
+          chmod 600 "$TEMP_KEYSTORE"
+
+          if [ "$KEY_ALIAS" != "upload" ]; then
+            keytool -changealias \
+              -keystore "$TEMP_KEYSTORE" \
+              -alias "$KEY_ALIAS" \
+              -destalias upload \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS"
+          fi
+
+      - name: Build Signed Release AAB
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release-upload.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew clean :app:bundleRelease \
+            -PAPP_VERSION_CODE="${{ steps.version.outputs.version_code }}" \
+            -PAPP_VERSION_NAME="${{ steps.version.outputs.version_name }}" \
+            --no-daemon
+
+      - name: Verify signed AAB artifact
+        run: |
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+
+      - name: Upload Signed Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload R8 Mapping File
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Clean up temporary keystore files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release-upload.jks" my-upload-key.jks

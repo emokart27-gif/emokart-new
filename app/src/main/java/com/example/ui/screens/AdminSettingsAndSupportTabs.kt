@@ -469,7 +469,11 @@ fun AdminMapsAndSecurityTab(
                                     putExtra(Intent.EXTRA_SUBJECT, "Aaharee Admin Web Login")
                                     putExtra(Intent.EXTRA_TEXT, "Aaharee Admin Web Portal: $cleaned")
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "Share Admin Web Link"))
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Admin Web Link"))
+                                }.onFailure {
+                                    Toast.makeText(context, "No sharing app found on this device", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             modifier = Modifier.weight(1f).testTag("admin_web_share_link_button")
                         ) {

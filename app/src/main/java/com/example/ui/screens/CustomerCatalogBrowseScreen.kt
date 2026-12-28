@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -182,19 +183,20 @@ fun CustomerCatalogBrowseScreen(
 
     // Shops serving the active category (shown on CategoryPage so customers can jump into any shop)
     val shopsInCategory = remember(serviceableVendors, scopedProducts, selectedCategoryCode, isShopMode) {
+        val activeCategoryCode = selectedCategoryCode
         if (isShopMode) emptyList()
         else {
             val matchingVendorIds = scopedProducts
                 .filter { prod ->
-                    selectedCategoryCode.isNullOrBlank() ||
-                        CustomerFilterEngine.categoriesMatch(prod.category, selectedCategoryCode!!)
+                    activeCategoryCode.isNullOrBlank() ||
+                        CustomerFilterEngine.categoriesMatch(prod.category, activeCategoryCode)
                 }
                 .map { it.vendorId }
                 .toSet()
             serviceableVendors.filter { v ->
                 v.id in matchingVendorIds || (
-                    !selectedCategoryCode.isNullOrBlank() &&
-                        v.effectiveCategories().any { CustomerFilterEngine.categoriesMatch(it, selectedCategoryCode!!) }
+                    !activeCategoryCode.isNullOrBlank() &&
+                        v.effectiveCategories().any { CustomerFilterEngine.categoriesMatch(it, activeCategoryCode) }
                     )
             }
         }
@@ -208,10 +210,11 @@ fun CustomerCatalogBrowseScreen(
     val pageTitle = when (destination) {
         is CustomerCatalogDestination.ShopPage -> shopVendor?.shopName ?: "Shop Menu"
         is CustomerCatalogDestination.CategoryPage -> {
-            if (selectedCategoryCode.isNullOrBlank()) {
+            val activeCategoryCode = selectedCategoryCode
+            if (activeCategoryCode.isNullOrBlank()) {
                 stringResource(R.string.catalog_all_categories)
             } else {
-                CatalogBrowseEngine.resolveCategoryLabel(selectedCategoryCode!!, dynamicCategories)
+                CatalogBrowseEngine.resolveCategoryLabel(activeCategoryCode, dynamicCategories)
             }
         }
     }
@@ -536,8 +539,9 @@ fun CustomerCatalogBrowseScreen(
                                 )
                             }
                             items(categoryTabs, key = { "cat_tab_${it.code}" }) { tab ->
-                                val isSel = selectedCategoryCode != null &&
-                                    CustomerFilterEngine.categoriesMatch(tab.code, selectedCategoryCode!!)
+                                val activeCategoryCode = selectedCategoryCode
+                                val isSel = activeCategoryCode != null &&
+                                    CustomerFilterEngine.categoriesMatch(tab.code, activeCategoryCode)
                                 FilterChip(
                                     selected = isSel,
                                     onClick = {
@@ -576,7 +580,10 @@ fun CustomerCatalogBrowseScreen(
                                     modifier = Modifier.testTag("catalog_sec_chip_ALL")
                                 )
                             }
-                            items(sectionChips, key = { "sec_${it.sectionTitle}" }) { sec ->
+                            itemsIndexed(
+                                sectionChips,
+                                key = { idx, sec -> "sec_${idx}_${sec.sectionTitle}" }
+                            ) { _, sec ->
                                 val isSel = selectedSectionTitle.equals(sec.sectionTitle, ignoreCase = true)
                                 FilterChip(
                                     selected = isSel,
